@@ -33,9 +33,7 @@ class Booking(Base):
             "status",
             postgresql_where=text("status IN ('booked', 'checked_in')"),
         ),
-        # TC-07: Prevent overlapping bookings
-        # Note: ExcludeConstraint requires btree_gist extension
-        # The actual constraint is created in migration SQL
+        # PostgreSQL exclusion constraint is installed by database/init/04_booking.sql.
     )
 
     booking_id: Mapped[int] = mapped_column(
