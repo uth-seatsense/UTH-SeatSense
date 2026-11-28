@@ -1,6 +1,5 @@
 package vn.edu.uth.seatsense.data
 
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -9,22 +8,157 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+private data class TestHttpRequest(
+    val method: String,
+    val path: String,
+    val headers: Map<String, String>,
+    val body: String,
+) {
+    fun header(name: String): String? = headers[name.lowercase()]
+}
+
+private data class TestHttpResponse(
+    val statusCode: Int,
+    val body: ByteArray,
+)
+
+private class LocalHttpTestServer {
+    private val serverSocket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val running = AtomicBoolean(true)
+    private val routes = ConcurrentHashMap<String, (TestHttpRequest) -> TestHttpResponse>()
+    private var acceptThread: Thread? = null
+
+    val port: Int
+        get() = serverSocket.localPort
+
+    fun start() {
+        acceptThread = thread(isDaemon = true, name = "ApiClientTestHttpServer") {
+            while (running.get()) {
+                try {
+                    val client = serverSocket.accept()
+                    thread(isDaemon = true) { handleClient(client) }
+                } catch (_: SocketException) {
+                    break
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        running.set(false)
+        runCatching { serverSocket.close() }
+        acceptThread?.join(1_000)
+    }
+
+    fun route(path: String, handler: (TestHttpRequest) -> TestHttpResponse) {
+        routes[path] = handler
+    }
+
+    private fun handleClient(socket: Socket) {
+        socket.use { client ->
+            val input = BufferedInputStream(client.getInputStream())
+            val rawHeader = readHeaderBytes(input) ?: return
+            val headerLines = rawHeader.toString(Charsets.US_ASCII).split("\r\n")
+            val requestLineParts = headerLines.firstOrNull().orEmpty().split(" ")
+            val method = requestLineParts.getOrElse(0) { "GET" }
+            val path = requestLineParts.getOrElse(1) { "/" }.substringBefore('?')
+
+            val headers = mutableMapOf<String, String>()
+            for (line in headerLines.drop(1)) {
+                val colonIndex = line.indexOf(':')
+                if (colonIndex > 0) {
+                    val key = line.substring(0, colonIndex).trim().lowercase()
+                    val value = line.substring(colonIndex + 1).trim()
+                    headers[key] = value
+                }
+            }
+
+            val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
+            val bodyBytes = if (contentLength > 0) readExactBytes(input, contentLength) else ByteArray(0)
+            val request = TestHttpRequest(
+                method = method,
+                path = path,
+                headers = headers,
+                body = bodyBytes.toString(Charsets.UTF_8),
+            )
+
+            val response = routes[path]?.invoke(request)
+                ?: TestHttpResponse(404, """{"error":{"code":"not_found"}}""".toByteArray(Charsets.UTF_8))
+
+            val statusText = when (response.statusCode) {
+                200 -> "OK"
+                202 -> "Accepted"
+                401 -> "Unauthorized"
+                404 -> "Not Found"
+                else -> "OK"
+            }
+            val headerBlock = buildString {
+                append("HTTP/1.1 ").append(response.statusCode).append(' ').append(statusText).append("\r\n")
+                append("Content-Type: application/json; charset=utf-8\r\n")
+                append("Content-Length: ").append(response.body.size).append("\r\n")
+                append("Connection: close\r\n\r\n")
+            }
+            val output = client.getOutputStream()
+            output.write(headerBlock.toByteArray(Charsets.US_ASCII))
+            output.write(response.body)
+            output.flush()
+        }
+    }
+
+    private fun readHeaderBytes(input: BufferedInputStream): ByteArray? {
+        val buffer = ByteArrayOutputStream()
+        var matched = 0
+        while (true) {
+            val next = input.read()
+            if (next == -1) return if (buffer.size() == 0) null else buffer.toByteArray()
+            buffer.write(next)
+            matched = when {
+                (matched == 0 || matched == 2) && next == '\r'.code -> matched + 1
+                matched == 1 && next == '\n'.code -> 2
+                matched == 3 && next == '\n'.code -> return buffer.toByteArray()
+                next == '\r'.code -> 1
+                else -> 0
+            }
+        }
+    }
+
+    private fun readExactBytes(input: BufferedInputStream, length: Int): ByteArray {
+        val result = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val read = input.read(result, offset, length - offset)
+            if (read == -1) throw EOFException("Unexpected end of request body")
+            offset += read
+        }
+        return result
+    }
+}
 
 class ApiClientTest {
-    private lateinit var server: HttpServer
+    private lateinit var server: LocalHttpTestServer
     private lateinit var baseUrl: String
 
     @Before
     fun setUp() {
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server = LocalHttpTestServer()
         server.start()
-        baseUrl = "http://127.0.0.1:${server.address.port}/api/v1/"
+        baseUrl = "http://127.0.0.1:${server.port}/api/v1/"
     }
 
     @After
     fun tearDown() {
-        server.stop(0)
+        server.stop()
     }
 
     @Test
@@ -45,15 +179,13 @@ class ApiClientTest {
     fun requestOtp_andLogin_workAgainstSharedAuthEndpoints() = runBlocking {
         var registerEmail: String? = null
         var registerAuthHeader: String? = null
-        server.createContext("/api/v1/auth/register") { exchange ->
-            registerAuthHeader = exchange.requestHeaders.getFirst("Authorization")
-            val body = JSONObject(exchange.requestBody.bufferedReader().readText())
+        server.route("/api/v1/auth/register") { req ->
+            registerAuthHeader = req.header("Authorization")
+            val body = JSONObject(req.body)
             registerEmail = body.getString("email")
-            val payload = """{"status":"otp_sent"}""".toByteArray()
-            exchange.sendResponseHeaders(202, payload.size.toLong())
-            exchange.responseBody.use { it.write(payload) }
+            TestHttpResponse(202, """{"status":"otp_sent"}""".toByteArray(Charsets.UTF_8))
         }
-        server.createContext("/api/v1/auth/login") { exchange ->
+        server.route("/api/v1/auth/login") {
             val payload = """
                 {
                   "access_token": "tok_test_123",
@@ -66,9 +198,8 @@ class ApiClientTest {
                     "role": "student"
                   }
                 }
-            """.trimIndent().toByteArray()
-            exchange.sendResponseHeaders(200, payload.size.toLong())
-            exchange.responseBody.use { it.write(payload) }
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            TestHttpResponse(200, payload)
         }
 
         val store = InMemoryTokenStore()
@@ -86,8 +217,8 @@ class ApiClientTest {
     @Test
     fun authenticatedRequests_sendBearerHeaderAndMapErrors() = runBlocking {
         var receivedAuth: String? = null
-        server.createContext("/api/v1/auth/me") { exchange ->
-            receivedAuth = exchange.requestHeaders.getFirst("Authorization")
+        server.route("/api/v1/auth/me") { req ->
+            receivedAuth = req.header("Authorization")
             val payload = """
                 {
                   "id": 7,
@@ -95,16 +226,14 @@ class ApiClientTest {
                   "display_name": "Minh Anh",
                   "role": "student"
                 }
-            """.trimIndent().toByteArray()
-            exchange.sendResponseHeaders(200, payload.size.toLong())
-            exchange.responseBody.use { it.write(payload) }
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            TestHttpResponse(200, payload)
         }
-        server.createContext("/api/v1/auth/login") { exchange ->
+        server.route("/api/v1/auth/login") {
             val payload = """
                 {"error":{"code":"invalid_otp","message":"Invalid OTP"}}
-            """.trimIndent().toByteArray()
-            exchange.sendResponseHeaders(401, payload.size.toLong())
-            exchange.responseBody.use { it.write(payload) }
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            TestHttpResponse(401, payload)
         }
 
         val store = InMemoryTokenStore("secret_token")
