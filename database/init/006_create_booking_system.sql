@@ -22,15 +22,16 @@ CREATE TABLE IF NOT EXISTS bookings (
 -- Only active bookings (pending/confirmed) prevent overlaps
 ALTER TABLE bookings
 ADD CONSTRAINT no_overlapping_bookings
-EXCLUDE USING gist (
+    EXCLUDE USING gist (
     room_id WITH =,
-    tstzrange(start_time, end_time) WITH &&
+    tsrange(start_time AT TIME ZONE 'UTC',
+            (end_time AT TIME ZONE 'UTC') + INTERVAL '15 minutes', '[)') WITH &&
 ) WHERE (status IN ('pending', 'confirmed'));
 
 -- Indexes for bookings
-CREATE INDEX idx_bookings_room_start ON bookings(room_id, start_time);
-CREATE INDEX idx_bookings_user ON bookings(user_id);
-CREATE INDEX idx_bookings_status ON bookings(status) WHERE status IN ('pending', 'confirmed');
+CREATE INDEX IF NOT EXISTS idx_bookings_room_start ON bookings(room_id, start_time);
+CREATE INDEX IF NOT EXISTS idx_bookings_user ON bookings(user_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings(status) WHERE status IN ('pending', 'confirmed');
 
 COMMENT ON TABLE bookings IS 'Room reservations. TC-07 prevents overlapping bookings on the same room.';
 COMMENT ON CONSTRAINT no_overlapping_bookings ON bookings IS 'TC-07: Prevents time overlap for active bookings on the same room.';
@@ -45,8 +46,8 @@ CREATE TABLE IF NOT EXISTS check_ins (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_checkins_booking ON check_ins(booking_id);
-CREATE INDEX idx_checkins_time ON check_ins(checkin_time);
+CREATE INDEX IF NOT EXISTS idx_checkins_booking ON check_ins(booking_id);
+CREATE INDEX IF NOT EXISTS idx_checkins_time ON check_ins(checkin_time);
 
 COMMENT ON TABLE check_ins IS 'Records successful check-ins for bookings. Each booking can only be checked in once.';
 COMMENT ON COLUMN check_ins.method IS 'Check-in method: qr (QR code scan), manual (staff override).';
@@ -63,8 +64,8 @@ CREATE TABLE IF NOT EXISTS count_events (
 );
 
 -- Unique index on event_id (already guaranteed by PRIMARY KEY, but documented)
-CREATE INDEX idx_count_events_room ON count_events(room_id, event_time DESC);
-CREATE INDEX idx_count_events_received ON count_events(received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_count_events_room ON count_events(room_id, event_time DESC);
+CREATE INDEX IF NOT EXISTS idx_count_events_received ON count_events(received_at DESC);
 
 COMMENT ON TABLE count_events IS 'Discrete entrance/exit events. Distinct from cv_count_records which are frame aggregates.';
 COMMENT ON COLUMN count_events.event_id IS 'Unique event identifier. Each event is recorded exactly once.';
@@ -85,9 +86,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     detail TEXT
 );
 
-CREATE INDEX idx_audit_actor_time ON audit_logs(actor_id, created_at DESC);
-CREATE INDEX idx_audit_entity ON audit_logs(entity_type, entity_id, created_at DESC);
-CREATE INDEX idx_audit_action ON audit_logs(action, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_actor_time ON audit_logs(actor_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity_type, entity_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action, created_at DESC);
 
 COMMENT ON TABLE audit_logs IS 'System audit trail for security and compliance. Tracks user actions and system changes.';
 COMMENT ON COLUMN audit_logs.actor_id IS 'User who performed the action. NULL for system actions.';

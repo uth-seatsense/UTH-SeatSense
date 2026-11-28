@@ -38,6 +38,7 @@ def list_rooms(
     offset: int = Query(default=0, ge=0),
     campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
     room_type: str | None = Query(default=None, pattern=r"^(free_area|topic_room)$"),
+    topic_rooms_only: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> RoomListResponse:
     query = (
@@ -61,6 +62,17 @@ def list_rooms(
         }[room_type]
         query = query.where(Room.room_type.in_(legacy_types))
         count_query = count_query.where(Room.room_type.in_(legacy_types))
+    if topic_rooms_only:
+        query = query.where(Room.room_type.in_(("topic_room", "group_study_room")))
+        count_query = count_query.where(
+            Room.room_type.in_(("topic_room", "group_study_room"))
+        )
+    elif room_type == "topic_room":
+        # The public booking catalog only exposes rooms marked as topic rooms.
+        query = query.where(Room.room_type.in_(("topic_room", "group_study_room")))
+        count_query = count_query.where(
+            Room.room_type.in_(("topic_room", "group_study_room"))
+        )
 
     total = db.scalar(count_query) or 0
     rows = db.execute(

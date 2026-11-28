@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,13 +12,33 @@ from app.models.booking import Booking
 from app.models.campus import Campus
 from app.models.room import Room
 from app.models.user import User
-from app.schemas.booking import BookingCreate, BookingListResponse, BookingRead
+from app.schemas.booking import (
+    AvailabilityRead,
+    BookingCreate,
+    BookingListResponse,
+    BookingRead,
+)
 from app.schemas.checkin import CheckInTokenRead
 from app.schemas.room import RoomRead
 from app.services.booking_service import BookingError, BookingService
 from app.services.checkin_service import CheckInService
 
 router = APIRouter()
+
+
+@router.get("/availability", response_model=AvailabilityRead)
+def get_availability(
+    room_id: int = Query(gt=0),
+    day: date = Query(alias="date"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AvailabilityRead:
+    del user
+    try:
+        slots = BookingService(settings).availability(db, room_id=room_id, day=day)
+    except BookingError as error:
+        _raise_booking_error(error)
+    return AvailabilityRead(room_id=room_id, date=day, slots=slots)
 
 
 def _booking_read(db: Session, booking: Booking) -> BookingRead:

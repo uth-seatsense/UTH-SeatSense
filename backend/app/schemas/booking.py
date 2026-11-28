@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
@@ -45,3 +45,14 @@ class BookingListResponse(BaseModel):
     limit: int
     offset: int
     total: int
+
+
+class AvailabilitySlot(BaseModel):
+    starts_at: datetime
+    ends_at: datetime
+
+
+class AvailabilityRead(BaseModel):
+    room_id: int
+    date: date
+    slots: list[AvailabilitySlot]

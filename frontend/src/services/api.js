@@ -190,6 +190,19 @@ export async function getRooms({ signal } = {}) {
   });
 }
 
+export function getTopicRooms(campusCode, { signal } = {}) {
+  const campus = encodeURIComponent(campusCode);
+  return requestApi(
+    `rooms?limit=100&campus_code=${campus}&room_type=topic_room`,
+    { signal },
+  );
+}
+
+export function getBookingAvailability(roomId, date, { signal } = {}) {
+  const params = new URLSearchParams({ room_id: String(roomId), date });
+  return requestApi(`bookings/availability?${params}`, { signal });
+}
+
 export async function getRoomById(roomId, { signal } = {}) {
   if (isMockEnabled()) {
     const rooms = await getMockRoomsResponse({ signal });
