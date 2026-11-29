@@ -1,180 +1,319 @@
-import { useMemo, useState } from "react";
-import bookingsData from "../../mocks/bookings.json";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.jsx";
+import { createBooking, getBookingAvailability, getTopicRooms } from "../services/api.js";
 
-type Facility = (typeof bookingsData.facilities)[number];
-type Room = Facility["rooms"][number];
-type Slot = (typeof bookingsData.timeSlots)[number];
-const amenities = ["Điều hòa trung tâm", "Màn hình TV 65\"", "Bảng kính viết bút", "Cổng HDMI / Type-C"];
-const slotLabels: Record<string, string> = {
-  "slot-1": "07:30 - 09:30", "slot-2": "09:30 - 11:30",
-  "slot-3": "12:30 - 14:30", "slot-4": "14:30 - 16:30",
-  "slot-5": "16:30 - 18:30", "slot-6": "18:30 - 20:30",
-};
-const bookedSlots: Record<string, string[]> = {
-  "room-1-1": ["slot-2"], "room-1-2": ["slot-4"],
-  "room-2-1": ["slot-2", "slot-5"], "room-2-2": ["slot-3"],
-};
-const mockRoomEquipment: Record<string, string[]> = {
-  "room-1-1": ["Smart TV 65\" 4K UHD", "Bảng kính viết bút", "Trạm sạc đa năng bàn hộp", "Điều hòa trung tâm", "Cổng HDMI / Type-C"],
-  "room-1-2": ["Smart TV 55\"", "Bảng kính viết bút", "Điều hòa trung tâm"],
-  "room-2-1": ["Smart TV 75\" 4K UHD", "Bảng kính viết bút", "Cổng HDMI / Type-C"],
-  "room-2-2": ["Smart TV 65\"", "Bảng kính viết bút", "Điều hòa trung tâm"],
-};
-const amenityKeywords: Record<string, string> = { "Điều hòa trung tâm": "điều hòa", "Màn hình TV 65\"": "smart tv", "Bảng kính viết bút": "bảng kính", "Cổng HDMI / Type-C": "hdmi" };
-const roomCodes: Record<string, string> = {
-  "room-1-1": "CS1-CD01", "room-1-2": "CS1-CD02",
-  "room-2-1": "CS2-CD01", "room-2-2": "CS2-CD02",
+type Room = {
+  id: number;
+  code: string;
+  name: string;
+  capacity: number;
+  campus_code: string | null;
+  building: string | null;
+  location: string | null;
 };
 
-function isoDate(date: Date) {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 10);
+type AvailabilitySlot = { starts_at: string; ends_at: string };
+
+function localDate(value: Date) {
+  const adjusted = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
+  return adjusted.toISOString().slice(0, 10);
 }
+
 function formatDate(value: string) {
-  if (!value) return "Chọn ngày";
-  return new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(`${value}T12:00:00`));
+  return new Intl.DateTimeFormat("vi-VN", {
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date(`${value}T12:00:00`));
 }
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
 function Icon({ children }: { children: string }) {
   return <span className="material-symbols-outlined" aria-hidden="true">{children}</span>;
 }
 
 export default function BookingPage() {
-  const today = isoDate(new Date());
-  const tomorrow = isoDate(new Date(Date.now() + 86_400_000));
-  const [facilityId, setFacilityId] = useState<string>(bookingsData.facilities[0]?.id ?? "");
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const today = localDate(new Date());
+  const maxDate = localDate(new Date(Date.now() + 7 * 86_400_000));
+  const [campusCode, setCampusCode] = useState("CS1");
   const [date, setDate] = useState(today);
-  const [roomId, setRoomId] = useState<string>(bookingsData.facilities[0]?.rooms[0]?.id ?? "");
-  const [slotId, setSlotId] = useState("slot-3");
-  const [amenityFilters, setAmenityFilters] = useState<string[]>([]);
-  const [participants, setParticipants] = useState(6);
-  const [purpose, setPurpose] = useState("Học nhóm Đồ án môn học");
-  const [studentId, setStudentId] = useState("");
-  const [message, setMessage] = useState("");
-  const facility = bookingsData.facilities.find((item: Facility) => item.id === facilityId) ?? bookingsData.facilities[0];
-  const rooms = facility?.rooms ?? [];
-  const selectedRoom = rooms.find((item: Room) => item.id === roomId);
-  const selectedSlot = bookingsData.timeSlots.find((item: Slot) => item.id === slotId);
-  const filteredRooms = useMemo(() => rooms.filter((room: Room) => amenityFilters.every((filter) => (mockRoomEquipment[room.id] ?? room.equipment).some((item) => item.toLowerCase().includes(amenityKeywords[filter] ?? filter.toLowerCase())))), [rooms, amenityFilters]);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [roomId, setRoomId] = useState<number | null>(null);
+  const [availability, setAvailability] = useState<AvailabilitySlot[]>([]);
+  const [startTime, setStartTime] = useState("09:00");
+  const [durationMinutes, setDurationMinutes] = useState(60);
+  const [participants, setParticipants] = useState(2);
+  const [loadingRooms, setLoadingRooms] = useState(true);
+  const [loadingAvailability, setLoadingAvailability] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [serverResponse, setServerResponse] = useState<{
+    status: number;
+    code: string;
+  } | null>(null);
 
-  function chooseFacility(id: string) {
-    const next = bookingsData.facilities.find((item: Facility) => item.id === id);
-    setFacilityId(id);
-    setRoomId(next?.rooms[0]?.id ?? "");
-    setSlotId("");
-  }
-  function toggleAmenity(item: string) {
-    setAmenityFilters((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item]);
-  }
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!selectedRoom || !slotId || !studentId.trim()) {
-      setMessage("Vui lòng chọn phòng, khung giờ và nhập MSSV người đặt.");
+  const selectedRoom = rooms.find((room) => room.id === roomId) ?? null;
+  const selectedStart = useMemo(
+    () => (date && startTime ? new Date(`${date}T${startTime}:00`) : null),
+    [date, startTime],
+  );
+  const selectedEnd = selectedStart
+    ? new Date(selectedStart.getTime() + durationMinutes * 60_000)
+    : null;
+  const fitsAvailability = Boolean(
+    selectedStart && selectedEnd && availability.some((slot) =>
+      selectedStart >= new Date(slot.starts_at) &&
+      selectedEnd <= new Date(slot.ends_at),
+    ),
+  );
+  const maxParticipants = Math.min(6, selectedRoom?.capacity ?? 6);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setLoadingRooms(true);
+    setError("");
+    setRooms([]);
+    setRoomId(null);
+    setAvailability([]);
+
+    getTopicRooms(campusCode, { signal: controller.signal })
+      .then((response: { items: Room[] }) => {
+        if (!active) return;
+        setRooms(response.items);
+        setRoomId(response.items[0]?.id ?? null);
+      })
+      .catch((loadError: Error) => {
+        if (active && loadError.name !== "AbortError") setError(loadError.message);
+      })
+      .finally(() => {
+        if (active) setLoadingRooms(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [campusCode]);
+
+  useEffect(() => {
+    if (roomId === null || !date) {
+      setAvailability([]);
       return;
     }
-    setMessage("Đã ghi nhận phiếu đặt phòng mẫu. Chưa gửi dữ liệu lên máy chủ.");
+    const controller = new AbortController();
+    let active = true;
+    setLoadingAvailability(true);
+    setError("");
+    setServerResponse(null);
+    getBookingAvailability(roomId, date, { signal: controller.signal })
+      .then((response: { slots: AvailabilitySlot[] }) => {
+        if (active) setAvailability(response.slots);
+      })
+      .catch((loadError: Error) => {
+        if (active && loadError.name !== "AbortError") setError(loadError.message);
+      })
+      .finally(() => {
+        if (active) setLoadingAvailability(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [roomId, date]);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedRoom || !selectedStart || !selectedEnd) {
+      setError("Vui lòng chọn phòng, ngày và khung giờ.");
+      return;
+    }
+    if (selectedStart <= new Date()) {
+      setError("Giờ bắt đầu phải nằm trong tương lai.");
+      return;
+    }
+    if (!fitsAvailability) {
+      setError("Khung giờ vừa chọn không còn trống. Hãy tải lại hoặc chọn giờ khác.");
+      return;
+    }
+    if (participants < 2 || participants > maxParticipants) {
+      setError(`Số người phải từ 2 đến ${maxParticipants}, phù hợp sức chứa phòng.`);
+      return;
+    }
+
+    setSubmitting(true);
+    setError("");
+    setServerResponse(null);
+    try {
+      const booking = await createBooking({
+        roomId: selectedRoom.id,
+        startsAt: selectedStart.toISOString(),
+        endsAt: selectedEnd.toISOString(),
+        participantCount: participants,
+      });
+      navigate("/my-bookings", {
+        state: { notice: `Máy chủ đã xác nhận đặt phòng #${booking.id}.` },
+      });
+    } catch (submitError) {
+      const apiError = submitError as Error & {
+        status?: number;
+        code?: string;
+      };
+      setError(apiError.message);
+      if (apiError.status) {
+        setServerResponse({
+          status: apiError.status,
+          code: apiError.code ?? "request_failed",
+        });
+      }
+      if (apiError.status === 409 && apiError.code === "booking_conflict") {
+        try {
+          const latest = await getBookingAvailability(selectedRoom.id, date);
+          setAvailability(latest.slots);
+        } catch {
+          // Keep the original 409 visible if the follow-up refresh also fails.
+        }
+      }
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <div className="booking-shell">
       <aside className="booking-sidebar">
-        <a className="booking-brand" href="/dashboard">
+        <Link className="booking-brand" to="/dashboard">
           <span className="booking-brand-mark"><Icon>school</Icon></span>
           <span><strong>UTH-SeatSense</strong><small>Đại học Giao thông Vận tải</small></span>
-        </a>
+        </Link>
         <nav className="booking-side-nav" aria-label="Điều hướng chính">
-          <a href="/dashboard"><Icon>dashboard</Icon>Tổng quan</a>
-          <a className="active" href="/booking" aria-current="page"><Icon>meeting_room</Icon>Đặt phòng học</a>
-          <a href="/my-bookings"><Icon>history</Icon>Lịch đặt</a>
-        </nav>
-        <nav className="booking-side-bottom" aria-label="Hỗ trợ">
-          <a href="#help"><Icon>help</Icon>Hỗ trợ &amp; Hướng dẫn</a>
-          <a href="#settings"><Icon>settings</Icon>Cài đặt hệ thống</a>
+          <Link to="/dashboard"><Icon>dashboard</Icon>Tổng quan</Link>
+          <Link className="active" to="/booking" aria-current="page"><Icon>meeting_room</Icon>Đặt phòng chuyên đề</Link>
+          <Link to="/my-bookings"><Icon>history</Icon>Lịch đặt</Link>
         </nav>
       </aside>
 
       <div className="booking-workspace">
         <header className="booking-topbar">
-          <label className="booking-search"><Icon>search</Icon><input aria-label="Tìm phòng" placeholder="Tìm theo tên phòng, tầng, thiết bị..." /></label>
-          <button className="booking-tool-button" type="button"><Icon>map</Icon>Sơ đồ trường</button>
-          <a className="booking-portal" href="https://portal.ut.edu.vn" target="_blank" rel="noreferrer"><Icon>school</Icon>Cổng Portal UTH<Icon>open_in_new</Icon></a>
-          <button className="booking-bell" aria-label="Thông báo" type="button"><Icon>notifications</Icon><i /></button>
+          <span className="booking-topbar-user">Đang đặt với tài khoản: {user?.display_name || user?.email}</span>
+          <Link className="booking-portal" to="/my-bookings">Lịch đặt của tôi</Link>
         </header>
 
         <main className="booking-content">
           <header className="booking-page-heading">
-            <label className="booking-campus-select"><span>Cơ sở</span><select value={facilityId} onChange={(event) => chooseFacility(event.target.value)}>{bookingsData.facilities.map((item: Facility) => <option value={item.id} key={item.id}>{item.code}</option>)}</select></label>
-            <h1>{facility?.code ?? "Thư viện"} - Đặt &amp; Quản lý Phòng Chuyên Đề</h1>
-            <span className="booking-room-count"><i />{rooms.length} Phòng Chuyên đề</span>
-            <p>Khu vực phòng học nhóm và nghiên cứu chuyên đề. Chọn phòng và ca còn trống để tạo phiếu đặt.</p>
+            <label className="booking-campus-select">
+              <span>Cơ sở</span>
+              <select value={campusCode} onChange={(event) => setCampusCode(event.target.value)}>
+                <option value="CS1">CS1</option>
+                <option value="CS3">CS3</option>
+              </select>
+            </label>
+            <h1>{campusCode} - Đặt phòng chuyên đề</h1>
+            <span className="booking-room-count"><i />{rooms.length} phòng</span>
+            <p>Chọn phòng và khung giờ trống. Lượt đặt chỉ được xác nhận sau khi máy chủ chấp nhận.</p>
           </header>
 
-          <section className="booking-filter-panel" aria-label="Bộ lọc phòng">
-            <div className="booking-filter-main">
-              <div className="booking-filter-block booking-date-block">
-                <label className="booking-filter-label"><Icon>calendar_month</Icon> Chọn ngày học</label>
-                <div className="booking-date-control">
-                  <button className={date === today ? "chosen" : ""} type="button" onClick={() => setDate(today)}>Hôm nay {new Date(`${today}T12:00:00`).toLocaleDateString("vi-VN")}</button>
-                  <button className={date === tomorrow ? "chosen" : ""} type="button" onClick={() => setDate(tomorrow)}>Ngày mai {new Date(`${tomorrow}T12:00:00`).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}</button>
-                  <label className="booking-calendar-button" aria-label="Chọn ngày khác"><Icon>edit_calendar</Icon><input type="date" min={today} value={date} onChange={(event) => setDate(event.target.value)} /></label>
-                </div>
-              </div>
-              <label className="booking-capacity booking-filter-block"><span className="booking-filter-label"><Icon>groups</Icon> Sức chứa phòng</span><select><option>Tất cả phòng chuyên đề</option><option>8 người trở lên</option><option>10 người trở lên</option></select></label>
-            </div>
-            <div className="booking-amenities">
-              <strong><Icon>devices</Icon> Thiết bị cần thiết:</strong>
-              {amenities.map((item, index) => <label className={`booking-amenity ${amenityFilters.includes(item) ? "selected" : ""}`} key={item}><input type="checkbox" checked={amenityFilters.includes(item)} onChange={() => toggleAmenity(item)} /><span className="booking-check">{amenityFilters.includes(item) ? "✓" : ""}</span>{item}</label>)}
-            </div>
+          <section className="booking-filter-panel" aria-label="Ngày sử dụng">
+            <label className="booking-filter-label" htmlFor="booking-date"><Icon>calendar_month</Icon> Ngày sử dụng</label>
+            <input id="booking-date" type="date" min={today} max={maxDate} value={date} onChange={(event) => setDate(event.target.value)} />
+            <p className="booking-date-summary">{date ? formatDate(date) : "Chọn ngày"}</p>
           </section>
 
-          <div className="booking-columns">
-            <section className="booking-room-list" aria-label="Danh sách phòng">
-              {filteredRooms.map((room: Room, index: number) => {
-                const isSelected = room.id === selectedRoom?.id;
-                const unavailable = bookedSlots[room.id] ?? [];
-                return <article className={`booking-room-card ${isSelected ? "selected" : ""}`} key={room.id}>
-                  <div className="booking-room-summary">
-                    <span className={`booking-room-code ${index % 2 ? "blue" : ""}`}><small>MÃ PHÒNG</small><strong>{room.id.endsWith("1") ? "CD-01" : "CD-02"}</strong></span>
-                    <div className="booking-room-main"><div className="booking-room-title"><h2>{room.name}</h2><code>{roomCodes[room.id] ?? room.id}</code></div>
-                      <span className={`booking-occupancy ${isSelected ? "busy" : "free"}`}><i />{isSelected ? "Đang có nhóm sử dụng (6/" + room.capacity + " người)" : `Đang trống - Sẵn sàng sử dụng`}</span>
-                      <p><Icon>groups</Icon> Sức chứa tối đa: <b>{room.capacity} người</b> (phù hợp nhóm học tập)</p>
-                      <p><Icon>location_on</Icon> Phòng B301A (Tầng 3) <span>•</span> {facility?.code}</p>
-                    </div>
-                    <span className="booking-open-slots"><i />Còn {bookingsData.timeSlots.length - unavailable.length} ca trống hôm nay</span>
-                  </div>
-                  <div className="booking-equipment">{(mockRoomEquipment[room.id] ?? room.equipment).map((item: string, i: number) => <span key={item}><Icon>{i === 0 ? "tv" : i === 1 ? "draw" : "devices"}</Icon>{item}</span>)}</div>
-                  <div className="booking-slot-section"><div className="booking-slot-heading"><strong>Lịch trống chi tiết các khung giờ ({date.slice(8, 10)}/{date.slice(5, 7)}/{date.slice(0, 4)}):</strong><span>{isSelected && slotId ? `Đang chọn: ${room.name} • ${slotLabels[slotId]}` : "Bấm vào khung giờ để chọn"}</span></div>
-                    <div className="booking-slots">{bookingsData.timeSlots.slice(0, 5).map((slot: Slot, slotIndex: number) => {
-                      const past = slotIndex === 0;
-                      const busy = unavailable.includes(slot.id);
-                      const active = isSelected && slotId === slot.id;
-                      return <button key={slot.id} type="button" className={`booking-slot ${past ? "past" : busy ? "busy" : active ? "active" : "available"}`} disabled={past || busy} onClick={() => { setRoomId(room.id); setSlotId(slot.id); setMessage(""); }}><b>{slotLabels[slot.id] ?? `${slot.startTime} - ${slot.endTime}`}</b><small>{past ? "Đã hoàn tất" : busy ? "Đang sử dụng" : active ? "Đang chọn" : "Trống (Đặt ngay)"}</small></button>;
-                    })}</div>
-                  </div>
-                </article>;
-              })}
-              {filteredRooms.length === 0 && <div className="booking-empty">Không có phòng phù hợp thiết bị đã chọn.</div>}
+          {error && (
+            <section
+              className={serverResponse?.code === "booking_conflict" ? "booking-conflict-notice" : "booking-error"}
+              role="alert"
+              aria-live="assertive"
+            >
+              {serverResponse && (
+                <strong>Máy chủ trả HTTP {serverResponse.status} · {serverResponse.code}</strong>
+              )}
+              <span>{error}</span>
+              {serverResponse?.code === "booking_conflict" && (
+                <small>Khung giờ trống đã được tải lại. Hãy chọn giờ khác.</small>
+              )}
             </section>
+          )}
+          {loadingRooms ? (
+            <p role="status">Đang tải phòng từ máy chủ…</p>
+          ) : rooms.length === 0 ? (
+            <section className="booking-room-card"><p>Không tìm thấy phòng chuyên đề đang hoạt động tại {campusCode}.</p></section>
+          ) : (
+            <div className="booking-columns">
+              <section className="booking-room-list" aria-label="Danh sách phòng chuyên đề">
+                {rooms.map((room) => (
+                  <button
+                    className={`booking-room-card booking-room-card--selectable ${room.id === roomId ? "selected" : ""}`}
+                    key={room.id}
+                    onClick={() => setRoomId(room.id)}
+                    type="button"
+                  >
+                    <span className="booking-room-code"><small>MÃ PHÒNG</small><strong>{room.code}</strong></span>
+                    <span className="booking-room-main">
+                      <span className="booking-room-title"><strong>{room.name}</strong></span>
+                      <span className="booking-room-meta">Sức chứa tối đa {room.capacity} người</span>
+                      <span className="booking-room-meta">{room.location || room.building || campusCode} · {room.campus_code || campusCode}</span>
+                    </span>
+                  </button>
+                ))}
+              </section>
 
-            <aside className="booking-reservation-panel">
-              <header><Icon>confirmation_number</Icon><h2>Thông tin phiếu đặt phòng</h2><span>Bước<br />1/2</span></header>
-              <form onSubmit={submit}>
-                <div className="booking-selected-card"><div className="booking-selected-top"><div><small>{facility?.code} • PHÒNG ĐÃ CHỌN</small><strong>{selectedRoom?.name ?? "Chọn phòng"} ({roomCodes[selectedRoom?.id ?? ""] ?? "—"})</strong></div><code>{roomCodes[selectedRoom?.id ?? ""] ?? "—"}</code></div><p>Phòng B301A • Thư viện Võ Oanh (Sức chứa tối đa: {selectedRoom?.capacity ?? "—"})</p><div className="booking-selected-fields"><label>Đổi phòng<select value={roomId} onChange={(event) => { setRoomId(event.target.value); setSlotId(""); }}><option value="">Chọn phòng</option>{rooms.map((room: Room) => <option key={room.id} value={room.id}>{room.name}</option>)}</select></label><label>Khung giờ<select value={slotId} onChange={(event) => setSlotId(event.target.value)}><option value="">Chọn ca</option>{bookingsData.timeSlots.filter((slot: Slot) => !(bookedSlots[selectedRoom?.id ?? ""] ?? []).includes(slot.id)).map((slot: Slot) => <option key={slot.id} value={slot.id}>{slotLabels[slot.id]}</option>)}</select></label></div><p className="booking-date-summary"><Icon>calendar_month</Icon>Ngày sử dụng: <b>{formatDate(date)}</b></p></div>
-                  <label className="booking-form-label">Mục đích sử dụng phòng chuyên đề <em>* Bắt buộc</em><select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option>Học nhóm Đồ án môn học</option><option>Nghiên cứu tài liệu</option><option>Thảo luận nhóm</option><option>Khác</option></select></label>
-                  <label className="booking-form-label">Số lượng sinh viên tham gia <small>Quy định: 2 - {selectedRoom?.capacity ?? 10} người</small><span className="booking-number"><input type="number" min={2} max={selectedRoom?.capacity ?? 10} value={participants} onChange={(event) => setParticipants(Number(event.target.value))} /><small>sinh viên</small></span></label>
-                  <label className="booking-form-label">MSSV người đặt <em>* Bắt buộc</em><input value={studentId} onChange={(event) => setStudentId(event.target.value)} placeholder="Nhập MSSV..." required /></label>
-                  <div className="booking-policy"><strong><Icon>gavel</Icon> Quy định Phòng Chuyên đề:</strong><ul><li>Trưởng nhóm quét mã QR mở cửa đúng giờ (trước tối đa 15 phút).</li><li>Đảm bảo số lượng tối thiểu theo quy định.</li><li>Tắt thiết bị điện tử sau khi sử dụng.</li></ul></div>
-                  {message && <p className={message.startsWith("Đã ghi") ? "booking-success" : "booking-error"} role="status">{message}</p>}
-                  <button className="booking-submit" type="submit"><Icon>qr_code_2</Icon>Xác nhận &amp; Cấp mã mở phòng</button>
-                  <p className="booking-mock-note">Dữ liệu minh họa • Chưa kết nối API</p>
-              </form>
-            </aside>
-          </div>
+              <aside className="booking-reservation-panel">
+                <header><Icon>event_available</Icon><h2>Thông tin lượt đặt</h2></header>
+                <form onSubmit={submit}>
+                  <div className="booking-selected-card">
+                    <strong>{selectedRoom?.name ?? "Chọn phòng"}</strong>
+                    <p>{selectedRoom?.code} · {campusCode}</p>
+                    <p className="booking-date-summary"><Icon>calendar_month</Icon>{date ? formatDate(date) : "Chọn ngày"}</p>
+                  </div>
+
+                  <section className="booking-availability" aria-live="polite">
+                    <strong>Khung giờ máy chủ báo còn trống</strong>
+                    {loadingAvailability ? <p>Đang kiểm tra…</p> : availability.length ? (
+                      <ul>{availability.map((slot) => (
+                        <li key={`${slot.starts_at}-${slot.ends_at}`}>
+                          {formatTime(slot.starts_at)} – {formatTime(slot.ends_at)}
+                        </li>
+                      ))}</ul>
+                    ) : <p>Ngày này chưa có khung giờ trống.</p>}
+                  </section>
+
+                  <label className="booking-form-label">Giờ bắt đầu
+                    <input type="time" step={1800} value={startTime} onChange={(event) => setStartTime(event.target.value)} required />
+                  </label>
+                  <label className="booking-form-label">Thời lượng
+                    <select value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))}>
+                      {[30, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} phút</option>)}
+                    </select>
+                  </label>
+                  <label className="booking-form-label">Số người tham gia
+                    <small>Quy định: 2–{maxParticipants} người</small>
+                    <span className="booking-number">
+                      <input type="number" min={2} max={maxParticipants} value={participants} onChange={(event) => setParticipants(Number(event.target.value))} required />
+                      <small>sinh viên</small>
+                    </span>
+                  </label>
+                  <p className="booking-owner-note">Người đặt được xác định từ tài khoản đã đăng nhập: <strong>{user?.display_name || user?.email}</strong>.</p>
+                  <button className="booking-submit" disabled={submitting || loadingAvailability || !fitsAvailability} type="submit">
+                    <Icon>check_circle</Icon>{submitting ? "Đang gửi lên máy chủ…" : "Xác nhận đặt phòng"}
+                  </button>
+                </form>
+              </aside>
+            </div>
+          )}
         </main>
-        <footer className="booking-footer">Hệ thống Quản lý Không gian Thư viện Thông minh UTH-SeatSense © 2024 Trường Đại học Giao thông Vận tải TP.HCM.</footer>
+        <footer className="booking-footer">UTH-SeatSense · API đặt phòng chuyên đề</footer>
       </div>
     </div>
   );
 }
-
-
-

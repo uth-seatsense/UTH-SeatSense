@@ -127,7 +127,14 @@ function Application() {
           }
         />
         <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/booking" element={<BookingPage />} />
+        <Route
+          path="/booking"
+          element={
+            <ProtectedRoute>
+              <BookingPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="/health" element={<HealthPage />} />
         <Route
           path="*"
