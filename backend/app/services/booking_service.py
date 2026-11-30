@@ -169,6 +169,8 @@ class BookingService:
             start_time=starts_at,
             end_time=ends_at,
             participant_count=request.participant_count,
+            student_code=request.student_code,
+            purpose=request.purpose,
             status="booked",
         )
         db.add(booking)

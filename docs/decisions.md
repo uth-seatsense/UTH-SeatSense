@@ -151,3 +151,10 @@ nhánh `dev`.
   [Thuật toán đếm người](../cv/README.md#thuật-toán-đếm-người--seat-33).
   Thắng và Khiêm cần xác nhận giải thích đúng công thức và cách xử lý số âm
   theo tiêu chí SEAT-33; chưa ghi nhận xác nhận này khi rà soát.
+
+## SEAT-77 — QR trên web (30/11/2026)
+
+- Tái sử dụng `qrcode.react` đã có trong dependencies, dùng `QRCodeSVG` qua `frontend/src/components/QrCode.tsx`. Không thêm thư viện mới.
+- Đây là lựa chọn triển khai giao diện; chưa ghi nhận Uyên phê duyệt Q-16.
+- Payload thật lấy từ API tạo check-in token; QR mock gắn nhãn thử nghiệm và không có giá trị check-in. Không hiển thị PIN dự phòng chưa có hợp đồng API.
+- Theo SRS/TC-08, cửa sổ check-in từ giờ bắt đầu đến 15 phút sau; không dùng ±15 phút như ảnh tham khảo. Hủy trực tuyến khi còn ít nhất 30 phút và phải xác nhận.

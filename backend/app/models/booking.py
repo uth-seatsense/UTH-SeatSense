@@ -7,6 +7,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     text,
 )
 from sqlalchemy.dialects.postgresql import TSTZRANGE, ExcludeConstraint
@@ -52,6 +53,9 @@ class Booking(Base):
     # Existing rows remain nullable until migrated data is reviewed; new booking
     # requests must supply a value and the API validates the SRS range 2..6.
     participant_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Self-reported booking metadata; ownership always comes from user_id.
+    student_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    purpose: Mapped[str | None] = mapped_column(String(32), nullable=True)
     checkin_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     no_show_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(

@@ -30,14 +30,21 @@ type AuthUser = {
 
 const challenges = new Map<string, { expiresAt: number; lastSentAt: number }>();
 
-export async function requestLoginOtp(email: string): Promise<OtpRequestResult> {
+export async function requestLoginOtp(
+  email: string,
+): Promise<OtpRequestResult> {
   const normalizedEmail = email.trim().toLowerCase();
   if (!isMockEnabled()) {
-    return requestApi("auth/register", {
+    const result = await requestApi("auth/register", {
       method: "POST",
       body: { email: normalizedEmail },
       authenticated: false,
     });
+    return {
+      status: result.status,
+      expiresInSeconds: result.expires_in_seconds ?? 300,
+      resendCooldownSeconds: result.resend_cooldown_seconds ?? 60,
+    };
   }
 
   const account = authMock.accounts.find(
@@ -74,13 +81,17 @@ export async function requestLoginOtp(email: string): Promise<OtpRequestResult> 
     resendCooldownSeconds: authMock.resendCooldownSeconds,
     mockInbox: {
       to: normalizedEmail,
-      subject: "M\u00e3 x\u00e1c th\u1ef1c \u0111\u0103ng nh\u1eadp UTH-SeatSense",
+      subject:
+        "M\u00e3 x\u00e1c th\u1ef1c \u0111\u0103ng nh\u1eadp UTH-SeatSense",
       otp: account.otp,
     },
   };
 }
 
-export async function verifyLoginOtp(email: string, otp: string): Promise<AuthUser> {
+export async function verifyLoginOtp(
+  email: string,
+  otp: string,
+): Promise<AuthUser> {
   const normalizedEmail = email.trim().toLowerCase();
   if (!isMockEnabled()) {
     const result = await requestApi("auth/login", {
