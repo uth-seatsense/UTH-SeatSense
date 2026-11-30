@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,19 @@ from app.schemas.booking import AvailabilitySlot, BookingCreate
 
 ACTIVE_STATUSES = ("booked", "checked_in")
 OVERLAP_CONSTRAINT = "no_overlapping_bookings"
+MAX_AVAILABILITY_INTERVALS = 100
+
+
+def _overlapping_bookings(
+    room_id: int, starts_at: datetime, ends_at: datetime, *, gap_minutes: int
+) -> Select[tuple[Booking]]:
+    gap = timedelta(minutes=gap_minutes)
+    return select(Booking).where(
+        Booking.room_id == room_id,
+        Booking.status.in_(ACTIVE_STATUSES),
+        Booking.start_time < ends_at + gap,
+        Booking.end_time > starts_at - gap,
+    )
 
 
 class BookingError(Exception):
@@ -126,15 +139,12 @@ class BookingService:
             )
 
         mark_due_no_shows(db, self.settings, now=current_time)
-        gap = timedelta(minutes=self.settings.booking_gap_minutes)
         conflict = db.scalar(
-            select(Booking.booking_id)
-            .where(
-                Booking.room_id == room.id,
-                Booking.status.in_(ACTIVE_STATUSES),
-                Booking.start_time < ends_at + gap,
-                Booking.end_time > starts_at - gap,
+            _overlapping_bookings(
+                room.id, starts_at, ends_at,
+                gap_minutes=self.settings.booking_gap_minutes,
             )
+            .with_only_columns(Booking.booking_id)
             .limit(1)
         )
         if conflict is not None:
@@ -208,6 +218,58 @@ class BookingService:
             .offset(offset)
         ).all()
         return items, total
+
+    def occupied_intervals(
+        self, db: Session, *, room_id: int, day: date,
+        now: datetime | None = None,
+    ) -> list[AvailabilitySlot]:
+        current_time = _utc(now or datetime.now(timezone.utc))
+        room = db.scalar(select(Room).where(
+            Room.id == room_id, Room.is_active.is_(True), Room.status == "active"
+        ))
+        if room is None:
+            raise BookingError("room_not_found", "Room does not exist", 404)
+        if room.room_type not in ("topic_room", "group_study_room"):
+            raise BookingError("room_not_bookable", "This room cannot be reserved", 422)
+        if day < current_time.date():
+            raise BookingError("invalid_booking_date", "Date must not be in the past", 422)
+        if day > (current_time + timedelta(
+            days=self.settings.booking_max_advance_days
+        )).date():
+            raise BookingError("booking_advance_limit", "Date exceeds booking advance limit", 422)
+
+        start = datetime.combine(day, time.min, tzinfo=timezone.utc)
+        end = start + timedelta(days=1)
+        occupied = db.scalars(
+            _overlapping_bookings(
+                room_id, start, end, gap_minutes=self.settings.booking_gap_minutes
+            )
+            # Match create()'s no-show expiry without writing during a GET.
+            .where(
+                (Booking.status != "booked")
+                | (Booking.start_time > current_time - timedelta(
+                    minutes=self.settings.checkin_grace_minutes
+                ))
+            )
+            .order_by(Booking.start_time, Booking.booking_id)
+            .limit(MAX_AVAILABILITY_INTERVALS + 1)
+        ).all()
+        if len(occupied) > MAX_AVAILABILITY_INTERVALS:
+            raise BookingError(
+                "availability_limit_exceeded",
+                "Too many occupied intervals; availability cannot be safely returned",
+                422,
+            )
+        gap = timedelta(minutes=self.settings.booking_gap_minutes)
+        slots: list[AvailabilitySlot] = []
+        for booking in occupied:
+            busy_start = max(start, _utc(booking.start_time) - gap)
+            busy_end = min(end, _utc(booking.end_time) + gap)
+            if slots and busy_start <= slots[-1].ends_at:
+                slots[-1].ends_at = max(slots[-1].ends_at, busy_end)
+            else:
+                slots.append(AvailabilitySlot(starts_at=busy_start, ends_at=busy_end))
+        return slots
 
     def availability(
         self, db: Session, *, room_id: int, day: date

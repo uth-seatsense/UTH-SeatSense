@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -11,10 +13,24 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.db.session import get_session_factory
+from app.services.noshow_service import NoShowConfig, run_no_show_worker
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    config = NoShowConfig.from_environment(settings)
+    stop = asyncio.Event()
+    worker = asyncio.create_task(run_no_show_worker(stop, config))
+    try:
+        yield
+    finally:
+        stop.set()
+        # Let an in-flight transaction finish before shutting down the worker.
+        await worker
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 
 
 class UTF8JSONMiddleware(BaseHTTPMiddleware):
