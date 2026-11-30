@@ -1,12 +1,18 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import api_error
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.campus import Campus
 from app.models.room import Room
+from app.schemas.booking import RoomAvailabilityRead
+from app.schemas.cv_count import ErrorEnvelope
 from app.schemas.room import RoomListResponse, RoomRead
+from app.services.booking_service import BookingError, BookingService
 
 router = APIRouter()
 
@@ -84,6 +90,38 @@ def list_rooms(
         offset=offset,
         total=total,
     )
+
+
+@router.get(
+    "/{room_id}/availability",
+    response_model=RoomAvailabilityRead,
+    summary="Get occupied room intervals (UTC)",
+    description=(
+        "Return merged busy intervals for a UTC calendar day. Active bookings "
+        "include BOOKING_GAP_MINUTES on both sides (default 15), clipped to "
+        "the day. This endpoint does not return free slots or booking owners."
+    ),
+    responses={
+        404: {"model": ErrorEnvelope, "description": "Room not found or inactive"},
+        422: {
+            "model": ErrorEnvelope,
+            "description": "Invalid query, non-bookable room, date or interval limit",
+        },
+        503: {"model": ErrorEnvelope, "description": "Database unavailable"},
+    },
+)
+def get_room_availability(
+    room_id: int = Path(gt=0),
+    day: date = Query(alias="date"),
+    db: Session = Depends(get_db),
+) -> RoomAvailabilityRead:
+    try:
+        slots = BookingService(settings).occupied_intervals(
+            db, room_id=room_id, day=day
+        )
+    except BookingError as error:
+        raise api_error(error.status_code, error.code, error.message) from None
+    return RoomAvailabilityRead(room_id=room_id, date=day, busy_slots=slots)
 
 
 @router.get("/{room_id}", response_model=RoomRead)

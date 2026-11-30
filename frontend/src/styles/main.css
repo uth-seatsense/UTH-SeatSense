@@ -304,6 +304,30 @@ button:disabled {
   line-height: 1.5;
 }
 
+.qr-manual-code {
+  width: min(100%, 420px);
+  padding: 12px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--surface-low);
+  text-align: left;
+}
+
+.qr-manual-code summary {
+  color: var(--primary);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.qr-manual-code code {
+  display: block;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.5;
+  user-select: all;
+}
+
 .feature-toolbar {
   display: flex;
   align-items: center;

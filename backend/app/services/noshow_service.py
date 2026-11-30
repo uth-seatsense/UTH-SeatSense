@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class NoShowConfig:
-    timeout_minutes: int = 15
+    timeout_minutes: int = 10
     scan_seconds: int = 30
 
     @classmethod

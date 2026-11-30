@@ -44,6 +44,9 @@ class CheckIn(Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'success'")
     )
+    verified_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

@@ -318,6 +318,33 @@ Mở `http://localhost:3000/login`, nhập email trường đang dùng được,
 - Gmail nhận thư nhưng không thấy trong Inbox: kiểm tra Spam và xác nhận tài khoản trường cho phép gửi/relay SMTP.
 - Thư bị từ chối theo chính sách Workspace hoặc không có App Password: nhờ quản trị viên trường cấp cấu hình SMTP/relay được phép. Mã lỗi SMTP của Gmail có thể tra tại [trang hỗ trợ Gmail](https://support.google.com/mail/answer/3726730).
 
+### Tài khoản thủ thư để thử check-in thủ công (local)
+
+Repository có seed account **`librarian-test@ut.edu.vn`** với role `librarian`. Account này dùng OTP local cố định **`123456`**, không cần hộp thư thật. Ngoại lệ chỉ được AuthService chấp nhận khi `APP_ENV=development`, email đúng account test, và user đang active với role `librarian`.
+
+1. Đảm bảo `.env` local cho phép miền `ut.edu.vn` và có `OTP_HASH_SECRET` dài tối thiểu 32 ký tự. Đặt các giá trị local sau; không commit `.env`:
+
+   ```env
+   APP_ENV=development
+   DEV_TEST_OTP=123456
+   DEV_TEST_LIBRARIAN_EMAIL=librarian-test@ut.edu.vn
+   ```
+
+2. Khởi động PostgreSQL và áp dụng schema/seed account (có thể chạy lại an toàn):
+
+   ```powershell
+   docker compose up -d db
+   docker compose cp database/init/009_add_checkin_verifier.sql db:/tmp/009_add_checkin_verifier.sql
+   docker compose exec db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/009_add_checkin_verifier.sql'
+   docker compose cp database/seeds/003_librarian_checkin_test_account.sql db:/tmp/003_librarian_checkin_test_account.sql
+   docker compose exec db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/003_librarian_checkin_test_account.sql'
+   docker compose up -d --build backend frontend
+   ```
+
+3. Mở `http://localhost:3000/login`, đăng nhập `librarian-test@ut.edu.vn` với OTP `123456`. Chọn **Check-in thủ thư** trên sidebar hoặc mở `http://localhost:3000/librarian/checkin`. Nhập ID booking (số `#` trong lịch đặt sinh viên) và mã check-in; có thể dán cả nội dung QR JSON.
+
+Mặc định `APP_ENV=production` và không có `DEV_TEST_OTP`; không bật ngoại lệ này trên production.
+
 ### Build ứng dụng Android
 
 Với Android SDK Platform 35 đã cài, chạy từ thư mục gốc:

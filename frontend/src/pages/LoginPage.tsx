@@ -72,8 +72,8 @@ export default function LoginPage() {
   async function handleSendOtp(event: React.FormEvent) {
     event.preventDefault();
     const normalizedEmail = email.trim().toLowerCase();
-    if (!normalizedEmail.endsWith("@ut.edu.vn")) {
-      setError("Vui lòng dùng email sinh viên có đuôi @ut.edu.vn.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError("Vui lòng nhập địa chỉ email hợp lệ của trường.");
       return;
     }
     setBusy(true);
@@ -205,7 +205,7 @@ export default function LoginPage() {
             <div className="lp-field-group">
               <div className="lp-field-label-row">
                 <label className="lp-label" htmlFor="lp-email">
-                  Email trường (@ut.edu.vn) <span className="lp-required">*</span>
+                  Email trường <span className="lp-required">*</span>
                 </label>
                 <span className="lp-hint">VD: {MOCK_EMAIL_HINT}</span>
               </div>
@@ -216,7 +216,7 @@ export default function LoginPage() {
                   className="lp-input lp-input--with-btn"
                   type="email"
                   autoComplete="email"
-                  placeholder="masinhvien@ut.edu.vn"
+                  placeholder="ten@uth.edu.vn"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={busy || step === "otp"}

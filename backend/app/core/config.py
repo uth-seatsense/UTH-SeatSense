@@ -5,6 +5,9 @@ from sqlalchemy.engine import URL
 
 class Settings(BaseSettings):
     app_name: str = "UTH-SeatSense API"
+    app_env: str = "production"
+    dev_test_otp: SecretStr | None = Field(default=None, repr=False)
+    dev_test_librarian_email: str = "librarian-test@ut.edu.vn"
     database_url: str | None = Field(default=None, repr=False)
     database_host: str | None = None
     database_port: int = Field(default=5432, ge=1, le=65535)
@@ -35,7 +38,7 @@ class Settings(BaseSettings):
     booking_max_per_day: int = Field(default=1, ge=1, le=10)
     booking_gap_minutes: int = Field(default=15, ge=0, le=120)
     booking_cancel_cutoff_minutes: int = Field(default=30, ge=0, le=1440)
-    checkin_grace_minutes: int = Field(default=15, ge=1, le=60)
+    checkin_grace_minutes: int = Field(default=10, ge=1, le=60)
 
     occupancy_low_threshold: float = Field(default=0.30, ge=0, le=1)
     occupancy_high_threshold: float = Field(default=0.70, ge=0, le=1)

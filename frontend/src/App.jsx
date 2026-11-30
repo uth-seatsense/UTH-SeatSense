@@ -8,12 +8,13 @@ import {
 } from "react-router-dom";
 import LoginPage from "./pages/LoginPage.tsx";
 import RoomDetailPage from "./pages/RoomDetailPage.tsx";
-import MyBookingsPage from "./pages/MyBookingsPage.jsx";
+import MyBookingsPage from "./pages/MyBookingsPage.tsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
 import CheckinPage from "./pages/CheckinPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import BookingPage from "./pages/BookingPage.tsx";
 import HealthPage from "./pages/HealthPage.jsx";
+import LibrarianCheckinPage from "./pages/LibrarianCheckinPage.jsx";
 import { AuthProvider, useAuth } from "./auth/AuthContext.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.tsx";
 import { useState } from "react";
@@ -38,7 +39,8 @@ function Application() {
   const { user, signOut } = useAuth();
   const [navigationError, setNavigationError] = useState("");
   const path = pathname.replace(/\/+$/, "") || "/";
-  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking";
+  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings";
+  const isLibrarian = user?.role === "librarian";
 
   return (
     <>
@@ -53,6 +55,7 @@ function Application() {
               {label}
             </NavLink>
           ))}
+          {isLibrarian && <NavLink to="/librarian/checkin">Check-in thủ thư</NavLink>}
         </div>
         {user ? (
           <div className="app-navigation-account">
@@ -123,6 +126,14 @@ function Application() {
           element={
             <ProtectedRoute>
               <CheckinPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/librarian/checkin"
+          element={
+            <ProtectedRoute>
+              <LibrarianCheckinPage />
             </ProtectedRoute>
           }
         />

@@ -123,7 +123,7 @@ sequenceDiagram
     end
 ```
 
-Worker chọn theo `start_time + {{NO_SHOW_WAIT_MINUTES}} <= now`, khóa từng booking và cập nhật có điều kiện `WHERE status='booked'`; nhiều worker không xử lý trùng do `SKIP LOCKED` và kiểm tra trạng thái lại. Khi `no_show`, phần thời gian sau thời điểm xử lý được coi là đã nhả; booking vẫn giữ record để audit. Giá trị mặc định nội bộ là 15 phút theo BR-05/07 và phải cấu hình, không hard-code. Lỗi giữa batch phải rollback booking đang xử lý; worker ghi log và lần sweep kế tiếp thử lại.
+Worker chọn theo `start_time + {{NO_SHOW_WAIT_MINUTES}} <= now`, khóa từng booking và cập nhật có điều kiện `WHERE status='booked'`; nhiều worker không xử lý trùng do `SKIP LOCKED` và kiểm tra trạng thái lại. Khi `no_show`, phần thời gian sau thời điểm xử lý được coi là đã nhả; booking vẫn giữ record để audit. Runtime hiện đặt mặc định 10 phút theo cấu hình; SRS 1.9 vẫn ghi 15 phút theo BR-05/07, cần xác nhận trước production. Lỗi giữa batch phải rollback booking đang xử lý; worker ghi log và lần sweep kế tiếp thử lại.
 
 ## Đối chiếu SRS và ERD
 

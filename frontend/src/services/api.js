@@ -1,4 +1,8 @@
-import { getCurrentOccupancy as getCurrentOccupancyData, getRooms as getMockRoomsResponse, isMockEnabled } from "./apiClient.ts";
+import {
+  getCurrentOccupancy as getCurrentOccupancyData,
+  getRooms as getMockRoomsResponse,
+  isMockEnabled,
+} from "./apiClient.ts";
 
 export {
   getApiHealth,
@@ -11,9 +15,10 @@ export async function getRoomOccupancyStatus({ signal, campus } = {}) {
   const result = await getCurrentOccupancyData({ signal });
   if (!result || !Array.isArray(result.rooms)) return null;
 
-  const rooms = campus && result.campus?.toUpperCase() !== campus.toUpperCase()
-    ? []
-    : result.rooms;
+  const rooms =
+    campus && result.campus?.toUpperCase() !== campus.toUpperCase()
+      ? []
+      : result.rooms;
   const updatedAt = result.last_updated ?? result.updatedAt ?? null;
   return {
     ...result,
@@ -47,6 +52,8 @@ const API_ERROR_MESSAGES = {
   checkin_window_not_open: "Chưa đến thời gian check-in.",
   checkin_window_closed: "Đã hết thời gian check-in.",
   invalid_qr_token: "Mã QR không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
+  checkin_token_expired: "Mã check-in đã hết hạn.",
+  checkin_already_used: "Mã check-in đã được sử dụng.",
 };
 
 export class ApiError extends Error {
@@ -92,7 +99,10 @@ export async function requestApi(
   if (body !== undefined) {
     fetchOptions.body = JSON.stringify(body);
   }
-  const response = await fetch(`${API_BASE_URL}/${path.replace(/^\/+/, "")}`, fetchOptions);
+  const response = await fetch(
+    `${API_BASE_URL}/${path.replace(/^\/+/, "")}`,
+    fetchOptions,
+  );
 
   if (response.status === 204) {
     if (!response.ok) {
@@ -118,7 +128,7 @@ export async function requestApi(
   }
 
   if (!response.ok) {
-    if (response.status === 401 && authenticated && token) {
+    if (response.status === 401 && authenticated) {
       globalThis.dispatchEvent?.(new Event("seatsense:unauthorized"));
     }
     const detail = payload?.detail ?? payload?.error;
@@ -126,12 +136,21 @@ export async function requestApi(
       typeof detail === "object" && detail !== null
         ? (detail.code ?? "request_failed")
         : "request_failed";
+    const validationMessage = Array.isArray(detail)
+      ? detail
+          .map(
+            (item) =>
+              `${item.loc?.slice(1).join(".") || "Dữ liệu"}: ${item.msg}`,
+          )
+          .join("; ")
+      : null;
     const message =
-      typeof detail === "object" && detail !== null
+      validationMessage ??
+      (typeof detail === "object" && detail !== null
         ? (API_ERROR_MESSAGES[code] ??
           detail.message ??
           `Yêu cầu thất bại (HTTP ${response.status}).`)
-        : `Yêu cầu thất bại (HTTP ${response.status}).`;
+        : `Yêu cầu thất bại (HTTP ${response.status}).`);
     throw new ApiError(response.status, code, message);
   }
   return payload;
@@ -157,11 +176,12 @@ export async function verifyLoginOtp(email, otp) {
 
 export function getCurrentUser() {
   const mockEnabled = isMockEnabled();
-  console.log("🔍 getCurrentUser - isMockEnabled:", mockEnabled, "VITE_USE_MOCK:", import.meta.env.VITE_USE_MOCK);
 
   if (mockEnabled) {
     try {
-      const savedProfile = globalThis.sessionStorage?.getItem("seatsense_mock_user");
+      const savedProfile = globalThis.sessionStorage?.getItem(
+        "seatsense_mock_user",
+      );
       if (savedProfile) return Promise.resolve(JSON.parse(savedProfile));
     } catch {
       globalThis.sessionStorage?.removeItem("seatsense_mock_user");
@@ -173,7 +193,7 @@ export function getCurrentUser() {
       created_at: new Date().toISOString(),
     });
   }
-  console.log("⚠️  Making real API call to auth/me");
+
   return requestApi("auth/me");
 }
 
@@ -225,7 +245,14 @@ export async function getBookings({ signal } = {}) {
   return result.items;
 }
 
-export function createBooking({ roomId, startsAt, endsAt, participantCount }) {
+export function createBooking({
+  roomId,
+  startsAt,
+  endsAt,
+  participantCount,
+  studentCode,
+  purpose,
+}) {
   return requestApi("bookings", {
     method: "POST",
     body: {
@@ -233,6 +260,8 @@ export function createBooking({ roomId, startsAt, endsAt, participantCount }) {
       starts_at: startsAt,
       ends_at: endsAt,
       participant_count: participantCount,
+      student_code: studentCode,
+      purpose,
     },
   });
 }
@@ -251,5 +280,12 @@ export function checkIn({ bookingId, qrToken }) {
   return requestApi("check-in", {
     method: "POST",
     body: { booking_id: bookingId, qr_token: qrToken },
+  });
+}
+
+export function librarianCheckIn({ bookingId, manualCode }) {
+  return requestApi("check-in/librarian", {
+    method: "POST",
+    body: { booking_id: bookingId, manual_code: manualCode },
   });
 }
