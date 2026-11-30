@@ -4,7 +4,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import BookingPage from "../src/pages/BookingPage";
 import { AuthProvider } from "../src/auth/AuthContext.jsx";
 import { ApiError } from "../src/services/api.js";
-import { createBooking, getBookableRooms, getBookingAvailability } from "../src/services/bookingApi";
+import {
+  createBooking,
+  getBookableRooms,
+  getBookingAvailability,
+} from "../src/services/bookingApi";
 
 vi.mock("../src/services/bookingApi", () => ({
   createBooking: vi.fn(),
@@ -13,9 +17,39 @@ vi.mock("../src/services/bookingApi", () => ({
 }));
 
 const rooms = [
-  { id: 3, code: "PCD1", name: "Phòng chuyên đề 1", room_type: "topic_room", capacity: 6, campus_code: "CS1", building: "K", location: "Tầng 3", is_active: true },
-  { id: 4, code: "PCD2", name: "Phòng chuyên đề 2", room_type: "topic_room", capacity: 10, campus_code: "CS1", building: "K", location: "Tầng 3", is_active: true },
-  { id: 6, code: "KTH", name: "Khu tự học", room_type: "free_area", capacity: 20, campus_code: "CS1", building: "K", location: "Tầng 1", is_active: true },
+  {
+    id: 3,
+    code: "PCD1",
+    name: "Phòng chuyên đề 1",
+    room_type: "topic_room",
+    capacity: 6,
+    campus_code: "CS1",
+    building: "K",
+    location: "Tầng 3",
+    is_active: true,
+  },
+  {
+    id: 4,
+    code: "PCD2",
+    name: "Phòng chuyên đề 2",
+    room_type: "topic_room",
+    capacity: 10,
+    campus_code: "CS1",
+    building: "K",
+    location: "Tầng 3",
+    is_active: true,
+  },
+  {
+    id: 6,
+    code: "KTH",
+    name: "Khu tự học",
+    room_type: "free_area",
+    capacity: 20,
+    campus_code: "CS1",
+    building: "K",
+    location: "Tầng 1",
+    is_active: true,
+  },
 ];
 
 function renderBookingPage() {
@@ -34,23 +68,34 @@ function renderBookingPage() {
 function availabilityFor(date: string) {
   const start = new Date(`${date}T00:00:00`);
   const end = new Date(start.getTime() + 86_400_000);
-  return { room_id: 3, date, gap_minutes: 15, slots: [{ starts_at: start.toISOString(), ends_at: end.toISOString() }] };
+  return {
+    room_id: 3,
+    date,
+    gap_minutes: 15,
+    slots: [{ starts_at: start.toISOString(), ends_at: end.toISOString() }],
+  };
 }
 
 async function chooseAvailableSlot() {
   const dateInput = document.getElementById("booking-date");
-  if (!(dateInput instanceof HTMLInputElement)) throw new Error("Date input not rendered");
+  if (!(dateInput instanceof HTMLInputElement))
+    throw new Error("Date input not rendered");
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const date = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
   fireEvent.change(dateInput, { target: { value: date } });
   const [slot] = await screen.findAllByRole("button", { name: /còn trống/ });
   fireEvent.click(slot);
+  fireEvent.change(screen.getByRole("textbox", { name: "MSSV người đặt" }), {
+    target: { value: "2151050089" },
+  });
 }
 
 beforeEach(() => {
   vi.mocked(getBookableRooms).mockResolvedValue(rooms as never);
-  vi.mocked(getBookingAvailability).mockImplementation(async (_roomId, date) => availabilityFor(date) as never);
+  vi.mocked(getBookingAvailability).mockImplementation(
+    async (_roomId, date) => availabilityFor(date) as never,
+  );
   vi.mocked(createBooking).mockResolvedValue({ id: 42 } as never);
 });
 
@@ -60,26 +105,51 @@ describe("BookingPage", () => {
     await chooseAvailableSlot();
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
 
-    expect((await screen.findByRole("status")).textContent).toContain("Đặt phòng thành công");
-    expect(createBooking).toHaveBeenCalledWith(expect.objectContaining({ roomId: 3, participantCount: 2 }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Đặt phòng thành công",
+    );
+    expect(createBooking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        roomId: 3,
+        participantCount: 2,
+        studentCode: "2151050089",
+        purpose: "group",
+      }),
+    );
   });
 
   it("shows a specific conflict response from the booking API", async () => {
-    vi.mocked(createBooking).mockRejectedValue(new ApiError(409, "booking_conflict", "Phòng đã có lượt đặt trùng thời gian này."));
+    vi.mocked(createBooking).mockRejectedValue(
+      new ApiError(
+        409,
+        "booking_conflict",
+        "Phòng đã có lượt đặt trùng thời gian này.",
+      ),
+    );
     renderBookingPage();
     await chooseAvailableSlot();
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
 
-    expect((await screen.findByRole("alert")).textContent).toContain("Phòng đã có lượt đặt trùng thời gian này");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Phòng đã có lượt đặt trùng thời gian này",
+    );
   });
 
   it("shows a specific rule violation returned by the API", async () => {
-    vi.mocked(createBooking).mockRejectedValue(new ApiError(422, "participant_limit_exceeded", "Số thành viên vượt sức chứa phòng."));
+    vi.mocked(createBooking).mockRejectedValue(
+      new ApiError(
+        422,
+        "participant_limit_exceeded",
+        "Số thành viên vượt sức chứa phòng.",
+      ),
+    );
     renderBookingPage();
     await chooseAvailableSlot();
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
 
-    expect((await screen.findByRole("alert")).textContent).toContain("Số thành viên vượt sức chứa phòng");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Số thành viên vượt sức chứa phòng",
+    );
     expect(createBooking).toHaveBeenCalled();
   });
 
@@ -103,10 +173,18 @@ describe("BookingPage", () => {
   });
 
   it("shows the empty state when the selected day has no available window", async () => {
-    vi.mocked(getBookingAvailability).mockResolvedValue({ room_id: 3, date: "2026-12-01", slots: [] } as never);
+    vi.mocked(getBookingAvailability).mockResolvedValue({
+      room_id: 3,
+      date: "2026-12-01",
+      slots: [],
+    } as never);
     renderBookingPage();
 
-    expect(await screen.findByText("Không còn khung giờ phù hợp trong ngày đã chọn.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Không còn khung giờ phù hợp trong ngày đã chọn.",
+      ),
+    ).toBeTruthy();
   });
 
   it("shows a network error and lets the student retry", async () => {
@@ -115,8 +193,138 @@ describe("BookingPage", () => {
       .mockResolvedValue(rooms as never);
     renderBookingPage();
 
-    expect((await screen.findByRole("alert")).textContent).toContain("Backend chưa phản hồi");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Backend chưa phản hồi",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
     expect(await screen.findByRole("button", { name: /PCD1/ })).toBeTruthy();
+  });
+});
+describe("Figma booking layout interactions", () => {
+  it("searches rooms and keeps the reservation selection in sync", async () => {
+    renderBookingPage();
+    await screen.findByRole("button", { name: /PCD1/ });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Tìm phòng" }), {
+      target: { value: "PCD2" },
+    });
+    expect(screen.queryByRole("button", { name: /PCD1/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /PCD2/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      (screen.getByRole("combobox", { name: "Đổi phòng" }) as HTMLSelectElement)
+        .value,
+    ).toBe("4");
+  });
+  it("filters by capacity without keeping a hidden room selected", async () => {
+    renderBookingPage();
+    await screen.findByRole("button", { name: /PCD1/ });
+    fireEvent.change(screen.getByRole("combobox", { name: "Sức chứa phòng" }), {
+      target: { value: "10" },
+    });
+    expect(screen.queryByRole("button", { name: /PCD1/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /PCD2/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+  it("books directly from a slot in the second room card", async () => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    fireEvent.click(
+      screen.getAllByRole("button", {
+        name: /Phòng chuyên đề 2.*còn trống/,
+      })[0],
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
+    await screen.findByText(/Đặt phòng thành công/);
+    expect(createBooking).toHaveBeenCalledWith(
+      expect.objectContaining({ roomId: 4 }),
+    );
+  });
+  it("does not reuse the first room's availability for the second room", async () => {
+    vi.mocked(getBookingAvailability).mockImplementation(
+      async (roomId, date) =>
+        ({
+          ...availabilityFor(date),
+          room_id: roomId,
+          slots: roomId === 4 ? [] : availabilityFor(date).slots,
+        }) as never,
+    );
+    renderBookingPage();
+    await chooseAvailableSlot();
+    const unavailable = screen.getAllByRole("button", {
+      name: /Phòng chuyên đề 2.*không khả dụng/,
+    });
+    expect(unavailable).toHaveLength(5);
+    expect(
+      unavailable.every((button) => (button as HTMLButtonElement).disabled),
+    ).toBe(true);
+  });
+  it("preserves half-hour start options in the reservation dropdown", async () => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    const select = screen.getByRole("combobox", { name: "Khung giờ chọn" });
+    fireEvent.change(select, { target: { value: "08:00" } });
+    expect((select as HTMLSelectElement).value).toBe("08:00");
+    fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
+    await screen.findByText(/Đặt phòng thành công/);
+    expect(createBooking).toHaveBeenCalledWith(
+      expect.objectContaining({ roomId: 3 }),
+    );
+  });
+});
+
+describe("Student ID numeric input", () => {
+  it("removes letters and special characters", async () => {
+    renderBookingPage();
+    await screen.findByRole("button", { name: /PCD1/ });
+    const input = screen.getByRole("textbox", {
+      name: "MSSV người đặt",
+    }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "ab2151-0500@89" } });
+    expect(input.value).toBe("2151050089");
+  });
+
+  it.each(["12345", "001234567890", "123456789012345"])(
+    "accepts digits without a fixed length: %s",
+    async (value) => {
+      renderBookingPage();
+      await screen.findByRole("button", { name: /PCD1/ });
+      const input = screen.getByRole("textbox", {
+        name: "MSSV người đặt",
+      }) as HTMLInputElement;
+      fireEvent.change(input, { target: { value } });
+      expect(input.value).toBe(value);
+      expect(input.checkValidity()).toBe(true);
+    },
+  );
+});
+
+describe("Required student ID", () => {
+  it("blocks booking when student ID is empty", async () => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    const input = screen.getByRole("textbox", {
+      name: "MSSV người đặt",
+    }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "" } });
+    expect(input.required).toBe(true);
+    expect(input.checkValidity()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
+    expect(createBooking).not.toHaveBeenCalled();
+  });
+
+  it("also rejects an empty student ID in the submit handler", async () => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    const input = screen.getByRole("textbox", {
+      name: "MSSV người đặt",
+    }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.submit(input.closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Vui lòng nhập MSSV",
+    );
+    expect(createBooking).not.toHaveBeenCalled();
   });
 });

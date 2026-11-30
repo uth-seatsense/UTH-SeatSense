@@ -8,7 +8,7 @@ import {
 } from "react-router-dom";
 import LoginPage from "./pages/LoginPage.tsx";
 import RoomDetailPage from "./pages/RoomDetailPage.tsx";
-import MyBookingsPage from "./pages/MyBookingsPage.jsx";
+import MyBookingsPage from "./pages/MyBookingsPage.tsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
 import CheckinPage from "./pages/CheckinPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
@@ -39,7 +39,7 @@ function Application() {
   const { user, signOut } = useAuth();
   const [navigationError, setNavigationError] = useState("");
   const path = pathname.replace(/\/+$/, "") || "/";
-  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking";
+  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings";
   const isLibrarian = user?.role === "librarian";
 
   return (

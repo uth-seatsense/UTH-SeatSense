@@ -1008,6 +1008,19 @@ vào nhật ký làm bằng chứng chia sẻ.
 - [ ] Tiêu đề HTTP/biến môi trường chứa khóa, thời gian chờ/chờ tăng dần, tín hiệu hoạt động và giới hạn hàng đợi.
 - [ ] NFR-PRI-01/02 và ví dụ curl được thử với API thực tế sau khi gỡ trở ngại.
 
+## Booking Form API Metadata (2026-11-30)
+
+`POST /api/v1/bookings` accepts optional `student_code` (non-empty ASCII digits)
+and `purpose` (`group`, `research`, `discussion`). New web submissions send both;
+legacy clients may omit them. Responses for create/detail/list return both fields
+(or null for historical bookings). The student code is self-reported metadata,
+not proof of student identity: ownership and authorization use the authenticated
+user ID, never a user ID or student code supplied by the client.
+
+Apply `database/init/017_booking_form_metadata.sql` to existing databases before
+deploying the updated backend. The migration adds nullable columns without
+rewriting or deleting existing booking records.
+
 ### SEAT-84: room occupied intervals
 
 Request verified over HTTP on 2026-11-30 against disposable PostgreSQL 16.6:

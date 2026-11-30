@@ -54,6 +54,8 @@ def _booking_read(db: Session, booking: Booking) -> BookingRead:
         id=booking.booking_id,
         room_id=booking.room_id,
         user_id=booking.user_id,
+        student_code=booking.student_code,
+        purpose=booking.purpose,
         participant_count=booking.participant_count,
         status=booking.status,
         starts_at=booking.start_time,

@@ -2,6 +2,8 @@ import bookingFixture from "../../mocks/bookings.json";
 import { ApiError, isMockEnabled, requestApi } from "./api.js";
 
 export type BookingRoom = {
+  amenities?: string[];
+  equipment?: { icon: string; label: string }[];
   id: number;
   code: string;
   name: string;
@@ -19,12 +21,16 @@ export type BookingRequest = {
   startsAt: string;
   endsAt: string;
   participantCount: number;
+  studentCode?: string;
+  purpose?: "group" | "research" | "discussion";
 };
 
 type BookingRecord = {
   id: number;
   room_id: number;
   user_id: number;
+  student_code?: string | null;
+  purpose?: string | null;
   participant_count: number;
   status: string;
   starts_at: string;
@@ -101,6 +107,8 @@ export async function createBooking(request: BookingRequest) {
         starts_at: request.startsAt,
         ends_at: request.endsAt,
         participant_count: request.participantCount,
+        student_code: request.studentCode,
+        purpose: request.purpose,
       },
     });
   }
@@ -146,6 +154,8 @@ export async function createBooking(request: BookingRequest) {
     room_id: room.id,
     user_id: mockUserId,
     participant_count: request.participantCount,
+    student_code: request.studentCode,
+    purpose: request.purpose,
     status: "booked",
     starts_at: start.toISOString(),
     ends_at: end.toISOString(),

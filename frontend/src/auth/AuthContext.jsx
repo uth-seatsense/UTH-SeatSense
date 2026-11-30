@@ -11,12 +11,14 @@ import {
   clearAccessToken,
   getAccessToken,
   getCurrentUser,
+  isMockEnabled,
 } from "../services/api.js";
 import { logout as logoutRequest, verifyLoginOtp } from "../services/authApi.ts";
 
 const AuthContext = createContext(null);
 const MOCK_USER_KEY = "seatsense_mock_user";
 function readMockUser() {
+  if (!isMockEnabled()) return null;
   try { return JSON.parse(globalThis.sessionStorage?.getItem(MOCK_USER_KEY) ?? "null"); } catch { return null; }
 }
 
