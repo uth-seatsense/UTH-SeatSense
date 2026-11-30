@@ -32,6 +32,7 @@ class BookingRead(BaseModel):
     ends_at: datetime
     checkin_at: datetime | None
     no_show_at: datetime | None
+    cancellation_reason: str | None = None
     room: RoomRead
 
     @field_validator("starts_at", "ends_at", "checkin_at", "no_show_at", mode="before")
@@ -49,6 +50,49 @@ class BookingListResponse(BaseModel):
     limit: int
     offset: int
     total: int
+
+
+class AdminBookingRead(BaseModel):
+    id: int
+    room_id: int
+    room_code: str
+    room_name: str
+    campus_code: str | None
+    user_display_name: str
+    user_email: str
+    participant_count: int | None
+    status: Literal["booked", "checked_in", "completed", "cancelled", "no_show"]
+    starts_at: datetime
+    ends_at: datetime
+    checkin_at: datetime | None
+    cancellation_reason: str | None = None
+
+
+class AdminBookingListResponse(BaseModel):
+    items: list[AdminBookingRead]
+    limit: int
+    offset: int
+    total: int
+
+
+class AdminBookingCancelRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("A cancellation reason is required")
+        return value
+
+
+class AdminBookingCancelRead(BaseModel):
+    booking_id: int
+    status: Literal["cancelled"]
+    cancelled_at: datetime
+    handled_by_user_id: int
+    reason: str
 
 
 class AvailabilitySlot(BaseModel):

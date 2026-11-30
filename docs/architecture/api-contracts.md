@@ -38,6 +38,8 @@
 | Bookings | `POST /api/v1/bookings` | User đã đăng nhập | IMPLEMENTED — tạo booking theo chính sách cấu hình |
 | Bookings | `GET /api/v1/bookings/{booking_id}` | Chủ booking | IMPLEMENTED — chi tiết booking; ngoài owner trả 404 |
 | Bookings | `DELETE /api/v1/bookings/{booking_id}` | Chủ booking | IMPLEMENTED — hủy nếu còn trong thời hạn |
+| Admin bookings | `GET /api/v1/admin/bookings` | `librarian`, `admin` | IMPLEMENTED — lọc, phân trang và trả thông tin vận hành tối thiểu |
+| Admin bookings | `POST /api/v1/admin/bookings/{booking_id}/cancel` | `librarian`, `admin` | IMPLEMENTED — hủy lượt chưa check-in, lưu lý do vào audit log |
 | Check-in | `POST /api/v1/bookings/{booking_id}/check-in-token` | Chủ booking | IMPLEMENTED — phát QR token opaque dùng một lần |
 | Check-in | `POST /api/v1/check-in` | Chủ booking | IMPLEMENTED — xác minh token và ghi nhận check-in một lần |
 | Dashboard | `GET /api/v1/dashboard/summary` | `librarian`, `admin` | PROPOSED — FR-DASH-01/02 mức Should; chỉ số vận hành và filters cần chốt |
@@ -69,6 +71,8 @@ Quy ước đọc bảng dưới: body/response là JSON mẫu; `—` nghĩa kh�
 | `POST /api/v1/bookings` IMPLEMENTED (SEAT-58/59) | User đã đăng nhập | Bearer token | `{"room_id":14,"starts_at":"2026-11-30T02:00:00Z","ends_at":"2026-11-30T03:00:00Z","participant_count":3}` | `201` booking object như response GET; JSON response thật: `docs/test-reports/seat58-api-samples.json` | 401; 404 room không tồn tại; 409 `booking_conflict`; 422 `room_not_bookable`, `daily_limit_exceeded`, thời lượng, ngày đặt trước, sĩ số hoặc thời gian sai |
 | `GET /api/v1/bookings/{booking_id}` IMPLEMENTED | Chủ booking | `booking_id` số nguyên dương | `—` | `200` booking object như response GET list | 401; 404 `booking_not_found` (bao gồm booking ngoài owner); 422 id sai |
 | `DELETE /api/v1/bookings/{booking_id}` IMPLEMENTED | Chủ booking | `booking_id` số nguyên dương | `—` | `204` không body | 401; 403 không phải chủ booking; 404 không tồn tại; 409 booking không hoạt động/đã qua hạn hủy |
+| `GET /api/v1/admin/bookings` IMPLEMENTED | `librarian`, `admin` | Tùy chọn `campus_code` (`CS1`/`CS3`), `room_id` >0, `date=YYYY-MM-DD` (UTC), `status`, `limit` 1..100 (mặc định 50), `offset` ≥0 | `—` | `200 {"items":[{"id":456,"room_id":14,"room_code":"A101","room_name":"Phòng A101","campus_code":"CS1","user_display_name":"Nguyễn An","user_email":"sv@example.edu.vn","participant_count":3,"status":"booked","starts_at":"2026-11-30T02:00:00Z","ends_at":"2026-11-30T03:00:00Z","checkin_at":null}],"limit":50,"offset":0,"total":1}` | 401; 403 sai role; 422 filter/pagination sai |
+| `POST /api/v1/admin/bookings/{booking_id}/cancel` IMPLEMENTED | `librarian`, `admin` | `booking_id` số nguyên dương | `{"reason":"Sinh viên báo hủy sau hạn tự hủy"}` | `200 {"booking_id":456,"status":"cancelled","cancelled_at":"2026-11-30T02:05:00Z","handled_by_user_id":27,"reason":"Sinh viên báo hủy sau hạn tự hủy"}`; audit log ghi actor, thời điểm, trạng thái cũ/mới và lý do | 401; 403 sai role; 404 `booking_not_found`; 409 `booking_already_checked_in`, `booking_already_no_show`, `booking_not_cancellable`; 422 lý do sai |
 | `POST /api/v1/bookings/{booking_id}/check-in-token` IMPLEMENTED | Chủ booking | Bearer token; `booking_id` số nguyên dương | `—` | `201 {"booking_id":456,"qr_token":"<opaque-single-use-token>","valid_from":"2026-11-12T02:00:00Z","expires_at":"2026-11-12T02:10:00Z"}` | 401; 403 không phải chủ booking; 404 booking không tồn tại; 409 booking không hoạt động/cửa sổ đã đóng |
 | `POST /api/v1/check-in` IMPLEMENTED | Chủ booking | Bearer token | `{"booking_id":456,"qr_token":"<opaque-single-use-token>"}` | `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2026-11-12T02:04:00Z"}` | 401 token/OTP sai hoặc QR sai; 403 không phải chủ booking; 404 booking không tồn tại; 409 cửa sổ check-in chưa mở/đã đóng hoặc booking không hoạt động |
 | `GET /api/v1/dashboard/summary` PROPOSED | `librarian`, `admin` | `from`, `to` ISO8601; scope campus/building chờ chốt | `—` | `200 {"occupancy":{"current":12,"capacity":40},"bookings":{"total":8,"checked_in":5,"no_show":1},"generated_at":"2026-11-11T08:00:00Z"}` | 400 malformed query; 401; 403 role/scope; 404 scope không tồn tại (nếu lọc theo scope); 409 range conflict; 422 date/filter sai |
@@ -92,6 +96,8 @@ Các endpoint đã triển khai dùng phiên Bearer opaque của SEAT-65. Depend
 | `POST /api/v1/bookings` | Tài khoản đã đăng nhập và đang hoạt động | Chủ booking lấy từ token, không lấy user ID từ client |
 | `GET /api/v1/bookings/{booking_id}` | Chủ booking đã đăng nhập | Booking người khác trả 404 để không lộ thông tin |
 | `DELETE /api/v1/bookings/{booking_id}` | Chủ booking đã đăng nhập | Không phải chủ trả 403; vẫn kiểm tra thời hạn hủy |
+| `GET /api/v1/admin/bookings` | `librarian`, `admin` | `student` và vai trò khác trả 403; chỉ trả dữ liệu vận hành cần thiết |
+| `POST /api/v1/admin/bookings/{booking_id}/cancel` | `librarian`, `admin` | Bỏ giới hạn tự hủy 30 phút của FR-BOOK-06/BR-19 cho thao tác nhân viên; chỉ booking chưa check-in/no-show; lưu người xử lý, thời gian và lý do trong `audit_logs` cùng transaction |
 | `POST /api/v1/bookings/{booking_id}/check-in-token` | Chủ booking đã đăng nhập | Không phải chủ trả 403; kiểm tra trạng thái booking |
 | `POST /api/v1/check-in` | Chủ booking đã đăng nhập | Không phải chủ trả 403; kiểm tra QR và cửa sổ check-in |
 | `POST /api/v1/check-in/librarian` | `librarian` | Sinh viên và vai trò khác trả 403; ghi người xác minh/thời điểm và áp dụng cùng kiểm tra mã, trạng thái booking, cửa sổ giờ |
@@ -100,7 +106,7 @@ Các endpoint đã triển khai dùng phiên Bearer opaque của SEAT-65. Depend
 
 - Thiếu token, sai scheme, token không hợp lệ, hết hạn hoặc đã logout: `401 unauthorized`.
 - Tài khoản không hoạt động: `403 account_inactive`. Sai vai trò: `403 forbidden`.
-- `librarian`/`admin` không tự động được truy cập booking của người khác qua các route dành cho chủ booking. Quyền quản lý mở rộng cần được thiết kế riêng.
+- `librarian`/`admin` không truy cập booking người khác qua route dành cho chủ booking; quyền xem/hủy ngoại lệ chỉ có qua `/admin/bookings`.
 - Booking/check-in đã có dependency đăng nhập và kiểm tra ownership; SEAT-66 giữ nguyên các quy tắc đó, không mặc định cấm thủ thư đặt phòng.
 - Test: `python -m pytest tests/test_authz.py tests/test_auth_otp.py tests/test_mobile_api.py tests/test_counting_session.py -q` từ thư mục backend.
 - Bằng chứng Swagger cần có response thực tế: gọi `GET /api/v1/bookings` không token để nhận 401; gọi endpoint counting-sessions bằng token sinh viên với body `{"initial_count":3}` để nhận 403. Che token trước khi chia sẻ ảnh.
@@ -140,6 +146,12 @@ xuất hiện trong kết quả lọc; không suy ra campus từ `building`.
 
 `POST /bookings` body `{"room_id":14,"starts_at":"2026-11-12T02:00:00Z","ends_at":"2026-11-12T03:00:00Z","participant_count":3}` → `201` booking gồm `participant_count` và object `room`. `GET /bookings?from=...&to=...&limit=50&offset=0` → trang booking có nested `room` để giao diện không cần gọi từng phòng. Kiểm tra phòng chuyên đề, thời lượng 30–120 phút, đặt trước tối đa 7 ngày, 2–6 người, tối đa một lượt/người/ngày và cách lượt liền kề 15 phút; xung đột trả `409 booking_conflict`. Các giới hạn nhóm/ngày và buffer là giá trị tạm, phải được thư viện xác nhận. SRS chưa quy định giờ hoạt động; contract không tự áp một khung giờ và đánh dấu chính sách giờ mở cửa là cần xác nhận. Trạng thái lưu: `booked`, `checked_in`, `completed`, `cancelled`, `no_show`.
 
+Booking list/detail responses include `cancellation_reason` for the owner only when
+the booking was cancelled through the librarian/admin route. The admin booking
+list includes the same field for manually cancelled rows. Student self-cancellations
+do not receive this field. In the QR ticket, a manually cancelled booking replaces
+the QR placeholder with the staff cancellation message and reason.
+
 ### Check-in
 
 `POST /bookings/{booking_id}/check-in-token` chỉ cấp cho chủ booking đang `booked`. QR dùng payload phiên bản, mã booking, hạn dùng, nonce ngẫu nhiên và chữ ký HMAC-SHA256 từ `CHECKIN_QR_SECRET` (tối thiểu 32 ký tự); QR không chứa email, tên hoặc mã sinh viên. Backend lưu SHA-256 của token để thu hồi và bảo đảm dùng một lần; phát QR mới sẽ thu hồi token chưa dùng trước đó. Token hợp lệ từ `start_time` đến trước `start_time + CHECKIN_GRACE_MINUTES` (mặc định 10 phút). `POST /check-in` nhận `{"booking_id":456,"qr_token":"<signed-single-use-token>"}` và trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z"}`. Mã sai/hết hạn trả `401`; booking hủy, ngoài khung giờ hoặc check-in lặp bị từ chối `409`.
@@ -148,9 +160,9 @@ Luồng dự phòng Q-07: `POST /check-in/librarian` chỉ dành cho role `libra
 
 Tác vụ nền SEAT-67 khởi động/dừng cùng lifespan của backend (`backend/main.py`), quét khi khởi động và mỗi `NOSHOW_SCAN_INTERVAL_SECONDS` (30–60 giây, mặc định 30), rồi chuyển nguyên tử các booking đủ điều kiện sang `no_show`. Tác vụ ghi `no_show_at`, `updated_at` theo UTC, log khi chuyển thành công, giữ nguyên khung giờ booking ban đầu và thử lại ở chu kỳ tiếp theo nếu transaction lỗi.
 
-`NOSHOW_TIMEOUT_MINUTES` defaults to `CHECKIN_GRACE_MINUTES` (10 minutes); the values must match and remain in the 1–60 minute range or the backend refuses to start. The task uses SEAT-68 lifecycle state, the SEAT-69 active booking states (`booked`, `checked_in`), and the SEAT-72 check-in marker. After commit, `no_show` bookings no longer block availability for the remaining time. Conditional updates prevent a concurrent check-in or cancellation from being overwritten; only one worker can transition a booking.
+`NOSHOW_TIMEOUT_MINUTES` defaults to `CHECKIN_GRACE_MINUTES` (15 minutes); the values must match and remain in the 1–60 minute range or the backend refuses to start. The task uses SEAT-68 lifecycle state, the SEAT-69 active booking states (`booked`, `checked_in`), and the SEAT-72 check-in marker. After commit, `no_show` bookings no longer block availability for the remaining time. Conditional updates prevent a concurrent check-in or cancellation from being overwritten; only one worker can transition a booking.
 
-Compose passes `NOSHOW_TIMEOUT_MINUTES` and `CHECKIN_GRACE_MINUTES`; `docker compose up` starts the task with the backend. The Compose cycle uses the 30-second default; set `NOSHOW_SCAN_INTERVAL_SECONDS` in the process/container environment to change it (`.env` alone does not pass this variable into the container). The 10-minute runtime default overrides the SRS 1.9 temporary 15-minute value for this requested configuration; confirm/update the SRS with the library before production use.
+Compose passes `NOSHOW_TIMEOUT_MINUTES` and `CHECKIN_GRACE_MINUTES`; `docker compose up` starts the task with the backend. The Compose cycle uses the 30-second default; set `NOSHOW_SCAN_INTERVAL_SECONDS` in the process/container environment to change it (`.env` alone does not pass this variable into the container). The runtime default is 15 minutes, matching the temporary value in SRS 1.9.
 
 ### Dashboard
 

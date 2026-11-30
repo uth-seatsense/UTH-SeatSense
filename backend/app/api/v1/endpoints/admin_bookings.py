@@ -1,0 +1,126 @@
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Path, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_roles
+from app.api.errors import api_error
+from app.core.config import settings
+from app.db.session import get_db
+from app.models.user import User
+from app.schemas.booking import (
+    AdminBookingCancelRead,
+    AdminBookingCancelRequest,
+    AdminBookingListResponse,
+    AdminBookingRead,
+)
+from app.services.booking_service import (
+    BookingError,
+    BookingService,
+    staff_cancellation_reasons,
+)
+
+router = APIRouter()
+
+
+@router.get(
+    "",
+    response_model=AdminBookingListResponse,
+    summary="List bookings for librarians and admins",
+)
+def list_all_bookings(
+    campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
+    room_id: int | None = Query(default=None, gt=0),
+    booking_date: date | None = Query(default=None, alias="date"),
+    booking_status: Literal[
+        "booked", "checked_in", "completed", "cancelled", "no_show"
+    ] | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    _user: User = Depends(require_roles("librarian", "admin")),
+    db: Session = Depends(get_db),
+) -> AdminBookingListResponse:
+    rows, total = BookingService(settings).list_for_admin(
+        db,
+        campus_code=campus_code,
+        room_id=room_id,
+        booking_date=booking_date,
+        status=booking_status,
+        limit=limit,
+        offset=offset,
+    )
+    cancellation_reasons = staff_cancellation_reasons(
+        db,
+        [booking_id for booking_id, *_ in rows],
+    )
+    return AdminBookingListResponse(
+        items=[
+            AdminBookingRead(
+                id=booking_id,
+                room_id=room_id_value,
+                room_code=room_code,
+                room_name=room_name,
+                campus_code=campus_code_value,
+                user_display_name=user_display_name,
+                user_email=user_email,
+                participant_count=participant_count,
+                status=booking_status,
+                starts_at=starts_at,
+                ends_at=ends_at,
+                checkin_at=checkin_at,
+                cancellation_reason=cancellation_reasons.get(booking_id),
+            )
+            for (
+                booking_id,
+                room_id_value,
+                participant_count,
+                booking_status,
+                starts_at,
+                ends_at,
+                checkin_at,
+                room_code,
+                room_name,
+                campus_code_value,
+                user_display_name,
+                user_email,
+            ) in rows
+        ],
+        limit=limit,
+        offset=offset,
+        total=total,
+    )
+
+
+@router.post(
+    "/{booking_id}/cancel",
+    response_model=AdminBookingCancelRead,
+    summary="Cancel a booking as staff",
+    description=(
+        "Bypasses the self-service cancellation cutoff. Only bookings that have "
+        "not checked in or become no-show can be cancelled; the reason and actor "
+        "are written to the audit log in the same transaction."
+    ),
+)
+def cancel_booking_as_staff(
+    payload: AdminBookingCancelRequest,
+    booking_id: int = Path(gt=0),
+    user: User = Depends(require_roles("librarian", "admin")),
+    db: Session = Depends(get_db),
+) -> AdminBookingCancelRead:
+    try:
+        booking = BookingService(settings).cancel_by_staff(
+            db,
+            booking_id=booking_id,
+            actor_id=user.user_id,
+            reason=payload.reason,
+        )
+    except BookingError as error:
+        raise api_error(error.status_code, error.code, error.message) from None
+    return AdminBookingCancelRead(
+        booking_id=booking.booking_id,
+        status="cancelled",
+        cancelled_at=booking.updated_at,
+        handled_by_user_id=user.user_id,
+        reason=payload.reason,
+    )

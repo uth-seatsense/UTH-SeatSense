@@ -223,6 +223,22 @@ export function getTopicRooms(campusCode, { signal } = {}) {
   );
 }
 
+export function getAdminBookings({ campusCode, roomId, date, status, limit = 20, offset = 0, signal } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (campusCode) params.set("campus_code", campusCode);
+  if (roomId) params.set("room_id", String(roomId));
+  if (date) params.set("date", date);
+  if (status) params.set("status", status);
+  return requestApi(`admin/bookings?${params}`, { signal });
+}
+
+export function cancelAdminBooking(bookingId, reason) {
+  return requestApi(`admin/bookings/${bookingId}/cancel`, {
+    method: "POST",
+    body: { reason },
+  });
+}
+
 export function getBookingAvailability(roomId, date, { signal } = {}) {
   const params = new URLSearchParams({ room_id: String(roomId), date });
   return requestApi(`bookings/availability?${params}`, { signal });

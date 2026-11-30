@@ -63,7 +63,7 @@ def config_environment(monkeypatch):
     monkeypatch.delenv("NOSHOW_SCAN_INTERVAL_SECONDS", raising=False)
 
 
-@pytest.mark.parametrize("seconds,expected", [(599, []), (600, [1]), (601, [1])])
+@pytest.mark.parametrize("seconds,expected", [(899, []), (900, [1]), (901, [1])])
 def test_deadline_with_frozen_clock(sessions, monkeypatch, seconds, expected):
     now = START + timedelta(seconds=seconds)
 

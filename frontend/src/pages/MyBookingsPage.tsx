@@ -17,12 +17,13 @@ type Booking = {
   starts_at: string;
   ends_at: string;
   participant_count: number;
+  cancellation_reason?: string | null;
   room: { name: string; code: string; location?: string; campus_code?: string };
 };
 const labels: Record<string, string> = {
   booked: "Chờ check-in",
   checked_in: "Đã check-in",
-  no_show: "Không đến (no-show)",
+  no_show: "Không đến",
   cancelled: "Đã hủy",
   completed: "Đã hoàn thành",
 };
@@ -375,7 +376,16 @@ export default function MyBookingsPage() {
                     </div>
                     <div className="mb-ticket-body">
                       <div className="mb-qr-panel">
-                        {qrValid ? (
+                        {selected.status === "cancelled" &&
+                        selected.cancellation_reason ? (
+                          <div className="mb-staff-cancelled" role="status">
+                            <Icon>event_busy</Icon>
+                            <strong>Lượt đặt đã bị thủ thư hủy</strong>
+                            <p>
+                              <b>Lý do hủy:</b> {selected.cancellation_reason}
+                            </p>
+                          </div>
+                        ) : qrValid ? (
                           <QrCode value={qr.payload} />
                         ) : (
                           <div className="mb-qr-unavailable">
