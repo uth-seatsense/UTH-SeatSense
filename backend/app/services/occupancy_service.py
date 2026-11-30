@@ -130,6 +130,29 @@ class OccupancyService:
             .correlate(Room, CountingSession)
             .scalar_subquery()
         )
+        last_cv_recorded = (
+            select(func.max(CVCountRecord.recorded_at))
+            .where(
+                CVCountRecord.room_id == Room.id,
+                CVCountRecord.source_type == "webcam",
+                CVCountRecord.recorded_at >= CountingSession.started_at,
+                CVCountRecord.recorded_at <= now,
+            )
+            .correlate(Room, CountingSession)
+            .scalar_subquery()
+        )
+        latest_device_status = (
+            select(CountEvent.device_status)
+            .where(
+                CountEvent.room_id == Room.id,
+                CountEvent.event_time >= CountingSession.started_at,
+                CountEvent.event_time <= now,
+            )
+            .order_by(CountEvent.event_time.desc(), CountEvent.received_at.desc(), CountEvent.event_id.desc())
+            .limit(1)
+            .correlate(Room, CountingSession)
+            .scalar_subquery()
+        )
         # The CV session_id identifies the sender, which can restart mid-session.
         # Assign events to the operator's room session using the occurrence time.
         query = (
@@ -146,6 +169,8 @@ class OccupancyService:
                 func.sum(delta).label("net_count"),
                 func.max(CountEvent.event_time).label("last_event_at"),
                 last_cv_seen.label("last_cv_seen_at"),
+                last_cv_recorded.label("last_cv_recorded_at"),
+                latest_device_status.label("device_status"),
             )
             .outerjoin(Campus, Campus.campus_id == Room.campus_id)
             .outerjoin(
@@ -189,13 +214,16 @@ class OccupancyService:
             over_capacity = underflow = None
             observed_at = updated_at = None
             #seat 93
-            if row.initial_count is not None and row.capacity_confirmed:
-                total = row.initial_count + row.net_count
+            if row.initial_count is not None and row.capacity_confirmed and row.capacity > 0:
+                total = row.initial_count + (row.net_count or 0)
                 current_count = max(0, total)
                 available_seats = max(0, row.capacity - current_count)
                 over_capacity = current_count > row.capacity
                 underflow = total < 0
-                observed_at = _as_utc(row.last_event_at or row.started_at)
+                observed_at = max(
+                    _as_utc(row.last_event_at or row.started_at),
+                    _as_utc(row.last_cv_recorded_at or row.started_at),
+                )
                 updated_at = max(observed_at, _as_utc(row.last_cv_seen_at or row.started_at))
             rooms.append(
                 {
@@ -212,9 +240,45 @@ class OccupancyService:
                     "underflow": underflow,
                     "observed_at": observed_at,
                     "updated_at": updated_at,
+                    **OccupancyService.room_status(
+                        current_count, row.capacity, observed_at,
+                        device_status=row.device_status, now=now,
+                    ),
                 }
             )
         return rooms
+
+    @staticmethod
+    def room_status(
+        count: int | None, capacity: int | None, recorded_at: datetime | None,
+        *, device_status: str | None = None, now: datetime | None = None,
+    ) -> dict:
+        sufficient = count is not None and capacity is not None and capacity > 0
+        data_status = "insufficient"
+        crowd_level = available_seats = over_capacity = None
+        if sufficient and recorded_at is not None:
+            age = ((now or datetime.now(timezone.utc)) - _as_utc(recorded_at)).total_seconds()
+            if device_status in {"offline", "error"} or age >= settings.device_offline_seconds:
+                data_status = "offline"
+            elif age >= settings.occupancy_stale_seconds:
+                data_status = "stale"
+            else:
+                data_status = "fresh"
+            ratio = count / capacity
+            crowd_level = (
+                "high" if ratio >= settings.occupancy_crowded_threshold
+                else "low" if ratio <= settings.occupancy_sparse_threshold
+                else "medium"
+            )
+            available_seats = max(0, capacity - count)
+            over_capacity = count > capacity
+        return {
+            "data_status": data_status,
+            "crowd_level": crowd_level,
+            "available_seats": available_seats,
+            "over_capacity": over_capacity,
+            "recorded_at": recorded_at,
+        }
 
     @staticmethod
     def receive_count_event(db: Session, incoming) -> tuple:

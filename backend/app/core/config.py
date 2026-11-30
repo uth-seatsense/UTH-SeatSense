@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from sqlalchemy.engine import URL
 
 
@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     cv_service_url: str = "http://localhost:8001"
     cv_ingest_api_key: SecretStr | None = Field(default=None, repr=False)
     occupancy_crowded_threshold: float = Field(default=0.8, ge=0.0, le=1.0)
+    occupancy_sparse_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     occupancy_stale_seconds: int = Field(default=30, ge=1)
     device_offline_seconds: int = Field(default=90, ge=1)
     allowed_email_domains: str = ""
@@ -40,6 +41,14 @@ class Settings(BaseSettings):
     occupancy_high_threshold: float = Field(default=0.70, ge=0, le=1)
 
     model_config = SettingsConfigDict(extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_occupancy_thresholds(self):
+        if self.occupancy_sparse_threshold >= self.occupancy_crowded_threshold:
+            raise ValueError("occupancy_sparse_threshold must be below occupancy_crowded_threshold")
+        if self.occupancy_stale_seconds >= self.device_offline_seconds:
+            raise ValueError("occupancy_stale_seconds must be below device_offline_seconds")
+        return self
 
     def email_domain_allowlist(self) -> frozenset[str]:
         return frozenset(

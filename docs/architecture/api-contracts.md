@@ -1003,3 +1003,41 @@ vào nhật ký làm bằng chứng chia sẻ.
 - [ ] Nguồn GET cho giao diện, chuyển bản ghi số đếm/sự kiện, chưa biết/mất kết nối, chu kỳ cập nhật.
 - [ ] Tiêu đề HTTP/biến môi trường chứa khóa, thời gian chờ/chờ tăng dần, tín hiệu hoạt động và giới hạn hàng đợi.
 - [ ] NFR-PRI-01/02 và ví dụ curl được thử với API thực tế sau khi gỡ trở ngại.
+
+### SEAT-85: normalized room occupancy
+
+Implemented for `GET /api/v1/occupancy/rooms/{room_id}/latest` and each room
+in `GET /api/v1/occupancy/rooms/status`. This section supersedes the proposed
+room-latest response above; `/occupancy/current` keeps its legacy vocabulary.
+
+Shared fields (example for a confirmed capacity of 40 with 45 people):
+
+```json
+{
+  "data_status": "fresh",
+  "crowd_level": "high",
+  "available_seats": 0,
+  "over_capacity": true,
+  "recorded_at": "2026-11-30T10:00:00Z"
+}
+```
+
+- `data_status`: `fresh`, `stale`, `offline`, or `insufficient`.
+- Missing baseline, unconfirmed capacity or nonpositive capacity takes precedence:
+  `insufficient`, with null seats, crowd level and over-capacity.
+- Otherwise the latest device event reporting `offline`/`error` means `offline`.
+  Age at least `device_offline_seconds` (90s default) also means `offline`;
+  age at least `occupancy_stale_seconds` (30s default) means `stale`.
+- Age uses `recorded_at`, the latest valid room-session crossing or webcam
+  observation time, falling back to the operator's baseline time. Receipt time
+  alone cannot refresh old observations. Times are returned as UTC timestamps.
+- `crowd_level` is `low` at or below `occupancy_sparse_threshold` (0.5),
+  `medium` above that and below `occupancy_crowded_threshold` (0.8), and
+  `high` at or above the crowded threshold. Keep low < crowded and stale < offline.
+- `available_seats = max(0, capacity - count)`; `over_capacity = count > capacity`.
+  Stale/offline values remain the last known counts, not live estimates.
+- `estimated_occupancy` (detail route) and `is_stale` (both routes) are deprecated
+  but retained for one sprint. Remove only after Web/Android consumers migrate.
+  `occupancy_status` remains a compatibility alias of `data_status`.
+- Existing envelopes, room metadata, diagnostic fields and `updated_at`/
+  `received_at` remain available. No Jira/PR evidence is published automatically.
