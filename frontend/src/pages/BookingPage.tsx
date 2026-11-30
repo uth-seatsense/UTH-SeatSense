@@ -209,7 +209,7 @@ export default function BookingPage() {
 
           <section className="booking-filter-panel" aria-label="Lọc theo ngày sử dụng">
             <label className="booking-filter-label" htmlFor="booking-date"><Icon>calendar_month</Icon> Ngày sử dụng</label>
-            <input id="booking-date" type="date" min={today} max={maxDate} value={date} onChange={(event) => { setDate(event.target.value); setSuccess(""); setSubmitError(""); }} />
+            <input id="booking-date" type="date" min={today} max={maxDate} value={date} onChange={(event) => { setStartTime(""); setAvailability([]); setDate(event.target.value); setSuccess(""); setSubmitError(""); setSubmitErrorCode(""); }} />
             <p className="booking-date-summary">{formatDate(date)}</p>
           </section>
 
@@ -230,7 +230,7 @@ export default function BookingPage() {
                       type="button"
                       aria-pressed={room.id === roomId}
                       className={`booking-room-option${room.id === roomId ? " selected" : ""}`}
-                      onClick={() => { setRoomId(room.id); setSubmitError(""); setSubmitErrorCode(""); setSuccess(""); }}
+                      onClick={() => { setStartTime(""); setAvailability([]); setRoomId(room.id); setSubmitError(""); setSubmitErrorCode(""); setSuccess(""); }}
                     >
                       <span className={`booking-room-code${index % 2 ? " blue" : ""}`}><small>MÃ PHÒNG</small><strong>{room.code}</strong></span>
                       <span className="booking-room-option-details">
@@ -260,11 +260,26 @@ export default function BookingPage() {
                     <strong>{selectedRoom?.name ?? "Chọn phòng"}</strong>
                     <p>{selectedRoom?.code} · {campus}</p>
                     <p className="booking-date-summary"><Icon>calendar_month</Icon>{formatDate(date)}</p>
-                    {startTime && <p>{startTime} · {durationMinutes} phút</p>}
+                    {startTime && selectedStart && selectedEnd && <p>{formatDate(date)} · {formatTime(selectedStart.toISOString())}–{formatTime(selectedEnd.toISOString())} ({durationMinutes} phút)</p>}
                   </div>
                   <p className="booking-form-hint">Giờ bắt đầu: chọn khung còn trống ở danh sách bên cạnh.</p>
                   <label className="booking-form-label">Thời lượng
-                    <select aria-label="Thời lượng" value={durationMinutes} onChange={(event) => { setDurationMinutes(Number(event.target.value)); setSubmitError(""); }}>
+                    <select aria-label="Thời lượng" value={durationMinutes} onChange={(event) => {
+                      const nextDuration = Number(event.target.value);
+                      if (startTime) {
+                        const nextStart = localDateTime(date, startTime);
+                        const nextEnd = new Date(nextStart.getTime() + nextDuration * 60_000);
+                        const endTime = `${String(nextEnd.getHours()).padStart(2, "0")}:${String(nextEnd.getMinutes()).padStart(2, "0")}`;
+                        const stillFits = endTime <= "21:00" && availability.some((slot) =>
+                          nextStart >= new Date(slot.starts_at) && nextEnd <= new Date(slot.ends_at),
+                        );
+                        if (!stillFits) setStartTime("");
+                      }
+                      setDurationMinutes(nextDuration);
+                      setSubmitError("");
+                      setSubmitErrorCode("");
+                      setSuccess("");
+                    }}>
                       {[30, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} phút</option>)}
                     </select>
                   </label>

@@ -197,6 +197,10 @@ export default function MyBookingsPage() {
               size={240}
               value={qr.payload}
             />
+            <details className="qr-manual-code">
+              <summary>Hiển thị mã nhập tay cho thủ thư</summary>
+              <code>{JSON.parse(qr.payload).qr_token}</code>
+            </details>
             <p className="helper-text">
               Có hiệu lực đến {formatDate(qr.expiresAt)}. Không chia sẻ mã này
               với người khác.
