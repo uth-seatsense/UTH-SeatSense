@@ -1,10 +1,88 @@
-{
+﻿{
   "rooms": {
     "items": [
-      { "id": 3, "code": "PCD1", "name": "Phòng chuyên đề 1", "room_type": "topic_room", "capacity": 6, "campus_code": "CS1", "building": "K", "location": "Tầng 3", "is_active": true },
-      { "id": 4, "code": "PCD2", "name": "Phòng chuyên đề 2", "room_type": "topic_room", "capacity": 6, "campus_code": "CS1", "building": "K", "location": "Tầng 3", "is_active": true },
-      { "id": 5, "code": "PCD3", "name": "Phòng chuyên đề 3", "room_type": "topic_room", "capacity": 6, "campus_code": "CS3", "building": "K", "location": "Tầng 2", "is_active": true },
-      { "id": 6, "code": "KTH", "name": "Khu tự học", "room_type": "free_area", "capacity": 20, "campus_code": "CS3", "building": "K", "location": "Tầng 1", "is_active": true }
+      {
+        "id": 3,
+        "code": "PCD1",
+        "name": "Phòng chuyên đề 1",
+        "room_type": "topic_room",
+        "capacity": 12,
+        "campus_code": "CS1",
+        "building": "B",
+        "location": "Phòng B301A (Tầng 3)",
+        "is_active": true,
+        "amenities": ["air_conditioning", "screen", "whiteboard", "hdmi"],
+        "equipment": [
+          {
+            "icon": "desktop_windows",
+            "label": "Smart TV 75\" 4K UHD"
+          },
+          {
+            "icon": "draw",
+            "label": "Bảng kính từ 2.4m"
+          },
+          {
+            "icon": "power",
+            "label": "Trạm sạc đa năng bàn họp"
+          },
+          {
+            "icon": "ac_unit",
+            "label": "Điều hòa riêng biệt"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "code": "PCD2",
+        "name": "Phòng chuyên đề 2",
+        "room_type": "topic_room",
+        "capacity": 10,
+        "campus_code": "CS1",
+        "building": "B",
+        "location": "Phòng B301A (Tầng 3)",
+        "is_active": true,
+        "amenities": ["whiteboard", "hdmi"],
+        "equipment": [
+          {
+            "icon": "videocam",
+            "label": "Máy chiếu Laser + Màn điện"
+          },
+          {
+            "icon": "draw",
+            "label": "Bảng kính trắng 2.0m"
+          },
+          {
+            "icon": "wifi",
+            "label": "Wi-Fi 6 Dedicated Library"
+          },
+          {
+            "icon": "usb",
+            "label": "Bộ kết nối HDMI / Type-C 4K"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "code": "PCD3",
+        "name": "Phòng chuyên đề 3",
+        "room_type": "topic_room",
+        "capacity": 6,
+        "campus_code": "CS3",
+        "building": "K",
+        "location": "Tầng 2",
+        "is_active": true
+      },
+      {
+        "id": 6,
+        "code": "KTH",
+        "name": "Khu tự học",
+        "room_type": "free_area",
+        "capacity": 20,
+        "campus_code": "CS3",
+        "building": "K",
+        "location": "Tầng 1",
+        "is_active": true
+      }
     ],
     "limit": 100,
     "offset": 0,
@@ -21,7 +99,17 @@
       "ends_at": "2026-11-30T04:00:00Z",
       "checkin_at": null,
       "no_show_at": null,
-      "room": { "id": 3, "code": "PCD1", "name": "Phòng chuyên đề 1", "room_type": "topic_room", "capacity": 6, "campus_code": "CS1", "building": "K", "location": "Tầng 3", "is_active": true }
+      "room": {
+        "id": 3,
+        "code": "PCD1",
+        "name": "Phòng chuyên đề 1",
+        "room_type": "topic_room",
+        "capacity": 6,
+        "campus_code": "CS1",
+        "building": "K",
+        "location": "Tầng 3",
+        "is_active": true
+      }
     },
     {
       "id": 22,
@@ -33,7 +121,17 @@
       "ends_at": "2026-11-30T08:30:00Z",
       "checkin_at": "2026-11-30T07:02:00Z",
       "no_show_at": null,
-      "room": { "id": 5, "code": "PCD3", "name": "Phòng chuyên đề 3", "room_type": "topic_room", "capacity": 6, "campus_code": "CS3", "building": "K", "location": "Tầng 2", "is_active": true }
+      "room": {
+        "id": 5,
+        "code": "PCD3",
+        "name": "Phòng chuyên đề 3",
+        "room_type": "topic_room",
+        "capacity": 6,
+        "campus_code": "CS3",
+        "building": "K",
+        "location": "Tầng 2",
+        "is_active": true
+      }
     }
   ],
   "rules": {

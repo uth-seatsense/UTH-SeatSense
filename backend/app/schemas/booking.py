@@ -11,6 +11,8 @@ class BookingCreate(BaseModel):
     starts_at: AwareDatetime
     ends_at: AwareDatetime
     participant_count: int = Field(ge=2, le=6)
+    student_code: str | None = Field(default=None, pattern=r"^[0-9]+$")
+    purpose: Literal["group", "research", "discussion"] | None = None
 
     @field_validator("starts_at", "ends_at")
     @classmethod
@@ -22,6 +24,8 @@ class BookingRead(BaseModel):
     id: int
     room_id: int
     user_id: int
+    student_code: str | None = None
+    purpose: Literal["group", "research", "discussion"] | None = None
     participant_count: int
     status: Literal["booked", "checked_in", "completed", "cancelled", "no_show"]
     starts_at: datetime

@@ -1,0 +1,6 @@
+﻿[
+  {"id":8920,"status":"booked","offset_minutes":90,"participant_count":6,"room":{"name":"Phòng Chuyên Đề 1","code":"PCD1","location":"Tầng 2 · Nhà E (Khu Thư viện số)","campus_code":"CS1"}},
+  {"id":8918,"status":"checked_in","offset_minutes":-45,"participant_count":4,"room":{"name":"Phòng Chuyên Đề 2","code":"PCD2","location":"Tầng 2 · Nhà E","campus_code":"CS1"}},
+  {"id":8906,"status":"no_show","offset_minutes":-1440,"participant_count":3,"room":{"name":"Phòng Chuyên Đề 1","code":"PCD1","location":"Tầng 2 · Nhà E","campus_code":"CS1"}},
+  {"id":8892,"status":"cancelled","offset_minutes":-2880,"participant_count":5,"room":{"name":"Phòng Chuyên Đề 2","code":"PCD2","location":"Tầng 2 · Nhà E","campus_code":"CS1"}}
+]
