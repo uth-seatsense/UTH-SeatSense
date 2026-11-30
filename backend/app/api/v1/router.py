@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api import auth
 from app.api.v1.endpoints import (
+    admin_audit,
     bookings,
     checkin,
     cv,
@@ -11,6 +12,7 @@ from app.api.v1.endpoints import (
 )
 
 api_router = APIRouter()
+api_router.include_router(admin_audit.router, prefix="/admin", tags=["admin"])
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(cv.router, prefix="/cv", tags=["cv"])
 api_router.include_router(occupancy.router, prefix="/occupancy", tags=["occupancy"])

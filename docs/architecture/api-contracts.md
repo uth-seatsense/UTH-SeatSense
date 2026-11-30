@@ -34,6 +34,9 @@
 | Occupancy | `GET /api/v1/rooms/{room_id}/occupancy/history` | `librarian`, `admin`; quyền student chờ chốt | PROPOSED — lịch sử mật độ theo khoảng thời gian (SEAT-39) |
 | Rooms | `GET /api/v1/rooms` | `authenticated` | IMPLEMENTED — danh sách/phân trang phòng đang hoạt động |
 | Rooms | `GET /api/v1/rooms/{room_id}` | `authenticated` | IMPLEMENTED — chi tiết phòng đang hoạt động |
+| Rooms | `POST /api/v1/rooms` | `admin` | IMPLEMENTED (SEAT-90) — create a room and its audit entry atomically |
+| Rooms | `PATCH /api/v1/rooms/{room_id}` | `admin` | IMPLEMENTED (SEAT-90) — update or deactivate without deleting history |
+| Admin | `GET /api/v1/admin/audit-logs` | `librarian`, `admin` | IMPLEMENTED (SEAT-90) — paginated audit trail, optional room filter |
 | Bookings | `GET /api/v1/bookings` | User đã đăng nhập | IMPLEMENTED — chỉ liệt kê booking của user hiện tại |
 | Bookings | `POST /api/v1/bookings` | User đã đăng nhập | IMPLEMENTED — tạo booking theo chính sách cấu hình |
 | Bookings | `GET /api/v1/bookings/{booking_id}` | Chủ booking | IMPLEMENTED — chi tiết booking; ngoài owner trả 404 |
@@ -1108,3 +1111,180 @@ Shared fields (example for a confirmed capacity of 40 with 45 people):
   `occupancy_status` remains a compatibility alias of `data_status`.
 - Existing envelopes, room metadata, diagnostic fields and `updated_at`/
   `received_at` remain available. No Jira/PR evidence is published automatically.
+
+### SEAT-90: room administration and audit trail
+
+All paths use `/api/v1`. Mutations require an active account with the `admin`
+role from the database, not a role or actor supplied in the request. Ordinary
+students and librarians receive HTTP 403 on both mutations. Missing, invalid,
+expired or revoked Bearer tokens return HTTP 401; inactive accounts return 403.
+
+#### POST /api/v1/rooms
+
+Request:
+
+```json
+{
+  "code": "CS1-TOPIC-90",
+  "name": "Topic room 90",
+  "room_type": "topic_room",
+  "capacity": 12,
+  "campus_code": "CS1"
+}
+```
+
+HTTP 201 response:
+
+```json
+{
+  "id": 90,
+  "code": "CS1-TOPIC-90",
+  "name": "Topic room 90",
+  "room_type": "topic_room",
+  "capacity": 12,
+  "campus_code": "CS1",
+  "building": null,
+  "location": null,
+  "is_active": true,
+  "status": "active"
+}
+```
+
+- All five request fields are required. Unknown fields are rejected.
+- Code/name are trimmed, nonblank strings of at most 50/150 characters.
+  Code is unique across all rooms, including closed rooms.
+- Capacity is a JSON integer in `1..2147483647`, not a boolean or numeric string.
+- Room type is `free_area` or `topic_room`. Only topic rooms can be booked.
+- Campus code is `CS1` or `CS3`, mapped to an existing active campus.
+- Invalid fields return HTTP 422 `validation_error`. A missing/inactive campus
+  returns 422 `campus_unavailable`; duplicate code returns 409
+  `room_code_conflict`, including concurrent duplicate inserts.
+- Creation uses the existing database default for `capacity_confirmed` (false).
+  This API does not bypass the separate capacity-confirmation prerequisite
+  for publishing official occupancy metrics.
+
+#### PATCH /api/v1/rooms/{room_id}
+
+Request:
+
+```json
+{
+  "name": "Updated topic room",
+  "capacity": 20,
+  "status": "closed"
+}
+```
+
+HTTP 200 response:
+
+```json
+{
+  "id": 90,
+  "code": "CS1-TOPIC-90",
+  "name": "Updated topic room",
+  "room_type": "topic_room",
+  "capacity": 20,
+  "campus_code": "CS1",
+  "building": null,
+  "location": null,
+  "is_active": false,
+  "status": "closed"
+}
+```
+
+- Supply at least one of `name`, `capacity`, `status`; omitted fields do not
+  change. Explicit nulls and all other fields (including code, type, campus,
+  `is_active` and actor) are rejected with HTTP 422.
+- Status uses the existing database vocabulary: `active`, `maintenance`,
+  `closed`. Use `closed` to discontinue a room; `maintenance` is temporary.
+  Updating status synchronizes `is_active` to `status == "active"`.
+- Inactive rooms can be updated/reactivated by admin. A missing room returns
+  HTTP 404 `room_not_found`; a nonpositive room ID returns HTTP 422.
+- Both maintenance and closed rooms disappear from the public active-room
+  list/detail. Their bookings remain accessible to their owners through the
+  existing booking list/detail endpoints. Booking statuses are not changed.
+- There is no room DELETE operation (HTTP 405). No room, booking, raw CV event
+  or occupancy snapshot is deleted or rewritten by these mutations.
+- Capacity changes affect subsequent live calculations and booking validation.
+  Saved `occupancy_records` retain their original count, seats, crowd level,
+  over-capacity flag and timestamp; no historical recalculation is performed.
+- Each actual change is recorded atomically with its room update. If writing
+  the room or audit entry fails, both roll back (HTTP 503
+  `database_unavailable`). A valid no-op PATCH returns 200 without an extra log.
+  Updates lock the room row to serialize concurrent administrative changes.
+
+#### GET /api/v1/admin/audit-logs
+
+Requires `librarian` or `admin`; other active roles receive HTTP 403.
+Query: `limit` (default 50, range 1..100), `offset` (default 0, nonnegative),
+optional positive integer `room_id`. Invalid query values return HTTP 422.
+
+Example: `GET /api/v1/admin/audit-logs?room_id=90&limit=10&offset=0`
+
+HTTP 200 response (shortened snapshots for readability):
+
+```json
+{
+  "items": [
+    {
+      "log_id": 2,
+      "actor_id": 1,
+      "action": "update_room",
+      "entity_type": "room",
+      "entity_id": 90,
+      "changes": {
+        "before": {"id": 90, "capacity": 12, "status": "active", "is_active": true},
+        "after": {"id": 90, "capacity": 20, "status": "closed", "is_active": false}
+      },
+      "created_at": "2026-11-30T10:00:00Z"
+    }
+  ],
+  "limit": 10,
+  "offset": 0,
+  "total": 1
+}
+```
+
+- Actual room audit snapshots contain all fields shown in the mutation
+  response, with the stored room type and stored `is_active` flag. Creation
+  uses `action="create_room"`, `before=null`; updates use `action="update_room"`.
+- Actor is the authenticated admin's user ID. Timestamp is generated by the
+  backend and returned as UTC. Legacy nullable actor/entity/changes remain
+  readable; client IP, free-text details and authentication secrets are not
+  included in this response.
+- Without `room_id`, the endpoint returns all audit entities. With `room_id`,
+  it matches both `entity_type="room"` and `entity_id`, not unrelated entities
+  sharing the same numeric ID.
+- Results sort by `created_at DESC, log_id DESC`. `total` counts all matching
+  entries before pagination. Unknown room filters/out-of-range offsets return
+  an empty `items` array rather than HTTP 404.
+
+#### Verification
+
+From the repository root:
+
+```sh
+python -m pytest backend/tests/test_room_admin.py -q
+```
+
+Tests use an isolated SQLite database with foreign keys enabled. Set
+`SEAT90_TEST_DATABASE_URL` to additionally run the same cases on PostgreSQL.
+It must target a disposable database named `seat90_verify`; each case creates
+and removes its own generated schema. Never point this variable at the
+application database. No production data or migrations are modified by tests.
+Existing tables support SEAT-90 without a new schema migration.
+
+Verified on 2026-11-30:
+
+- SEAT-90: SQLite **91 passed, 2 skipped** (PostgreSQL-only concurrency cases);
+  PostgreSQL **93 passed**, including concurrent duplicate-code conflicts and
+  serialized updates with a complete before/after audit chain.
+- Related regression tests (room admin, authz, room availability, occupancy
+  status/counting sessions, bookings, check-in and no-show):
+  **236 passed, 32 skipped** without optional PostgreSQL variables.
+- Full backend suite: **315 passed, 40 skipped, 26 failed**. The same 26 failing
+  tests reproduce on the unchanged base `dd9cbcc` (**224 passed, 38 skipped**);
+  these cover existing SMTP, CV/occupancy, check-in and legacy room tests.
+- Swagger/OpenAPI security and error schemas are covered by automated tests.
+  Swagger/Adminer screenshots have not been collected; no evidence has been
+  uploaded to Jira or a pull request.

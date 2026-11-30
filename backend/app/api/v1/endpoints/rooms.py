@@ -4,17 +4,70 @@ from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_roles
 from app.api.errors import api_error
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.campus import Campus
 from app.models.room import Room
+from app.models.user import User
 from app.schemas.booking import RoomAvailabilityRead
 from app.schemas.cv_count import ErrorEnvelope
-from app.schemas.room import RoomListResponse, RoomRead
+from app.schemas.room import (
+    RoomAdminRead,
+    RoomCreate,
+    RoomListResponse,
+    RoomRead,
+    RoomUpdate,
+)
 from app.services.booking_service import BookingError, BookingService
+from app.services.room_service import RoomService
 
 router = APIRouter()
+
+
+@router.post(
+    "",
+    response_model=RoomAdminRead,
+    status_code=201,
+    summary="Create a room (admin only)",
+    responses={
+        400: {"model": ErrorEnvelope, "description": "Malformed JSON"},
+        401: {"model": ErrorEnvelope, "description": "Invalid bearer token"},
+        403: {"model": ErrorEnvelope, "description": "Admin role required"},
+        409: {"model": ErrorEnvelope, "description": "Room code already exists"},
+        422: {"model": ErrorEnvelope, "description": "Invalid room or campus"},
+        503: {"model": ErrorEnvelope, "description": "Database unavailable"},
+    },
+)
+def create_room(
+    payload: RoomCreate,
+    user: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> RoomAdminRead:
+    return RoomService.create(db, payload, actor_id=user.user_id)
+
+
+@router.patch(
+    "/{room_id}",
+    response_model=RoomAdminRead,
+    summary="Update or deactivate a room (admin only)",
+    responses={
+        400: {"model": ErrorEnvelope, "description": "Malformed JSON"},
+        401: {"model": ErrorEnvelope, "description": "Invalid bearer token"},
+        403: {"model": ErrorEnvelope, "description": "Admin role required"},
+        404: {"model": ErrorEnvelope, "description": "Room not found"},
+        422: {"model": ErrorEnvelope, "description": "Invalid room update"},
+        503: {"model": ErrorEnvelope, "description": "Database unavailable"},
+    },
+)
+def update_room(
+    payload: RoomUpdate,
+    room_id: int = Path(gt=0),
+    user: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> RoomAdminRead:
+    return RoomService.update(db, room_id, payload, actor_id=user.user_id)
 
 
 def _room_type(room_type: str) -> str:
