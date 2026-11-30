@@ -40,8 +40,8 @@ const API_ERROR_MESSAGES = {
   room_not_bookable: "Không thể đặt loại không gian này.",
   participant_limit_exceeded: "Số thành viên vượt sức chứa của phòng.",
   invalid_booking_time: "Giờ bắt đầu phải nằm trong tương lai.",
-  invalid_booking_duration: "Thời lượng đặt phòng không nằm trong giới hạn.",
-  booking_advance_limit: "Thời gian đặt vượt quá giới hạn đặt trước.",
+  invalid_booking_duration: "Thời lượng đặt phòng phải từ 30 đến 120 phút.",
+  booking_advance_limit: "Chỉ được đặt phòng trong vòng 7 ngày tới.",
   booking_cancel_window_closed: "Đã qua thời hạn hủy lượt đặt trực tuyến.",
   booking_not_active: "Lượt đặt này không còn hoạt động.",
   checkin_window_not_open: "Chưa đến thời gian check-in.",
@@ -70,6 +70,11 @@ export function clearAccessToken() {
   globalThis.sessionStorage?.removeItem(AUTH_TOKEN_KEY);
 }
 
+/**
+ * @param {string} path
+ * @param {{ method?: string, body?: unknown, signal?: AbortSignal, authenticated?: boolean }} [options]
+ * @returns {Promise<any>}
+ */
 export async function requestApi(
   path,
   { method = "GET", body, signal, authenticated = true } = {},
