@@ -56,3 +56,9 @@ class AvailabilityRead(BaseModel):
     room_id: int
     date: date
     slots: list[AvailabilitySlot]
+
+
+class RoomAvailabilityRead(BaseModel):
+    room_id: int
+    date: date
+    busy_slots: list[AvailabilitySlot] = Field(max_length=100)

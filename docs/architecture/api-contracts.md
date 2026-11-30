@@ -63,6 +63,7 @@ Quy ước đọc bảng dưới: body/response là JSON mẫu; `—` nghĩa kh�
 | `GET /api/v1/rooms/{room_id}/occupancy/history` PROPOSED (SEAT-39) | `librarian`, `admin`; student access chờ chốt | `start_time`, `end_time` ISO 8601 UTC; `limit` 1..500 (default 100); `offset` ≥0 | `—` | `200 {"room_id":14,"room_code":"A101","start_time":"2026-11-11T09:00:00Z","end_time":"2026-11-11T10:00:00Z","records":[{"id":1001,"current_count":20,"available_seats":30,"recorded_at":"2026-11-11T09:00:00Z","source":"cv","device_status":"online"}],"limit":100,"offset":0,"total":1}` | 400 query sai; 401; 403 role/scope; 404 `room_not_found`; 409 không áp dụng; 422 datetime/range/limit/offset sai; 503 DB/service lỗi |
 | `GET /api/v1/rooms` IMPLEMENTED | `authenticated` | `limit` 1..100 (default 50), `offset` ≥0 (default 0), tùy chọn `campus_code` (`CS1`/`CS3`), `room_type` (`free_area`/`topic_room`); `room_type=topic_room` trả danh mục phòng có thể đặt | `—` | `200 {"items":[{"id":14,"code":"A101","name":"Phòng A101","room_type":"topic_room","capacity":6,"campus_code":"CS1","building":"Cơ sở 1","location":null,"is_active":true}],"limit":50,"offset":0,"total":1}` | 401 thiếu token; 422 filter/pagination sai |
 | `GET /api/v1/bookings/availability` IMPLEMENTED (SEAT-58) | User đã đăng nhập | `room_id` >0; `date` ISO date | `—` | `200 {"room_id":14,"date":"2026-11-30","slots":[{"starts_at":"2026-11-30T00:00:00Z","ends_at":"2026-11-30T10:00:00Z"}]}`; các slot có độ dài tối thiểu 30 phút và đã trừ buffer 15 phút | 401; 404 `room_not_found`; 422 query sai |
+| `GET /api/v1/rooms/{room_id}/availability` IMPLEMENTED (SEAT-84) | Public (không trả dữ liệu cá nhân) | `room_id` >0; `date=YYYY-MM-DD`, ngày UTC từ hôm nay đến hôm nay + `BOOKING_MAX_ADVANCE_DAYS` (mặc định 7), gồm hai đầu | `—` | `200 {"room_id":14,"date":"2026-12-02","busy_slots":[{"starts_at":"2026-12-02T09:45:00Z","ends_at":"2026-12-02T11:15:00Z"}]}` | 404 `room_not_found`; 422 `room_not_bookable`, `invalid_booking_date`, `booking_advance_limit`, `availability_limit_exceeded`; 422 query sai |
 | `GET /api/v1/rooms/{room_id}` IMPLEMENTED | `authenticated` | `room_id` integer dương | `—` | `200` đối tượng phòng như item GET list | 401; 404 `room_not_found`; 422 id sai |
 | `GET /api/v1/bookings` IMPLEMENTED | User đã đăng nhập; chỉ booking của mình | `limit`, `offset` | `—` | `200 {"items":[{"id":456,"room_id":14,"user_id":123,"participant_count":3,"status":"booked","starts_at":"2026-11-12T02:00:00Z","ends_at":"2026-11-12T03:00:00Z","checkin_at":null,"no_show_at":null,"room":{"id":14,"code":"A101","name":"A101","room_type":"topic_room","capacity":40,"campus_code":"CS1","building":"Cơ sở 1","location":null,"is_active":true}}],"limit":50,"offset":0,"total":1}` | 401; 422 pagination sai |
 | `POST /api/v1/bookings` IMPLEMENTED (SEAT-58/59) | User đã đăng nhập | Bearer token | `{"room_id":14,"starts_at":"2026-11-30T02:00:00Z","ends_at":"2026-11-30T03:00:00Z","participant_count":3}` | `201` booking object như response GET; JSON response thật: `docs/test-reports/seat58-api-samples.json` | 401; 404 room không tồn tại; 409 `booking_conflict`; 422 `room_not_bookable`, `daily_limit_exceeded`, thời lượng, ngày đặt trước, sĩ số hoặc thời gian sai |
@@ -1003,3 +1004,53 @@ vào nhật ký làm bằng chứng chia sẻ.
 - [ ] Nguồn GET cho giao diện, chuyển bản ghi số đếm/sự kiện, chưa biết/mất kết nối, chu kỳ cập nhật.
 - [ ] Tiêu đề HTTP/biến môi trường chứa khóa, thời gian chờ/chờ tăng dần, tín hiệu hoạt động và giới hạn hàng đợi.
 - [ ] NFR-PRI-01/02 và ví dụ curl được thử với API thực tế sau khi gỡ trở ngại.
+
+### SEAT-84: room occupied intervals
+
+Request verified over HTTP on 2026-11-30 against disposable PostgreSQL 16.6:
+`GET /api/v1/rooms/1/availability?date=2026-12-02`.
+For an active booking from `10:00Z` to `11:00Z`, the captured HTTP 200 response is:
+
+```json
+{
+  "room_id": 1,
+  "date": "2026-12-02",
+  "busy_slots": [
+    {
+      "starts_at": "2026-12-02T09:45:00Z",
+      "ends_at": "2026-12-02T11:15:00Z"
+    }
+  ]
+}
+```
+
+- `date` selects a UTC calendar day `[00:00Z, next day 00:00Z)`, not a client-local day. All timestamps are UTC.
+- `busy_slots` contains occupied intervals, unlike the existing `/bookings/availability` response whose `slots` remain free intervals. No frontend contract is changed.
+- Only `booked` and `checked_in` block availability. Cancelled, completed and no-show bookings are excluded. A `booked` row past its check-in grace deadline is treated as expired consistently with `POST /bookings`; this GET does not update the database.
+- Each booking is expanded on both sides using `BOOKING_GAP_MINUTES` (default 15), clipped to the queried day, sorted and merged if intervals overlap or touch. Neighbouring-day bookings whose buffer enters the queried day are included.
+- A candidate `[starts_at, ends_at)` conflicts when it intersects a busy interval; touching an interval boundary is allowed. The query uses the same strict overlap predicate as booking creation. Duration, quota, room capacity and advance-time validation still apply independently to `POST /bookings`.
+- No booking IDs or user information are returned. An empty room returns `"busy_slots": []`; after cancellation, its occupied interval disappears.
+- At most 100 matching active bookings are processed, using a query limit of 101 to detect overflow. Overflow returns HTTP 422 `availability_limit_exceeded` rather than truncating and falsely advertising free time. The merged response therefore has at most 100 intervals.
+- Missing/inactive rooms return HTTP 404 `room_not_found`; `free_area` (including legacy `reading_room`) returns HTTP 422 `room_not_bookable`. Missing, malformed or impossible dates and non-positive room IDs return validation HTTP 422.
+- A valid query date does not guarantee that every instant of its last day can be booked: `POST /bookings` enforces its rolling advance-time limit and requires a future start.
+
+Example error response for a free area:
+
+```json
+{
+  "error": {
+    "code": "room_not_bookable",
+    "message": "This room cannot be reserved"
+  }
+}
+```
+
+#### Verification (2026-11-30)
+
+- The test file runs the same cases on SQLite and, when `SEAT84_TEST_DATABASE_URL` is set, PostgreSQL. PostgreSQL must target a disposable database named `seat84_verify`; each case uses a separate generated schema and the actual `database/init/04_booking.sql` exclusion constraint. Never point test variables at the application database.
+- From `backend`, run `python -m pytest tests/test_room_availability.py -q`: with PostgreSQL configured, **58 passed, 2 skipped**. The two synthetic 100/101 overlapping-row cases run on SQLite only because PostgreSQL correctly forbids those fixtures.
+- Regression command: `python -m pytest tests/test_booking_api.py tests/test_checkin_api.py tests/test_noshow.py -q`: **32 passed**.
+- On a separately seeded disposable PostgreSQL database, run `python -m pytest tests/test_booking_concurrency.py -q -s` with `BOOKING_TEST_DATABASE_URL`: **2 passed**. Eight concurrent creates yielded one HTTP 201 and seven HTTP 409 responses; cancellation and no-show released their intervals, while reactivating conflicting bookings hit the database constraint.
+- Actual HTTP roundtrip with a temporary test account/session: empty `busy_slots` -> POST booking HTTP 201 -> interval `09:45Z`..`11:15Z` -> DELETE booking HTTP 204 -> empty `busy_slots`. The free-area and missing-room requests returned HTTP 422 `room_not_bookable` and HTTP 404 `room_not_found`.
+- Swagger was exercised with real GET requests, not just generated example values. Screenshots `seat84-swagger-200.jpg` and `seat84-swagger-422.jpg` are local review artifacts outside the repository; nothing has been uploaded to Jira or a pull request.
+- The earlier full-suite run reproduced 26 failures on the original code as well (SMTP, occupancy, check-in and legacy rooms tests). They are outside SEAT-84; the full backend suite is not claimed to be green.
