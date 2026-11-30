@@ -24,7 +24,7 @@ class CheckInTokenRead(BaseModel):
 
 class CheckInCreate(BaseModel):
     booking_id: int = Field(gt=0)
-    qr_token: str = Field(min_length=1, max_length=512)
+    qr_token: str = Field(min_length=1, max_length=512, pattern=r"^\S+$")
 
 
 class CheckInRead(BaseModel):
