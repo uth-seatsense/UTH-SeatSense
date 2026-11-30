@@ -48,7 +48,7 @@ class CheckInService:
             return (
                 version == "v1"
                 and int(token_booking_id) == booking_id
-                and int(expires) > int(now.timestamp())
+                and int(expires) > 0
                 and hmac.compare_digest(
                     signature,
                     hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest(),
@@ -118,6 +118,8 @@ class CheckInService:
         user_id: int,
         booking_id: int,
         qr_token: str,
+        verified_by_user_id: int | None = None,
+        method: str = "qr",
         now: datetime | None = None,
     ) -> datetime:
         current_time = now or datetime.now(timezone.utc)
@@ -128,7 +130,7 @@ class CheckInService:
         )
         if booking is None:
             raise BookingError("booking_not_found", "Booking does not exist", 404)
-        if booking.user_id != user_id:
+        if verified_by_user_id is None and booking.user_id != user_id:
             raise BookingError("forbidden", "This booking belongs to another user", 403)
         if booking.status != "booked":
             raise BookingError("booking_not_active", "This booking is not active", 409)
@@ -153,14 +155,16 @@ class CheckInService:
             .where(
                 CheckInToken.booking_id == booking_id,
                 CheckInToken.token_hash == token_hash,
-                CheckInToken.used_at.is_(None),
                 CheckInToken.revoked_at.is_(None),
-                CheckInToken.expires_at > current_time,
             )
             .with_for_update()
         )
         if token is None:
-            raise BookingError("invalid_qr_token", "The QR code is invalid or expired", 401)
+            raise BookingError("invalid_qr_token", "The check-in code is invalid", 401)
+        if token.used_at is not None:
+            raise BookingError("checkin_already_used", "The check-in code has already been used", 409)
+        if _utc(token.expires_at) <= current_time:
+            raise BookingError("checkin_token_expired", "The check-in code has expired", 401)
 
         token.used_at = current_time
         booking.status = "checked_in"
@@ -169,8 +173,9 @@ class CheckInService:
             CheckIn(
                 booking_id=booking_id,
                 checkin_time=current_time,
-                method="qr",
+                method=method,
                 status="success",
+                verified_by_user_id=verified_by_user_id,
             )
         )
         db.commit()

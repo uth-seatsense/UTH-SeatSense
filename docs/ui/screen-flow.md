@@ -71,7 +71,7 @@ flowchart TD
     CANCEL_STAFF --> SCHEDULE_VIEW
     SCHEDULE_ACTION -->|Quay lại| HOME
 
-    BOOK_SUCCESS -.-> NOSHOW_WAIT["Đến 15 phút sau giờ bắt đầu"]
+    BOOK_SUCCESS -.-> NOSHOW_WAIT["Đến 10 phút sau giờ bắt đầu (runtime hiện tại)"]
     NOSHOW_WAIT -.-> NOSHOW_CHECK{Đã check-in?}
     NOSHOW_CHECK -.->|Chưa| NOSHOW["Hệ thống đánh dấu no-show và giải phóng phần thời gian còn lại"]
     NOSHOW_CHECK -.->|Rồi| NO_NOSHOW["Không xử lý no-show"]
@@ -223,7 +223,7 @@ flowchart TD
 | Success | API 200 | "Check-in thành công" - Phòng + thời gian | Nhấn OK -> Lịch đặt | Booking status = checked-in |
 | Error No Permission | API 403 | "Không có quyền check-in QR này" | Liên hệ thủ thư | QR của người khác |
 | Error Booking Not Found | API 404 booking_not_found | "Không tìm thấy lượt đặt" | Kiểm tra QR | booking_id không tồn tại |
-| Error Overdue | API 409 `checkin_window_closed` ngoài cửa sổ từ giờ bắt đầu đến giờ bắt đầu + 15 phút | "Hết thời gian check-in" | Liên hệ thủ thư | Theo BR-05/TC-08 |
+| Error Overdue | API 409 `checkin_window_closed` ngoài cửa sổ từ giờ bắt đầu đến giờ bắt đầu + 10 phút | "Hết thời gian check-in" | Liên hệ thủ thư | Cấu hình runtime hiện tại; SRS 1.9 đang ghi 15 phút |
 | Error Duplicate | API 409 duplicate_checkin | "Đã check-in rồi" | Xem lại lịch | Cùng booking quét lần 2 |
 | Error QR Expired | API 409 `checkin_window_closed` hoặc `booking_not_active` | "Mã QR không còn hiệu lực" | Xem lịch đặt | Theo cửa sổ check-in, không đặt thời hạn cố định 24 giờ |
 
@@ -235,7 +235,7 @@ flowchart TD
 | Loaded | API 200, danh sách > 0 | Danh sách booking Phòng - Ngày - Giờ - Status - QR | Nhấn booking xem chi tiết | Sắp xếp theo ngày DESC |
 | Empty | API 200, danh sách = 0 | "Chưa có lượt đặt nào" - nút "Đặt phòng mới" | Đặt phòng mới | Lần đầu hoặc hết hạn |
 | Detail Modal | Nhấn 1 booking | Phòng - Ngày - Giờ - Người - Status - QR code | Xem QR - Hủy - Check-in | QR chỉ hiển thị nếu status=booked |
-| QR Display | Booking đủ điều kiện check-in | Mã QR token + hướng dẫn check-in | Quét mã | Hiệu lực từ giờ bắt đầu đến tối đa 15 phút sau giờ bắt đầu |
+| QR Display | Booking đủ điều kiện check-in | Mã QR token + hướng dẫn check-in | Quét mã | Hiệu lực từ giờ bắt đầu đến tối đa 10 phút sau giờ bắt đầu |
 | Cancel Modal | Nhấn "Hủy" | Xác nhận - "Bạn chắc hủy?" | Xác nhận hoặc quay lại | Chỉ hủy nếu status=booked |
 | Error API | API 5xx | "Lỗi tải dữ liệu" | Thử lại | Retry |
 
@@ -303,7 +303,7 @@ flowchart TD
 | booking_not_found | 404 | Lượt đặt không tồn tại. | Kiểm tra lại QR | booking_id không match |
 | no_permission | 403 | Bạn không có quyền check-in lượt đặt này khác người sở hữu. | Liên hệ thủ thư | user_id ≠ booking.user_id |
 | invalid_booking_status | 422 | Lượt đặt không hợp lệ đã check-in/hủy. | Xem lại lịch | status ≠ 'booked' |
-| checkin_window_closed | 409 | Hết thời gian check-in. | Xem lại lịch đặt | Ngoài cửa sổ từ giờ bắt đầu đến giờ bắt đầu + 15 phút (BR-05/TC-08) |
+| checkin_window_closed | 409 | Hết thời gian check-in. | Xem lại lịch đặt | Ngoài cửa sổ từ giờ bắt đầu đến giờ bắt đầu + 10 phút (cấu hình runtime; SRS đang ghi 15 phút) |
 | duplicate_checkin | 409 | Đã check-in rồi. | Xem lại lịch | Đã check-in trong hôm |
 | booking_not_active | 409 | Mã QR không còn hiệu lực hoặc lượt đặt không còn hoạt động. | Xem lại lịch đặt | Không tạo QR ngoài cửa sổ được phép |
 
@@ -350,7 +350,7 @@ flowchart TD
 - **API Request:** cấu hình timeout theo endpoint; mục tiêu độ trễ giao diện được kiểm thử riêng trong test plan.
 - **Occupancy Polling:** 3–5 giây / lần theo yêu cầu giao diện.
 - **Dashboard Auto-Refresh:** chu kỳ cần được thống nhất khi endpoint dashboard được triển khai.
-- **QR Check-in:** từ giờ bắt đầu đến 15 phút sau giờ bắt đầu (BR-05/TC-08).
+- **QR Check-in:** runtime hiện cho phép từ giờ bắt đầu đến trước 10 phút sau giờ bắt đầu; SRS 1.9 ghi 15 phút và cần xác nhận với thư viện.
 
 ### 4.3 Caching & Freshness
 - Không ấn định TTL hoặc stale threshold tại UI flow; dùng cấu hình/backend contract đã được thống nhất.

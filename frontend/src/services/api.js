@@ -52,6 +52,8 @@ const API_ERROR_MESSAGES = {
   checkin_window_not_open: "Chưa đến thời gian check-in.",
   checkin_window_closed: "Đã hết thời gian check-in.",
   invalid_qr_token: "Mã QR không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
+  checkin_token_expired: "Mã check-in đã hết hạn.",
+  checkin_already_used: "Mã check-in đã được sử dụng.",
 };
 
 export class ApiError extends Error {
@@ -278,5 +280,12 @@ export function checkIn({ bookingId, qrToken }) {
   return requestApi("check-in", {
     method: "POST",
     body: { booking_id: bookingId, qr_token: qrToken },
+  });
+}
+
+export function librarianCheckIn({ bookingId, manualCode }) {
+  return requestApi("check-in/librarian", {
+    method: "POST",
+    body: { booking_id: bookingId, manual_code: manualCode },
   });
 }
