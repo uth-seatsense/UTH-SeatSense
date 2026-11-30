@@ -14,24 +14,23 @@ describe("API mock mode", () => {
   it("returns rooms using the API contract response shape", async () => {
     vi.stubEnv("VITE_USE_MOCK", "true");
 
-    await expect(getRooms()).resolves.toMatchObject({
-      items: [
-        {
-          id: 14,
-          code: "A101",
-          name: "Phòng A101",
-          capacity: 40,
-        },
-      ],
-      limit: 50,
-      offset: 0,
-      total: 1,
-    });
+    const rooms = await getRooms();
+
+    expect(rooms).toHaveLength(6);
+    expect(rooms.items).toEqual([...rooms]);
+    expect(rooms.items.map((room) => room.code)).toContain("PCD4");
+    expect(rooms).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 3, code: "PCD1", capacity: 20 }),
+      expect.objectContaining({ id: 4, code: "PCD2", capacity: 20 }),
+    ]));
+    expect(rooms.limit).toBe(100);
+    expect(rooms.offset).toBe(0);
+    expect(rooms.total).toBe(6);
   });
 
   it.each([
-    ["fresh", 23, false, "online"],
-    ["stale", 19, true, "online"],
+    ["fresh", 83, false, "online"],
+    ["stale", null, true, "online"],
     ["offline", null, true, "offline"],
   ])(
     "returns the %s occupancy fixture",

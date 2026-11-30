@@ -38,6 +38,17 @@ function formatTime(value) {
     : { hour: "2-digit", minute: "2-digit", second: "2-digit" };
   return new Intl.DateTimeFormat("vi-VN", options).format(date);
 }
+export function getOccupancyConnectionStatus({ error, isLoading, occupancy, updatedAt, refreshing = false }) {
+  if (error) return { text: "Không thể tải số người hiện tại", className: "error" };
+  if (isLoading) return { text: "Đang cập nhật...", className: "loading" };
+  if (occupancy?.dataStatus === "disconnected") {
+    return { text: `Camera mất kết nối · số cuối cùng ghi nhận ${formatTime(updatedAt)}`, className: "error" };
+  }
+  if (occupancy?.dataStatus === "stale") {
+    return { text: `Dữ liệu đã cũ · cập nhật ${formatTime(updatedAt)}`, className: "stale" };
+  }
+  return { text: `Cập nhật: ${formatTime(updatedAt)}${refreshing ? " (đang làm mới)" : ""}`, className: "" };
+}
 function Metric({ label, value, unit, icon, tone, note, progress }) {
   return <section className="dash-metric"><div className="dash-metric-head"><span>{label}</span><Icon className={tone}>{icon}</Icon></div><div className={`dash-metric-value ${tone}`}>{value}<small>{unit}</small></div>{progress != null ? <><span className="dash-density-pill">{progress < 50 ? "Thoáng đãng" : progress < 80 ? "Vừa phải" : "Đông"}</span><div className="dash-progress"><i style={{ width: `${Math.min(progress, 100)}%` }} /></div></> : <p>{note}</p>}</section>;
 }
@@ -112,8 +123,13 @@ export default function DashboardPage() {
   const density = capacity ? Math.round((present ?? 0) / capacity * 100) : null;
   const updatedAt = occupancy?.updatedAt ?? roomStatus?.updated_at ?? roomStatus?.last_updated;
   const cameraDisconnected = occupancy?.dataStatus === "disconnected";
-  const connectionTone = error || cameraDisconnected ? "error" : loading ? "loading" : "";
-  const connectionText = error ? "Không thể tải số người hiện tại" : loading ? "Đang cập nhật..." : cameraDisconnected ? `Camera mất kết nối · số cuối cùng ghi nhận ${formatTime(updatedAt)}` : occupancy?.dataStatus === "stale" ? `Dữ liệu đã cũ · cập nhật ${formatTime(updatedAt)}` : `Cập nhật: ${formatTime(updatedAt)}${refreshing ? " (đang làm mới)" : ""}`;
+  const { className: connectionTone, text: connectionText } = getOccupancyConnectionStatus({
+    error,
+    isLoading: loading,
+    occupancy,
+    updatedAt,
+    refreshing,
+  });
   const displayName = user?.display_name || user?.email?.split("@")[0] || "Sinh viên UTH";
   const studentId = user?.email?.split("@")[0] || "Đăng nhập để đồng bộ";
 

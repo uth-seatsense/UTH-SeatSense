@@ -1,110 +1,117 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
-import { createBooking, getBookingAvailability, getTopicRooms } from "../services/api.js";
+import TimeSlotPicker from "../components/TimeSlotPicker";
+import {
+  createBooking,
+  getBookableRooms,
+  getBookingAvailability,
+  type AvailabilitySlot,
+  type BookingRoom,
+} from "../services/bookingApi";
 
-type Room = {
-  id: number;
-  code: string;
-  name: string;
-  capacity: number;
-  campus_code: string | null;
-  building: string | null;
-  location: string | null;
-};
+const CANDIDATE_STARTS = Array.from({ length: 27 }, (_, index) => {
+  const minuteOfDay = 7 * 60 + 30 + index * 30;
+  return `${String(Math.floor(minuteOfDay / 60)).padStart(2, "0")}:${String(minuteOfDay % 60).padStart(2, "0")}`;
+});
 
-type AvailabilitySlot = { starts_at: string; ends_at: string };
-
-function localDate(value: Date) {
-  const adjusted = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
-  return adjusted.toISOString().slice(0, 10);
+function toDateInputValue(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function formatDate(value: string) {
+function localDateTime(date: string, time: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  return new Date(year, month - 1, day, hour, minute);
+}
+
+function formatDate(date: string) {
+  if (!date) return "Chọn ngày";
   return new Intl.DateTimeFormat("vi-VN", {
     weekday: "long",
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
-  }).format(new Date(`${value}T12:00:00`));
+  }).format(new Date(`${date}T12:00:00`));
 }
 
 function formatTime(value: string) {
-  return new Intl.DateTimeFormat("vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
 
 function Icon({ children }: { children: string }) {
   return <span className="material-symbols-outlined" aria-hidden="true">{children}</span>;
 }
 
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message) return error.message;
+  return "Không thể hoàn tất yêu cầu. Vui lòng thử lại.";
+}
+
 export default function BookingPage() {
-  const navigate = useNavigate();
-  const { user } = useAuth();
-  const today = localDate(new Date());
-  const maxDate = localDate(new Date(Date.now() + 7 * 86_400_000));
-  const [campusCode, setCampusCode] = useState("CS1");
+  const { user } = useAuth() as {
+    user: { display_name?: string; email?: string } | null;
+  };
+  const today = toDateInputValue(new Date());
+  const maxDate = toDateInputValue(new Date(Date.now() + 7 * 86_400_000));
+  const [campus, setCampus] = useState("CS1");
   const [date, setDate] = useState(today);
-  const [rooms, setRooms] = useState<Room[]>([]);
+  const [rooms, setRooms] = useState<BookingRoom[]>([]);
   const [roomId, setRoomId] = useState<number | null>(null);
   const [availability, setAvailability] = useState<AvailabilitySlot[]>([]);
-  const [startTime, setStartTime] = useState("09:00");
+  const [startTime, setStartTime] = useState("");
   const [durationMinutes, setDurationMinutes] = useState(60);
   const [participants, setParticipants] = useState(2);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [loadingAvailability, setLoadingAvailability] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const [serverResponse, setServerResponse] = useState<{
-    status: number;
-    code: string;
-  } | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [loadError, setLoadError] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [submitErrorCode, setSubmitErrorCode] = useState("");
+  const [success, setSuccess] = useState("");
 
   const selectedRoom = rooms.find((room) => room.id === roomId) ?? null;
-  const selectedStart = useMemo(
-    () => (date && startTime ? new Date(`${date}T${startTime}:00`) : null),
-    [date, startTime],
-  );
-  const selectedEnd = selectedStart
-    ? new Date(selectedStart.getTime() + durationMinutes * 60_000)
-    : null;
-  const fitsAvailability = Boolean(
-    selectedStart && selectedEnd && availability.some((slot) =>
-      selectedStart >= new Date(slot.starts_at) &&
-      selectedEnd <= new Date(slot.ends_at),
-    ),
-  );
+  const selectedStart = date && startTime ? localDateTime(date, startTime) : null;
+  const selectedEnd = selectedStart ? new Date(selectedStart.getTime() + durationMinutes * 60_000) : null;
   const maxParticipants = Math.min(6, selectedRoom?.capacity ?? 6);
+
+  const timeSlots = useMemo(() => CANDIDATE_STARTS.map((start) => {
+    const startsAt = localDateTime(date, start);
+    const endsAt = new Date(startsAt.getTime() + durationMinutes * 60_000);
+    const end = `${String(endsAt.getHours()).padStart(2, "0")}:${String(endsAt.getMinutes()).padStart(2, "0")}`;
+    const withinPolicy = startsAt > new Date() && startsAt <= new Date(Date.now() + 7 * 86_400_000) && end <= "21:00";
+    const inAvailableWindow = availability.some((slot) =>
+      startsAt >= new Date(slot.starts_at) && endsAt <= new Date(slot.ends_at),
+    );
+    return { start, end, available: withinPolicy && inAvailableWindow };
+  }), [availability, date, durationMinutes]);
+  const selectedSlotAvailable = timeSlots.some((slot) => slot.start === startTime && slot.available);
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     setLoadingRooms(true);
-    setError("");
+    setLoadError("");
     setRooms([]);
     setRoomId(null);
     setAvailability([]);
+    setStartTime("");
 
-    getTopicRooms(campusCode, { signal: controller.signal })
-      .then((response: { items: Room[] }) => {
+    getBookableRooms(campus, controller.signal)
+      .then((items) => {
         if (!active) return;
-        setRooms(response.items);
-        setRoomId(response.items[0]?.id ?? null);
+        const topicRooms = items.filter((room) => room.is_active && room.room_type === "topic_room");
+        setRooms(topicRooms);
+        setRoomId(topicRooms[0]?.id ?? null);
       })
-      .catch((loadError: Error) => {
-        if (active && loadError.name !== "AbortError") setError(loadError.message);
+      .catch((error: unknown) => {
+        if (active && (error as Error)?.name !== "AbortError") setLoadError(getErrorMessage(error));
       })
-      .finally(() => {
-        if (active) setLoadingRooms(false);
-      });
+      .finally(() => { if (active) setLoadingRooms(false); });
 
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [campusCode]);
+    return () => { active = false; controller.abort(); };
+  }, [campus, retryCount]);
 
   useEffect(() => {
     if (roomId === null || !date) {
@@ -114,46 +121,33 @@ export default function BookingPage() {
     const controller = new AbortController();
     let active = true;
     setLoadingAvailability(true);
-    setError("");
-    setServerResponse(null);
-    getBookingAvailability(roomId, date, { signal: controller.signal })
-      .then((response: { slots: AvailabilitySlot[] }) => {
-        if (active) setAvailability(response.slots);
+    setLoadError("");
+    setAvailability([]);
+    setStartTime("");
+    getBookingAvailability(roomId, date, controller.signal)
+      .then((response) => { if (active) setAvailability(response.slots); })
+      .catch((error: unknown) => {
+        if (active && (error as Error)?.name !== "AbortError") setLoadError(getErrorMessage(error));
       })
-      .catch((loadError: Error) => {
-        if (active && loadError.name !== "AbortError") setError(loadError.message);
-      })
-      .finally(() => {
-        if (active) setLoadingAvailability(false);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [roomId, date]);
+      .finally(() => { if (active) setLoadingAvailability(false); });
+    return () => { active = false; controller.abort(); };
+  }, [roomId, date, retryCount]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedRoom || !selectedStart || !selectedEnd) {
-      setError("Vui lòng chọn phòng, ngày và khung giờ.");
-      return;
-    }
-    if (selectedStart <= new Date()) {
-      setError("Giờ bắt đầu phải nằm trong tương lai.");
-      return;
-    }
-    if (!fitsAvailability) {
-      setError("Khung giờ vừa chọn không còn trống. Hãy tải lại hoặc chọn giờ khác.");
+    setSubmitError("");
+    setSubmitErrorCode("");
+    setSuccess("");
+    if (!selectedRoom || !selectedStart || !selectedEnd || !selectedSlotAvailable) {
+      setSubmitError("Vui lòng chọn phòng và khung giờ còn trống.");
       return;
     }
     if (participants < 2 || participants > maxParticipants) {
-      setError(`Số người phải từ 2 đến ${maxParticipants}, phù hợp sức chứa phòng.`);
+      setSubmitError(`Số người phải từ 2 đến ${maxParticipants}, phù hợp sức chứa phòng.`);
       return;
     }
 
     setSubmitting(true);
-    setError("");
-    setServerResponse(null);
     try {
       const booking = await createBooking({
         roomId: selectedRoom.id,
@@ -161,27 +155,17 @@ export default function BookingPage() {
         endsAt: selectedEnd.toISOString(),
         participantCount: participants,
       });
-      navigate("/my-bookings", {
-        state: { notice: `Máy chủ đã xác nhận đặt phòng #${booking.id}.` },
-      });
-    } catch (submitError) {
-      const apiError = submitError as Error & {
-        status?: number;
-        code?: string;
-      };
-      setError(apiError.message);
-      if (apiError.status) {
-        setServerResponse({
-          status: apiError.status,
-          code: apiError.code ?? "request_failed",
-        });
-      }
-      if (apiError.status === 409 && apiError.code === "booking_conflict") {
+      setSuccess(`Đặt phòng thành công · Mã lượt đặt #${booking.id} · ${selectedRoom.name}, ${formatDate(date)}, ${startTime}–${timeSlots.find((slot) => slot.start === startTime)?.end}.`);
+    } catch (error) {
+      setSubmitError(getErrorMessage(error));
+      const code = (error as { code?: string })?.code ?? "";
+      setSubmitErrorCode(code);
+      if (code === "booking_conflict") {
         try {
           const latest = await getBookingAvailability(selectedRoom.id, date);
           setAvailability(latest.slots);
         } catch {
-          // Keep the original 409 visible if the follow-up refresh also fails.
+          // Keep the conflict visible if refreshing availability also fails.
         }
       }
     } finally {
@@ -209,63 +193,64 @@ export default function BookingPage() {
           <Link className="booking-portal" to="/my-bookings">Lịch đặt của tôi</Link>
         </header>
 
-        <main className="booking-content">
+        <main className="booking-content booking-content--reservation">
           <header className="booking-page-heading">
             <label className="booking-campus-select">
               <span>Cơ sở</span>
-              <select value={campusCode} onChange={(event) => setCampusCode(event.target.value)}>
+              <select aria-label="Cơ sở" value={campus} onChange={(event) => setCampus(event.target.value)}>
                 <option value="CS1">CS1</option>
                 <option value="CS3">CS3</option>
               </select>
             </label>
-            <h1>{campusCode} - Đặt phòng chuyên đề</h1>
+            <h1>{campus} - Đặt &amp; Quản lý Phòng Chuyên Đề</h1>
             <span className="booking-room-count"><i />{rooms.length} phòng</span>
-            <p>Chọn phòng và khung giờ trống. Lượt đặt chỉ được xác nhận sau khi máy chủ chấp nhận.</p>
+            <p>Khu vực phòng học nhóm và nghiên cứu chuyên đề. Chọn ngày, phòng và khung giờ còn trống để gửi yêu cầu đặt phòng.</p>
           </header>
 
-          <section className="booking-filter-panel" aria-label="Ngày sử dụng">
+          <section className="booking-filter-panel" aria-label="Lọc theo ngày sử dụng">
             <label className="booking-filter-label" htmlFor="booking-date"><Icon>calendar_month</Icon> Ngày sử dụng</label>
-            <input id="booking-date" type="date" min={today} max={maxDate} value={date} onChange={(event) => setDate(event.target.value)} />
-            <p className="booking-date-summary">{date ? formatDate(date) : "Chọn ngày"}</p>
+            <input id="booking-date" type="date" min={today} max={maxDate} value={date} onChange={(event) => { setDate(event.target.value); setSuccess(""); setSubmitError(""); }} />
+            <p className="booking-date-summary">{formatDate(date)}</p>
           </section>
 
-          {error && (
-            <section
-              className={serverResponse?.code === "booking_conflict" ? "booking-conflict-notice" : "booking-error"}
-              role="alert"
-              aria-live="assertive"
-            >
-              {serverResponse && (
-                <strong>Máy chủ trả HTTP {serverResponse.status} · {serverResponse.code}</strong>
-              )}
-              <span>{error}</span>
-              {serverResponse?.code === "booking_conflict" && (
-                <small>Khung giờ trống đã được tải lại. Hãy chọn giờ khác.</small>
-              )}
-            </section>
-          )}
-          {loadingRooms ? (
-            <p role="status">Đang tải phòng từ máy chủ…</p>
-          ) : rooms.length === 0 ? (
-            <section className="booking-room-card"><p>Không tìm thấy phòng chuyên đề đang hoạt động tại {campusCode}.</p></section>
-          ) : (
+          {loadError && <div className="booking-error" role="alert"><span>{loadError} Vui lòng kiểm tra kết nối và thử lại.</span><button type="button" onClick={() => setRetryCount((count) => count + 1)}>Thử lại</button></div>}
+          {submitError && <p className={submitErrorCode === "booking_conflict" ? "booking-conflict-notice" : "booking-error"} role="alert">{submitError}</p>}
+          {success && <p className="booking-success" role="status">{success} <Link to="/my-bookings">Xem lịch đặt</Link></p>}
+
+          {loadingRooms ? <p className="booking-state" role="status">Đang tải danh sách phòng…</p> : !loadError && rooms.length === 0 ? (
+            <section className="booking-empty" role="status">Cơ sở {campus} hiện chưa có phòng chuyên đề khả dụng.</section>
+          ) : !loadError && (
             <div className="booking-columns">
               <section className="booking-room-list" aria-label="Danh sách phòng chuyên đề">
-                {rooms.map((room) => (
-                  <button
-                    className={`booking-room-card booking-room-card--selectable ${room.id === roomId ? "selected" : ""}`}
-                    key={room.id}
-                    onClick={() => setRoomId(room.id)}
-                    type="button"
-                  >
-                    <span className="booking-room-code"><small>MÃ PHÒNG</small><strong>{room.code}</strong></span>
-                    <span className="booking-room-main">
-                      <span className="booking-room-title"><strong>{room.name}</strong></span>
-                      <span className="booking-room-meta">Sức chứa tối đa {room.capacity} người</span>
-                      <span className="booking-room-meta">{room.location || room.building || campusCode} · {room.campus_code || campusCode}</span>
-                    </span>
-                  </button>
-                ))}
+                <h2>Chọn phòng chuyên đề <span>{rooms.length} phòng</span></h2>
+                <div className="booking-room-options" role="group" aria-label="Chọn một trong các phòng chuyên đề">
+                  {rooms.map((room, index) => (
+                    <button
+                      key={room.id}
+                      type="button"
+                      aria-pressed={room.id === roomId}
+                      className={`booking-room-option${room.id === roomId ? " selected" : ""}`}
+                      onClick={() => { setRoomId(room.id); setSubmitError(""); setSubmitErrorCode(""); setSuccess(""); }}
+                    >
+                      <span className={`booking-room-code${index % 2 ? " blue" : ""}`}><small>MÃ PHÒNG</small><strong>{room.code}</strong></span>
+                      <span className="booking-room-option-details">
+                        <strong>{room.name}</strong>
+                        <small>{room.location || room.building || campus} · Cơ sở {room.campus_code || campus}</small>
+                        <small>Sức chứa tối đa: {room.capacity} người</small>
+                      </span>
+                      <span className="booking-room-option-check">{room.id === roomId ? "Đang chọn ✓" : "Chọn phòng"}</span>
+                    </button>
+                  ))}
+                </div>
+                {selectedRoom && <section className="booking-slot-section booking-selected-availability" aria-label={`Khung giờ còn trống ${selectedRoom.name}`}>
+                  <div className="booking-slot-heading"><strong>Khung giờ trống · {selectedRoom.name} ({date.split("-").reverse().join("/")})</strong><span>{startTime ? `Đang chọn: ${startTime}` : "Bấm vào khung giờ để chọn"}</span></div>
+                  <TimeSlotPicker
+                    slots={timeSlots}
+                    value={startTime}
+                    onChange={(value) => { setStartTime(value); setSubmitError(""); setSubmitErrorCode(""); setSuccess(""); }}
+                    loading={loadingAvailability}
+                  />
+                </section>}
               </section>
 
               <aside className="booking-reservation-panel">
@@ -273,39 +258,26 @@ export default function BookingPage() {
                 <form onSubmit={submit}>
                   <div className="booking-selected-card">
                     <strong>{selectedRoom?.name ?? "Chọn phòng"}</strong>
-                    <p>{selectedRoom?.code} · {campusCode}</p>
-                    <p className="booking-date-summary"><Icon>calendar_month</Icon>{date ? formatDate(date) : "Chọn ngày"}</p>
+                    <p>{selectedRoom?.code} · {campus}</p>
+                    <p className="booking-date-summary"><Icon>calendar_month</Icon>{formatDate(date)}</p>
+                    {startTime && <p>{startTime} · {durationMinutes} phút</p>}
                   </div>
-
-                  <section className="booking-availability" aria-live="polite">
-                    <strong>Khung giờ máy chủ báo còn trống</strong>
-                    {loadingAvailability ? <p>Đang kiểm tra…</p> : availability.length ? (
-                      <ul>{availability.map((slot) => (
-                        <li key={`${slot.starts_at}-${slot.ends_at}`}>
-                          {formatTime(slot.starts_at)} – {formatTime(slot.ends_at)}
-                        </li>
-                      ))}</ul>
-                    ) : <p>Ngày này chưa có khung giờ trống.</p>}
-                  </section>
-
-                  <label className="booking-form-label">Giờ bắt đầu
-                    <input type="time" step={1800} value={startTime} onChange={(event) => setStartTime(event.target.value)} required />
-                  </label>
+                  <p className="booking-form-hint">Giờ bắt đầu: chọn khung còn trống ở danh sách bên cạnh.</p>
                   <label className="booking-form-label">Thời lượng
-                    <select value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))}>
+                    <select aria-label="Thời lượng" value={durationMinutes} onChange={(event) => { setDurationMinutes(Number(event.target.value)); setSubmitError(""); }}>
                       {[30, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} phút</option>)}
                     </select>
                   </label>
                   <label className="booking-form-label">Số người tham gia
                     <small>Quy định: 2–{maxParticipants} người</small>
                     <span className="booking-number">
-                      <input type="number" min={2} max={maxParticipants} value={participants} onChange={(event) => setParticipants(Number(event.target.value))} required />
+                      <input aria-label="Số người tham gia" type="number" min={2} max={maxParticipants} value={participants} onChange={(event) => setParticipants(Number(event.target.value))} required />
                       <small>sinh viên</small>
                     </span>
                   </label>
-                  <p className="booking-owner-note">Người đặt được xác định từ tài khoản đã đăng nhập: <strong>{user?.display_name || user?.email}</strong>.</p>
-                  <button className="booking-submit" disabled={submitting || loadingAvailability || !fitsAvailability} type="submit">
-                    <Icon>check_circle</Icon>{submitting ? "Đang gửi lên máy chủ…" : "Xác nhận đặt phòng"}
+                  <p className="booking-policy">Thời lượng 30–120 phút · Đặt trước tối đa 7 ngày · Tối đa một lượt/người/ngày · Cách lượt kế tiếp 15 phút.</p>
+                  <button className="booking-submit" disabled={submitting || loadingAvailability || !selectedSlotAvailable} type="submit">
+                    <Icon>check_circle</Icon>{submitting ? "Đang gửi đặt phòng…" : "Xác nhận đặt phòng"}
                   </button>
                 </form>
               </aside>
