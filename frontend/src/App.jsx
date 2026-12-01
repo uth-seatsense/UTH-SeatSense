@@ -14,14 +14,15 @@ import DashboardPage from "./pages/DashboardPage.jsx";
 import BookingPage from "./pages/BookingPage.tsx";
 import HealthPage from "./pages/HealthPage.jsx";
 import LibrarianCheckinPage from "./pages/LibrarianCheckinPage.jsx";
+import LibrarianBookingsPage from "./pages/LibrarianBookingsPage.jsx";
 import { AuthProvider, useAuth } from "./auth/AuthContext.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.tsx";
 import AppTopbar from "./components/AppTopbar.tsx";
 
 const navigation = [
-  ["/dashboard", "Tổng quan"],
-  ["/booking", "Đặt phòng"],
-  ["/my-bookings", "Lịch đặt của tôi"],
+  ["/dashboard", "T\u1ed5ng quan"],
+  ["/booking", "\u0110\u1eb7t ph\u00f2ng"],
+  ["/my-bookings", "L\u1ecbch \u0111\u1eb7t c\u1ee7a t\u00f4i"],
 ];
 
 export default function App() {
@@ -36,7 +37,7 @@ function Application() {
   const { pathname } = useLocation();
   const { user } = useAuth();
   const path = pathname.replace(/\/+$/, "") || "/";
-  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings" || path === "/profile";
+  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings" || path === "/profile" || path === "/librarian/bookings";
   const isLibrarian = user?.role === "librarian";
 
   return (
@@ -48,11 +49,12 @@ function Application() {
         className="app-navigation"
       >
         <div className="app-navigation-links">
-          {navigation.map(([to, label]) => (
+          {navigation.filter(([to]) => !isLibrarian || !["/booking", "/my-bookings"].includes(to)).map(([to, label]) => (
             <NavLink key={to} to={to} end>
               {label}
             </NavLink>
           ))}
+          {isLibrarian && <NavLink to="/librarian/bookings">Qu\u1ea3n l\u00fd ph\u00f2ng \u0111\u01b0\u1ee3c \u0111\u1eb7t</NavLink>}
           {isLibrarian && <NavLink to="/librarian/checkin">Check-in thủ thư</NavLink>}
         </div>
         {path === "/login" && (
@@ -78,7 +80,7 @@ function Application() {
         <Route
           path="/my-bookings"
           element={
-            <ProtectedRoute>
+            isLibrarian ? <Navigate to="/librarian/bookings" replace /> : <ProtectedRoute>
               <MyBookingsPage />
             </ProtectedRoute>
           }
@@ -107,11 +109,19 @@ function Application() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/librarian/bookings"
+          element={
+            <ProtectedRoute>
+              {isLibrarian ? <LibrarianBookingsPage /> : <Navigate to="/dashboard" replace />}
+            </ProtectedRoute>
+          }
+        />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route
           path="/booking"
           element={
-            <ProtectedRoute>
+            isLibrarian ? <Navigate to="/librarian/bookings" replace /> : <ProtectedRoute>
               <BookingPage />
             </ProtectedRoute>
           }

@@ -20,7 +20,11 @@ from app.schemas.booking import (
 )
 from app.schemas.checkin import CheckInTokenRead
 from app.schemas.room import RoomRead
-from app.services.booking_service import BookingError, BookingService
+from app.services.booking_service import (
+    BookingError,
+    BookingService,
+    staff_cancellation_reasons,
+)
 from app.services.checkin_service import CheckInService
 
 router = APIRouter()
@@ -41,7 +45,9 @@ def get_availability(
     return AvailabilityRead(room_id=room_id, date=day, slots=slots)
 
 
-def _booking_read(db: Session, booking: Booking) -> BookingRead:
+def _booking_read(
+    db: Session, booking: Booking, cancellation_reason: str | None = None
+) -> BookingRead:
     room = db.get(Room, booking.room_id)
     if room is None:
         raise api_error(404, "room_not_found", "Room does not exist")
@@ -62,6 +68,7 @@ def _booking_read(db: Session, booking: Booking) -> BookingRead:
         ends_at=booking.end_time,
         checkin_at=booking.checkin_at,
         no_show_at=booking.no_show_at,
+        cancellation_reason=cancellation_reason,
         room=RoomRead(
             id=room.id,
             code=room.code,
@@ -90,8 +97,17 @@ def list_bookings(
     bookings, total = BookingService(settings).list_for_user(
         db, user_id=user.user_id, limit=limit, offset=offset
     )
+    cancelled_ids = [
+        booking.booking_id for booking in bookings if booking.status == "cancelled"
+    ]
+    cancellation_reasons = staff_cancellation_reasons(db, cancelled_ids)
     return BookingListResponse(
-        items=[_booking_read(db, booking) for booking in bookings],
+        items=[
+            _booking_read(
+                db, booking, cancellation_reasons.get(booking.booking_id)
+            )
+            for booking in bookings
+        ],
         limit=limit,
         offset=offset,
         total=total,
@@ -127,7 +143,12 @@ def get_booking(
     )
     if booking is None:
         raise api_error(404, "booking_not_found", "Booking does not exist")
-    return _booking_read(db, booking)
+    cancellation_reason = (
+        staff_cancellation_reasons(db, [booking.booking_id]).get(booking.booking_id)
+        if booking.status == "cancelled"
+        else None
+    )
+    return _booking_read(db, booking, cancellation_reason)
 
 
 @router.delete("/{booking_id}", status_code=status.HTTP_204_NO_CONTENT)

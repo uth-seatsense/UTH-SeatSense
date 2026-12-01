@@ -67,7 +67,7 @@ export default function LibrarianCheckinPage() {
       <header className="feature-heading">
         <p className="eyebrow">Dành cho thủ thư</p>
         <h1>Xác minh check-in thủ công</h1>
-        <p>Nhập ID lượt đặt (không phải mã phòng) và mã check-in sinh viên cung cấp. Có thể dán nội dung QR dạng JSON; mã chỉ dùng một lần trong 10 phút từ giờ bắt đầu lượt đặt.</p>
+        <p>Nhập ID lượt đặt (không phải mã phòng) và mã check-in sinh viên cung cấp. Có thể dán nội dung QR dạng JSON; mã chỉ dùng một lần trong 15 phút từ giờ bắt đầu lượt đặt.</p>
       </header>
       <section className="feature-panel">
         <form className="feature-form" onSubmit={submit}>
