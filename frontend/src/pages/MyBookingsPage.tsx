@@ -1,6 +1,7 @@
+import AppSidebar from "../components/AppSidebar.tsx";
+import AppTopbar from "../components/AppTopbar.tsx";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { useAuth } from "../auth/AuthContext.jsx";
 import {
   cancelBooking,
   createCheckInToken,
@@ -16,7 +17,7 @@ type Booking = {
   status: string;
   starts_at: string;
   ends_at: string;
-  participant_count: number;
+  participant_count: number | null;
   room: { name: string; code: string; location?: string; campus_code?: string };
 };
 const labels: Record<string, string> = {
@@ -51,9 +52,6 @@ function Icon({ children }: { children: string }) {
 }
 
 export default function MyBookingsPage() {
-  const { user } = useAuth() as {
-    user: { display_name?: string; email?: string } | null;
-  };
   const location = useLocation();
   const mock = isMockEnabled();
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -129,6 +127,7 @@ export default function MyBookingsPage() {
         if (!controller.signal.aborted) {
           setBookings(items);
           setSelectedId(
+            items.find((item) => item.id === location.state?.bookingId)?.id ??
             items.find((item) => item.status === "booked")?.id ??
               items[0]?.id ??
               null,
@@ -142,11 +141,11 @@ export default function MyBookingsPage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [mock, reload]);
+  }, [mock, reload, location.state?.bookingId]);
   const selected = bookings.find((item) => item.id === selectedId);
   const qrEligible =
     selected?.status === "booked" &&
-    new Date(selected.starts_at).getTime() + 15 * 60_000 > now;
+    new Date(selected.ends_at).getTime() > now;
   useEffect(() => {
     let active = true;
     setQr(null);
@@ -217,67 +216,10 @@ export default function MyBookingsPage() {
   );
   const qrValid = qr && new Date(qr.expiresAt).getTime() > now && qrEligible;
   return (
-    <div className="mb-shell">
-      <aside className="mb-sidebar">
-        <Link to="/dashboard" className="mb-brand">
-          <span>
-            <Icon>domain</Icon>
-          </span>
-          <div>
-            <strong>UTH-SeatSense</strong>
-            <small>Đại học Giao thông Vận tải</small>
-          </div>
-        </Link>
-        <nav aria-label="Điều hướng lịch đặt">
-          <Link to="/dashboard">
-            <Icon>dashboard</Icon>Tổng quan
-          </Link>
-          <Link to="/booking">
-            <Icon>meeting_room</Icon>Đặt phòng học
-          </Link>
-          <Link to="/my-bookings" aria-current="page">
-            <Icon>history</Icon>Lịch đặt{" "}
-            <b>{bookings.filter((item) => item.status === "booked").length}</b>
-          </Link>
-        </nav>
-        <div className="mb-sidebar-bottom">
-          <a href="/checkin">
-            <Icon>help</Icon>Hỗ trợ & hướng dẫn
-          </a>
-          <Link to="/profile">
-            <Icon>settings</Icon>Tài khoản của tôi
-          </Link>
-        </div>
-      </aside>
-      <div className="mb-workspace">
-        <header className="mb-topbar">
-          <label className="mb-search">
-            <Icon>search</Icon>
-            <input
-              aria-label="Tìm lượt đặt"
-              placeholder="Tìm phòng, mã phòng..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
-          <Link className="mb-top-link" to="/booking">
-            <Icon>map</Icon>Khám phá phòng
-          </Link>
-          <Link className="mb-top-link mb-checkin" to="/checkin">
-            <Icon>qr_code_scanner</Icon>Check-in QR
-          </Link>
-          <Link to="/profile" className="mb-account">
-            <span>
-              {(user?.display_name || user?.email || "SV")
-                .slice(0, 2)
-                .toUpperCase()}
-            </span>
-            <div>
-              <strong>{user?.display_name || "Sinh viên UTH"}</strong>
-              <small>{user?.email || "Tài khoản sinh viên"}</small>
-            </div>
-          </Link>
-        </header>
+    <div className="mb-shell uth-app-shell">
+      <AppSidebar />
+      <div className="mb-workspace uth-app-workspace">
+        <AppTopbar searchValue={search} onSearchChange={setSearch} />
         <main className="mb-content">
           <div className="mb-heading">
             <div>
@@ -364,7 +306,7 @@ export default function MyBookingsPage() {
                         <div>
                           <small>Nhóm của bạn</small>
                           <strong>
-                            {selected.participant_count} sinh viên
+                            {selected.participant_count ?? "Chưa cập nhật"} sinh viên
                           </strong>
                           <span>Phòng học chuyên đề</span>
                         </div>
@@ -406,15 +348,10 @@ export default function MyBookingsPage() {
                           Khung giờ quét hợp lệ:{" "}
                           <strong>
                             {time(selected.starts_at)} –{" "}
-                            {time(
-                              new Date(
-                                new Date(selected.starts_at).getTime() +
-                                  15 * 60_000,
-                              ).toISOString(),
-                            )}
+                            {qr ? time(qr.expiresAt) : "Theo thời hạn trên mã QR"}
                           </strong>
                           <small>
-                            Từ giờ bắt đầu đến 15 phút sau ·{" "}
+                            Hạn check-in do máy chủ xác định ·{" "}
                             {date(selected.starts_at)}
                           </small>
                         </span>
@@ -574,7 +511,7 @@ export default function MyBookingsPage() {
                       <Icon>timer</Icon>
                       <h3>Check-in đúng giờ</h3>
                       <p>
-                        Quét mã từ giờ bắt đầu đến <strong>15 phút sau</strong>.
+                        Quét mã từ giờ bắt đầu đến <strong>thời hạn hiển thị trên vé</strong>.
                         Quá thời gian này, lượt đặt có thể chuyển sang no-show
                         và phòng được giải phóng.
                       </p>

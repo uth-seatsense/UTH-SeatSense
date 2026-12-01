@@ -1,0 +1,158 @@
+div.uth-app-shell {
+  display: flex;
+  align-items: flex-start;
+}
+.uth-app-shell > .uth-app-workspace {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  margin-left: 0;
+}
+.uth-app-shell > .uth-sidebar {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  display: flex;
+  flex: 0 0 270px;
+  flex-direction: column;
+  gap: 32px;
+  width: 270px;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: 25px 20px;
+  border-right: 1px solid #d1d5e1;
+  background: #fff;
+  color: #5c626e;
+  font-family: "Be Vietnam Pro", "Segoe UI", sans-serif;
+  font-size: 14px;
+}
+.uth-sidebar .uth-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #008b80;
+  text-decoration: none;
+}
+.uth-sidebar .uth-sidebar-logo {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 36px;
+  height: 48px;
+  border-radius: 24px;
+  background: #008b80;
+  color: #fff;
+}
+.uth-sidebar-brand strong {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.7px;
+  white-space: nowrap;
+}
+.uth-sidebar-brand small {
+  display: block;
+  margin-top: 4px;
+  color: #747b87;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.uth-sidebar-nav,
+.uth-sidebar-bottom {
+  display: grid;
+  gap: 8px;
+}
+.uth-sidebar .uth-sidebar-nav a,
+.uth-sidebar .uth-sidebar-bottom a,
+.uth-sidebar .uth-sidebar-bottom button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 12px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5c626e;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.uth-app-shell .uth-sidebar .material-symbols-outlined {
+  flex-shrink: 0;
+  font-size: 21px;
+}
+.uth-sidebar .uth-sidebar-nav a[aria-current="page"],
+.uth-sidebar .uth-sidebar-bottom a[aria-current="page"] {
+  background: #e8f6f3;
+  color: #008b80;
+  font-weight: 600;
+}
+.uth-sidebar-nav a:hover,
+.uth-sidebar-bottom a:hover,
+.uth-sidebar-bottom button:hover {
+  background: #f0f8f6;
+}
+.uth-sidebar-bottom {
+  margin-top: auto;
+  padding-top: 18px;
+  border-top: 1px solid #d1d5e1;
+}
+.uth-sidebar .uth-sidebar-bottom .uth-sidebar-logout {
+  color: #cf2838;
+}
+#account-settings,
+#notices,
+#dash-areas {
+  scroll-margin-top: 150px;
+}
+@media (max-width: 760px) {
+  div.uth-app-shell {
+    display: block;
+  }
+  .uth-app-shell > .uth-app-workspace {
+    width: 100%;
+  }
+  .uth-app-shell > .uth-sidebar {
+    position: static;
+    width: 100%;
+    height: auto;
+    gap: 14px;
+    padding: 14px 16px;
+    border-right: 0;
+    border-bottom: 1px solid #d1d5e1;
+    overflow: visible;
+  }
+  .uth-sidebar-nav {
+    display: flex;
+    overflow-x: auto;
+    gap: 4px;
+  }
+  .uth-sidebar .uth-sidebar-nav a {
+    flex-shrink: 0;
+    gap: 6px;
+    min-height: 40px;
+    padding: 8px;
+    font-size: 12px;
+  }
+  .uth-app-shell .uth-sidebar .uth-sidebar-nav .material-symbols-outlined {
+    font-size: 18px;
+  }
+  .uth-sidebar-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-top: 8px;
+  }
+  .uth-sidebar .uth-sidebar-bottom a,
+  .uth-sidebar .uth-sidebar-bottom button {
+    min-height: 36px;
+    padding: 6px 8px;
+    font-size: 11px;
+    gap: 6px;
+  }
+}

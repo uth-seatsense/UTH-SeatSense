@@ -289,3 +289,16 @@ def test_lifespan_runs_real_sweep_off_event_loop(sessions, monkeypatch):
     asyncio.run(scenario())
     with sessions() as db:
         assert db.get(Booking, 1).status == "no_show"
+
+
+def test_sweep_completes_attended_bookings_after_the_end(sessions):
+    with sessions.begin() as db:
+        booking = db.get(Booking, 1)
+        booking.status = "checked_in"
+        booking.checkin_at = START
+    assert sweep_no_shows(NoShowConfig(), now=START + timedelta(minutes=119)) == []
+    with sessions() as db:
+        assert db.get(Booking, 1).status == "checked_in"
+    assert sweep_no_shows(NoShowConfig(), now=START + timedelta(hours=2)) == []
+    with sessions() as db:
+        assert db.get(Booking, 1).status == "completed"

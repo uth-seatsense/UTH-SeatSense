@@ -6,9 +6,11 @@ describe("RoomCard", () => {
   it("shows only room name and current occupancy", () => {
     render(
       <RoomCard
+        capacity={60}
         room={{
           id: 1,
           code: "DEMO-CS1-FREE-01",
+          room_type: "free_area",
           name: "Khu tự học CS1",
           capacity: 60,
           campus_code: "CS1",
@@ -27,9 +29,11 @@ describe("RoomCard", () => {
   it("shows unavailable when occupancy is missing", () => {
     render(
       <RoomCard
+        capacity={50}
         room={{
           id: 2,
           code: "DEMO-CS3-FREE-01",
+          room_type: "free_area",
           name: "Khu tự học CS3",
           capacity: 50,
           campus_code: "CS3",

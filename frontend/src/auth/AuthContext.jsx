@@ -13,19 +13,42 @@ import {
   getCurrentUser,
   isMockEnabled,
 } from "../services/api.js";
-import { logout as logoutRequest, verifyLoginOtp } from "../services/authApi.ts";
+import {
+  logout as logoutRequest,
+  verifyLoginOtp,
+} from "../services/authApi.ts";
+import { updateProfile } from "../services/profileApi.js";
 
-const AuthContext = createContext(null);
+/**
+ * @typedef {{ id: number|string, email: string, display_name: string, role?: string, student_code?: string|null }} AuthUser
+ * @typedef {{
+ *   user: AuthUser|null, status: string, authError: string,
+ *   login: (email: string, otp: string) => Promise<void>,
+ *   signOut: () => Promise<void>,
+ *   saveProfile: (changes: {display_name: string, student_code: string|null}) => Promise<AuthUser>
+ * }} AuthContextValue
+ */
+const AuthContext = createContext(/** @type {AuthContextValue|null} */ (null));
 const MOCK_USER_KEY = "seatsense_mock_user";
 function readMockUser() {
   if (!isMockEnabled()) return null;
-  try { return JSON.parse(globalThis.sessionStorage?.getItem(MOCK_USER_KEY) ?? "null"); } catch { return null; }
+  try {
+    return JSON.parse(
+      globalThis.sessionStorage?.getItem(MOCK_USER_KEY) ?? "null",
+    );
+  } catch {
+    return null;
+  }
 }
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => readMockUser());
   const [status, setStatus] = useState(() =>
-    getAccessToken() ? "loading" : readMockUser() ? "authenticated" : "unauthenticated",
+    getAccessToken()
+      ? "loading"
+      : readMockUser()
+        ? "authenticated"
+        : "unauthenticated",
   );
   const [authError, setAuthError] = useState("");
 
@@ -94,9 +117,15 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const saveProfile = useCallback(async (changes) => {
+    const profile = await updateProfile(changes);
+    setUser(profile);
+    return profile;
+  }, []);
+
   const value = useMemo(
-    () => ({ user, status, authError, login, signOut }),
-    [user, status, authError, login, signOut],
+    () => ({ user, status, authError, login, signOut, saveProfile }),
+    [user, status, authError, login, signOut, saveProfile],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -108,5 +137,3 @@ export function useAuth() {
   }
   return context;
 }
-
-

@@ -1,7 +1,11 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import UpcomingBookings from "../components/UpcomingBookings.jsx";
+import AppSidebar from "../components/AppSidebar.tsx";
+import AppTopbar from "../components/AppTopbar.tsx";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getCurrentOccupancy, getRoomOccupancyStatus, isMockEnabled } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
+
 
 const REFRESH_INTERVAL = 30_000;
 const CAMPUSES = {
@@ -62,7 +66,7 @@ function RoomRow({ room, onSelect }) {
 }
 
 export default function DashboardPage() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const [campus, setCampus] = useState("cs1");
   const [occupancy, setOccupancy] = useState(null);
   const [roomStatus, setRoomStatus] = useState(null);
@@ -72,17 +76,18 @@ export default function DashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [search, setSearch] = useState("");
-  const [noticesOpen, setNoticesOpen] = useState(false);
   const [selectedRoom, setSelectedRoom] = useState(null);
-  const [profileError, setProfileError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     let timeout;
+    let firstLoad = true;
+    setOccupancy(null);
+    setRoomStatus(null);
+    setLoading(true);
     const load = async () => {
-      setLoading((current) => occupancy ? current : true);
-      setRefreshing(Boolean(occupancy));
+      setRefreshing(!firstLoad);
       setError("");
       try {
         const [summaryResult, detailResult] = await Promise.allSettled([
@@ -105,6 +110,7 @@ export default function DashboardPage() {
         }      } finally {
         if (active) {
           setLoading(false);
+          firstLoad = false;
           setRefreshing(false);
           timeout = window.setTimeout(load, REFRESH_INTERVAL);
         }
@@ -115,12 +121,13 @@ export default function DashboardPage() {
   }, [campus, refreshKey]);
 
   const usingDemo = isMockEnabled() && !roomStatus?.rooms?.length;
-  const rooms = roomStatus?.rooms?.length ? roomStatus.rooms : usingDemo ? DEMO_ROOMS[campus] : [];
+  const rooms = useMemo(() => roomStatus?.rooms?.length ? roomStatus.rooms : usingDemo ? DEMO_ROOMS[campus] : [], [roomStatus, usingDemo, campus]);
   const visibleRooms = useMemo(() => rooms.filter((room) => `${room.room_name} ${room.room_code} ${room.category ?? ""} ${room.description ?? ""}`.toLocaleLowerCase("vi").includes(search.trim().toLocaleLowerCase("vi"))), [rooms, search]);
   const capacity = rooms.reduce((sum, room) => sum + (room.capacity ?? 0), 0);
-  const present = usingDemo ? rooms.reduce((sum, room) => sum + (room.current_count ?? 0), 0) : occupancy?.count ?? rooms.reduce((sum, room) => sum + (room.current_count ?? 0), 0);
-  const available = rooms.reduce((sum, room) => sum + (room.available_seats ?? Math.max((room.capacity ?? 0) - (room.current_count ?? 0), 0)), 0);
-  const density = capacity ? Math.round((present ?? 0) / capacity * 100) : null;
+  const completeCounts = rooms.length > 0 && rooms.every((room) => Number.isInteger(room.current_count));
+  const present = occupancy?.count ?? (completeCounts ? rooms.reduce((sum, room) => sum + room.current_count, 0) : null);
+  const available = completeCounts ? rooms.reduce((sum, room) => sum + (room.available_seats ?? Math.max((room.capacity ?? 0) - room.current_count, 0)), 0) : null;
+  const density = capacity && present != null ? Math.round(present / capacity * 100) : null;
   const updatedAt = occupancy?.updatedAt ?? roomStatus?.updated_at ?? roomStatus?.last_updated;
   const cameraDisconnected = occupancy?.dataStatus === "disconnected";
   const { className: connectionTone, text: connectionText } = getOccupancyConnectionStatus({
@@ -130,19 +137,16 @@ export default function DashboardPage() {
     updatedAt,
     refreshing,
   });
-  const displayName = user?.display_name || user?.email?.split("@")[0] || "Sinh viên UTH";
-  const isLibrarian = user?.role === "librarian";
-  const studentId = user?.email?.split("@")[0] || "Đăng nhập để đồng bộ";
 
-  return <div className="dashboard-v2">
-    <aside className="dash-sidebar"><div><Link to="/dashboard" className="dash-brand"><span><Icon>school</Icon></span><div><strong>UTH-SeatSense</strong><small>Đại học Giao thông Vận tải</small></div></Link><nav className="dash-nav" aria-label="Điều hướng"><Link className="current" to="/dashboard"><Icon>dashboard</Icon>Tổng quan</Link><Link to="/booking"><Icon>meeting_room</Icon>Đặt phòng học</Link><Link to="/my-bookings"><Icon>history</Icon>Lịch đặt</Link>{isLibrarian && <Link to="/librarian/checkin"><Icon>how_to_reg</Icon>Check-in thủ thư</Link>}</nav></div><div className="dash-nav dash-nav-bottom"><a href="#notices"><Icon>help</Icon>Hỗ trợ &amp; Hướng dẫn</a><button type="button" onClick={() => setNoticesOpen((open) => !open)}><Icon>settings</Icon>Cài đặt hệ thống</button></div></aside>
-    <div className="dash-workspace"><header className="dash-topbar"><label className="dash-search"><Icon>search</Icon><input value={search} onChange={(event) => setSearch(event.target.value)} type="search" placeholder="Tìm tầng, phòng, bàn học hoặc vị trí..." aria-label="Tìm khu vực" /></label><button type="button" className="dash-top-button" onClick={() => document.getElementById("dash-areas")?.scrollIntoView({ behavior: "smooth" })}><Icon>map</Icon>Sơ đồ trường</button><a className="dash-top-button portal" href="https://portal.ut.edu.vn" target="_blank" rel="noreferrer"><Icon>open_in_new</Icon>Cổng Portal UTH</a><div className="dash-top-spacer" /><button type="button" className={`dash-notice-button ${noticesOpen ? "active" : ""}`} aria-label="Thông báo thư viện" aria-expanded={noticesOpen} onClick={() => setNoticesOpen((open) => !open)}><Icon>notifications</Icon><i /></button><span className="dash-divider" />{user ? <div className="dash-profile"><span className="dash-avatar">{displayName.slice(0, 1).toLocaleUpperCase("vi")}</span><span><strong>{displayName}</strong><small>MSSV: {studentId}</small></span><button type="button" onClick={async () => { setProfileError(""); try { await signOut(); } catch (signOutError) { setProfileError(signOutError.message); } }}>Đăng xuất</button></div> : <Link className="dash-profile dash-profile-login" to="/login" state={{ from: { pathname: "/dashboard" } }}><span className="dash-avatar"><Icon>person</Icon></span><span><strong>Đăng nhập</strong><small>Để đồng bộ tài khoản</small></span></Link>}</header>
-    {noticesOpen && <section className="dash-notice-popover" role="dialog" aria-label="Thông báo thư viện"><header><strong>Thông báo mới nhất</strong><button type="button" onClick={() => setNoticesOpen(false)} aria-label="Đóng thông báo">×</button></header>{NOTICES.map((notice) => <article className={`dash-notice ${notice.tone}`} key={notice.title}><strong>{notice.title}</strong><p>{notice.body}</p></article>)}</section>}
+  return <div className="dashboard-v2 uth-app-shell">
+    <AppSidebar />
+    <div className="dash-workspace uth-app-workspace"><AppTopbar searchValue={search} onSearchChange={setSearch} />
+
     <main className="dash-main"><div className="dash-heading"><div className="dash-heading-main"><h1>Tổng quan Thư viện UTH</h1><span className={`dash-update ${connectionTone}`} role="status"><i />{connectionText}</span><button className="dash-refresh" type="button" aria-label="Làm mới dữ liệu" onClick={() => setRefreshKey((value) => value + 1)}><Icon>refresh</Icon></button></div><div className="dash-campus-switch" role="group" aria-label="Chọn cơ sở">{Object.entries(CAMPUSES).map(([id, item]) => <button type="button" key={id} className={campus === id ? "selected" : ""} aria-pressed={campus === id} onClick={() => { setCampus(id); setSelectedRoom(null); }}><Icon>domain</Icon>{item.label}</button>)}</div></div>
-      {error && <div className="dash-alert" role="alert"><Icon>error</Icon><span>{error}</span><button type="button" onClick={() => setRefreshKey((value) => value + 1)}>Thử lại</button></div>}{detailError && !error && <div className="dash-alert dash-warning" role="status"><Icon>info</Icon><span>{detailError} {"S\u1ed1 ng\u01b0\u1eddi t\u1ed5ng t\u1eeb API v\u1eabn hi\u1ec3n th\u1ecb ri\u00eang."}</span></div>}{profileError && <div className="dash-alert" role="alert">{profileError}</div>}
-      <section className="dash-metrics" aria-label="Thống kê thư viện"><Metric label="Sức chứa" value={capacity ? capacity.toLocaleString("vi-VN") : "—"} unit="chỗ" icon="chair_alt" tone="navy" note={campus === "cs1" ? "B301A Lầu 1, Lầu 2 & Chuyên đề" : "Không gian tự học Tòa K"} /><Metric label="Đang có mặt" value={present == null ? "—" : present.toLocaleString("vi-VN")} unit="sinh viên" icon="groups" tone="blue" note={usingDemo ? "AI đếm trực tiếp • dữ liệu mẫu" : cameraDisconnected ? "Camera ngắt kết nối • số cuối cùng từ API" : occupancy?.dataStatus === "stale" ? "Dữ liệu API đã cũ" : "Dữ liệu API cập nhật mỗi 30 giây"} /><Metric label="Còn trống" value={capacity ? available.toLocaleString("vi-VN") : "—"} unit="chỗ trống" icon="event_seat" tone="green" note="Sẵn sàng đón tiếp" /><Metric label="Mật độ trung bình" value={density == null ? "—" : `${density}%`} unit="" icon="speed" tone="navy" progress={density} /></section>
+      {error && <div className="dash-alert" role="alert"><Icon>error</Icon><span>{error}</span><button type="button" onClick={() => setRefreshKey((value) => value + 1)}>Thử lại</button></div>}{detailError && !error && <div className="dash-alert dash-warning" role="status"><Icon>info</Icon><span>{detailError} {"S\u1ed1 ng\u01b0\u1eddi t\u1ed5ng t\u1eeb API v\u1eabn hi\u1ec3n th\u1ecb ri\u00eang."}</span></div>}
+      <section className="dash-metrics" aria-label="Thống kê thư viện"><Metric label="Sức chứa" value={capacity ? capacity.toLocaleString("vi-VN") : "—"} unit="chỗ" icon="chair_alt" tone="navy" note={campus === "cs1" ? "B301A Lầu 1, Lầu 2 & Chuyên đề" : "Không gian tự học Tòa K"} /><Metric label="Đang có mặt" value={present == null ? "—" : present.toLocaleString("vi-VN")} unit="sinh viên" icon="groups" tone="blue" note={usingDemo ? "AI đếm trực tiếp • dữ liệu mẫu" : cameraDisconnected ? "Camera ngắt kết nối • số cuối cùng từ API" : occupancy?.dataStatus === "stale" ? "Dữ liệu API đã cũ" : "Dữ liệu API cập nhật mỗi 30 giây"} /><Metric label="Còn trống" value={available != null ? available.toLocaleString("vi-VN") : "—"} unit="chỗ trống" icon="event_seat" tone="green" note="Sẵn sàng đón tiếp" /><Metric label="Mật độ trung bình" value={density == null ? "—" : `${density}%`} unit="" icon="speed" tone="navy" progress={density} /></section>
       <div className="dash-content-grid"><section id="dash-areas" className="dash-panel dash-areas-panel"><header className="dash-panel-heading"><div><Icon>analytics</Icon><h2>Mật độ các khu vực — {CAMPUSES[campus].short}</h2></div><span>{rooms.length} khu vực</span></header><p className="dash-panel-intro">Theo dõi tình trạng chỗ ngồi được cập nhật tự động. Chọn một khu vực để xem danh sách phòng phù hợp.</p><div className="dash-room-list">{visibleRooms.map((room) => <RoomRow key={room.room_id ?? room.room_code} room={room} onSelect={setSelectedRoom} />)}{!visibleRooms.length && <p className="dash-no-results">{rooms.length ? "Không tìm thấy khu vực phù hợp." : loading ? "Đang tải dữ liệu khu vực..." : "Chưa có dữ liệu khu vực."}</p>}</div>{selectedRoom && <div className="dash-selected-room"><Icon>info</Icon><span><strong>{selectedRoom.room_name}</strong> · {selectedRoom.description ?? selectedRoom.room_code}</span><button type="button" onClick={() => setSelectedRoom(null)} aria-label="Đóng chi tiết">×</button></div>}<div className="dash-compare"><Icon>compare_arrows</Icon><div><strong>Đối chiếu nhanh với {campus === "cs1" ? CAMPUSES.cs3.short : CAMPUSES.cs1.short}</strong><p>Dữ liệu chỗ ngồi và mức sử dụng theo từng cơ sở.</p></div><button type="button" onClick={() => setCampus(campus === "cs1" ? "cs3" : "cs1")}>Xem cơ sở kia <Icon>arrow_forward</Icon></button></div></section>
-      <aside className="dash-right-column"><section className="dash-panel dash-upcoming"><header className="dash-panel-heading"><div><Icon>event_available</Icon><h2>Lịch đặt phòng sắp tới</h2></div><span className="dash-confirmed">{user ? "Tài khoản đã kết nối" : "Cần đăng nhập"}</span></header>{user ? <div className="dash-booking-empty"><Icon>event_busy</Icon><strong>Chưa có lượt đặt sắp tới</strong><p>Chọn phòng và khung giờ phù hợp để tạo lượt đặt mới.</p><Link to="/booking" className="dash-primary-link">Đặt phòng học</Link></div> : <div className="dash-booking-empty"><Icon>account_circle</Icon><strong>Đăng nhập để xem lịch đặt</strong><p>Lịch đặt và mã check-in sẽ hiển thị tại đây.</p><Link to="/login" state={{ from: { pathname: "/dashboard" } }} className="dash-primary-link">Đăng nhập bằng OTP</Link></div>}<Link to="/my-bookings" className="dash-secondary-link">Mở lịch đặt của tôi <Icon>arrow_forward</Icon></Link></section>
+      <aside className="dash-right-column"><section className="dash-panel dash-upcoming"><header className="dash-panel-heading"><div><Icon>event_available</Icon><h2>Lịch đặt phòng sắp tới</h2></div><span className="dash-confirmed">{user ? "Tài khoản đã kết nối" : "Cần đăng nhập"}</span></header>{user ? <UpcomingBookings key={user.id ?? user.email} /> : <div className="dash-booking-empty"><Icon>account_circle</Icon><strong>Đăng nhập để xem lịch đặt</strong><p>Lịch đặt và mã check-in sẽ hiển thị tại đây.</p><Link to="/login" state={{ from: { pathname: "/dashboard" } }} className="dash-primary-link">Đăng nhập bằng OTP</Link></div>}<Link to="/my-bookings" className="dash-secondary-link">Mở lịch đặt của tôi <Icon>arrow_forward</Icon></Link></section>
       <section id="notices" className="dash-panel dash-notices"><header className="dash-panel-heading"><div><Icon>campaign</Icon><h2>Thông báo thư viện</h2></div><span>Hôm nay</span></header>{NOTICES.map((notice) => <article className={`dash-notice ${notice.tone}`} key={notice.title}><strong>{notice.title}</strong><p>{notice.body}</p></article>)}</section></aside></div>
       <footer className="dash-footer">UTH-SeatSense · {occupancy?.location || "Thư viện UTH"} · {isMockEnabled() ? "Dữ liệu minh họa" : "Dữ liệu từ Backend API"}</footer>
     </main></div></div>;
