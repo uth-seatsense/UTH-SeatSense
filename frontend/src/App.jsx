@@ -4,7 +4,6 @@ import {
   Route,
   Routes,
   useLocation,
-  useNavigate,
 } from "react-router-dom";
 import LoginPage from "./pages/LoginPage.tsx";
 import RoomDetailPage from "./pages/RoomDetailPage.tsx";
@@ -17,7 +16,7 @@ import HealthPage from "./pages/HealthPage.jsx";
 import LibrarianCheckinPage from "./pages/LibrarianCheckinPage.jsx";
 import { AuthProvider, useAuth } from "./auth/AuthContext.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.tsx";
-import { useState } from "react";
+import AppTopbar from "./components/AppTopbar.tsx";
 
 const navigation = [
   ["/dashboard", "Tổng quan"],
@@ -35,15 +34,14 @@ export default function App() {
 
 function Application() {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const { user, signOut } = useAuth();
-  const [navigationError, setNavigationError] = useState("");
+  const { user } = useAuth();
   const path = pathname.replace(/\/+$/, "") || "/";
-  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings";
+  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings" || path === "/profile";
   const isLibrarian = user?.role === "librarian";
 
   return (
     <>
+      {!hasSidebar && path !== "/login" && <AppTopbar />}
       {!hasSidebar && (
       <nav
         aria-label="Điều hướng chính"
@@ -57,40 +55,12 @@ function Application() {
           ))}
           {isLibrarian && <NavLink to="/librarian/checkin">Check-in thủ thư</NavLink>}
         </div>
-        {user ? (
-          <div className="app-navigation-account">
-            <span>{user.display_name || user.email}</span>
-            <button
-              className="button button--quiet"
-              onClick={async () => {
-                setNavigationError("");
-                try {
-                  await signOut();
-                  navigate("/login", { replace: true });
-                } catch (error) {
-                  setNavigationError(error.message);
-                }
-              }}
-              type="button"
-            >
-              Đăng xuất
-            </button>
-          </div>
-        ) : (
+        {path === "/login" && (
           <NavLink className="app-navigation-login" to="/login" end>
             Đăng nhập
           </NavLink>
         )}
       </nav>
-      )}
-      {navigationError && (
-        <p
-          className="feedback feedback--error navigation-feedback"
-          role="alert"
-        >
-          Đã đăng xuất khỏi thiết bị nhưng máy chủ chưa xác nhận:{" "}
-          {navigationError}
-        </p>
       )}
       <Routes>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -122,18 +92,18 @@ function Application() {
           }
         />
         <Route
-          path="/checkin"
+          path="/librarian/checkin"
           element={
             <ProtectedRoute>
-              <CheckinPage />
+              {isLibrarian ? <LibrarianCheckinPage /> : <Navigate to="/dashboard" replace />}
             </ProtectedRoute>
           }
         />
         <Route
-          path="/librarian/checkin"
+          path="/checkin"
           element={
             <ProtectedRoute>
-              <LibrarianCheckinPage />
+              <CheckinPage />
             </ProtectedRoute>
           }
         />

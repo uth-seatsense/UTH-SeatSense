@@ -15,7 +15,7 @@ describe("Dashboard", () => {
       createElement(StaticRouter, { location: "/dashboard" }, createElement(App)),
     );
 
-    expect(markup).toContain("class=\"dashboard-v2\"");
+    expect(markup).toContain("class=\"dashboard-v2 uth-app-shell\"");
     expect(markup).toContain("Đang có mặt");
     expect(markup).toContain("Đang cập nhật...");
     expect(markup).toContain("Đang tải dữ liệu khu vực...");

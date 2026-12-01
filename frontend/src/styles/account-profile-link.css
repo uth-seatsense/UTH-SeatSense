@@ -1,0 +1,44 @@
+.account-profile-link {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+}
+.account-profile-link:hover {
+  color: #008b80;
+}
+.account-profile-link__avatar {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border: 2px solid #cce8e2;
+  border-radius: 50%;
+  background: #e5f5f1;
+  color: #007f74;
+  font-size: 14px;
+  font-weight: 700;
+}
+.account-profile-link__details {
+  display: grid;
+  gap: 3px;
+}
+.account-profile-link__details strong {
+  font-size: 14px;
+}
+.account-profile-link__details small {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #717784;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .account-profile-link__details {
+    display: none;
+  }
+}

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class OtpRequest(BaseModel):
@@ -21,6 +21,26 @@ class AuthUser(BaseModel):
     email: EmailStr
     display_name: str
     role: Literal["student", "librarian", "admin"]
+    student_code: str | None = None
+
+
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(min_length=1, max_length=100)
+    student_code: str | None = Field(default=None, pattern=r"^[0-9]{1,30}$")
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def clean_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class NotificationPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reminder: bool = Field(strict=True)
+    release: bool = Field(strict=True)
 
 
 class TokenResponse(BaseModel):
