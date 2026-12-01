@@ -41,12 +41,20 @@ export default function AppSidebar() {
           Lịch đặt
         </NavLink>
         {user?.role === "librarian" && (
-          <NavLink to="/librarian/checkin">
-            <span className="material-symbols-outlined" aria-hidden="true">
-              how_to_reg
-            </span>
-            Check-in thủ thư
-          </NavLink>
+          <>
+            <NavLink to="/librarian/bookings">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                event_note
+              </span>
+              Quản lý phòng được đặt
+            </NavLink>
+            <NavLink to="/librarian/checkin">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                how_to_reg
+              </span>
+              Check-in thủ thư
+            </NavLink>
+          </>
         )}
       </nav>
       <div className="uth-sidebar-bottom">
