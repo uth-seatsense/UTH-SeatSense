@@ -19,7 +19,7 @@ describe("application routes", () => {
     expect(markup).not.toContain("skeleton-page");
   });
 
-  it.each(["/booking", "/my-bookings", "/checkin", "/profile", "/rooms/1"])(
+  it.each(["/booking", "/my-bookings", "/checkin", "/librarian/checkin", "/profile", "/rooms/1"])(
     "protects authenticated route when signed out: %s",
     (location) => {
       const markup = renderRoute(location);
@@ -30,7 +30,7 @@ describe("application routes", () => {
 
   it("renders dashboard and links to booking", () => {
     const markup = renderRoute("/dashboard");
-    expect(markup).toContain('class="dashboard-v2"');
+    expect(markup).toContain('class="dashboard-v2 uth-app-shell"');
     expect(markup).toMatch(/<a[^>]*href="\/booking"/);
   });
 
@@ -49,7 +49,7 @@ describe("application routes", () => {
   it("does not render the legacy Home header on the dashboard", () => {
     const markup = renderRoute("/dashboard");
     expect(markup).not.toContain('class="site-header"');
-    expect(markup.match(/class="dashboard-v2"/g)).toHaveLength(1);
+    expect(markup.match(/class="dashboard-v2 uth-app-shell"/g)).toHaveLength(1);
     expect(markup.match(/<main/g)).toHaveLength(1);
   });
 
@@ -64,11 +64,14 @@ describe("application routes", () => {
     expect(renderRoute("/health")).toContain("Health Check");
   });
 
-  it("places Login after the main navigation group", () => {
+  it("keeps the original login navigation without the shared toolbar", () => {
     const markup = renderRoute("/login");
+    expect(markup).not.toContain('class="uth-topbar"');
+    expect(markup).toContain('class="app-navigation-login active"');
     expect(markup.indexOf('class="app-navigation-links"')).toBeLessThan(
       markup.indexOf('app-navigation-login'),
     );
+    expect(renderRoute("/health")).toContain('class="uth-topbar"');
   });
 
   it("renders the 404 page for unknown routes", () => {

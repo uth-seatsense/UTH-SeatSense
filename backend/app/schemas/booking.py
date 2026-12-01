@@ -26,7 +26,7 @@ class BookingRead(BaseModel):
     user_id: int
     student_code: str | None = None
     purpose: Literal["group", "research", "discussion"] | None = None
-    participant_count: int
+    participant_count: int | None
     status: Literal["booked", "checked_in", "completed", "cancelled", "no_show"]
     starts_at: datetime
     ends_at: datetime

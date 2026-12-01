@@ -1,5 +1,7 @@
+import AppSidebar from "../components/AppSidebar.tsx";
+import AppTopbar from "../components/AppTopbar.tsx";
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
 import "../styles/booking-figma.css";
 import {
@@ -49,9 +51,11 @@ function getErrorMessage(error: unknown) {
   return "Không thể hoàn tất yêu cầu. Vui lòng thử lại.";
 }
 
+
+
 export default function BookingPage() {
   const { user } = useAuth() as {
-    user: { display_name?: string; email?: string } | null;
+    user: { display_name?: string; email?: string; student_code?: string } | null;
   };
   const today = toDateInputValue(new Date());
   const maxDate = toDateInputValue(new Date(Date.now() + 7 * 86_400_000));
@@ -66,7 +70,7 @@ export default function BookingPage() {
   const [durationMinutes, setDurationMinutes] = useState(120);
   const [participants, setParticipants] = useState(2);
   const [studentId, setStudentId] = useState(() => {
-    const candidate = user?.email?.split("@")[0] || "";
+    const candidate = user?.student_code || user?.email?.split("@")[0] || "";
     return /^[0-9]+$/.test(candidate) ? candidate : "";
   });
   const [loadingRooms, setLoadingRooms] = useState(true);
@@ -78,13 +82,14 @@ export default function BookingPage() {
   const [submitErrorCode, setSubmitErrorCode] = useState("");
   const [success, setSuccess] = useState("");
 
-  const [search, setSearch] = useState("");
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState(searchParams.get("q") || "");
+  useEffect(() => { setSearch(searchParams.get("q") || ""); }, [searchParams]);
   const [capacity, setCapacity] = useState(0);
   const [amenities, setAmenities] = useState<string[]>([]);
   const [purpose, setPurpose] = useState<"group" | "research" | "discussion">(
     "group",
   );
-  const [noticesOpen, setNoticesOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -292,80 +297,10 @@ export default function BookingPage() {
   }
 
   return (
-    <div className="fp-shell">
-      <aside className="fp-sidebar">
-        <Link className="fp-brand" to="/dashboard">
-          <span>
-            <Icon>school</Icon>
-          </span>
-          <div>
-            <strong>UTH-SeatSense</strong>
-            <small>Đại học Giao thông Vận tải</small>
-          </div>
-        </Link>
-        <nav aria-label="Điều hướng chính">
-          <Link to="/dashboard">
-            <Icon>dashboard</Icon>Tổng quan
-          </Link>
-          <Link className="active" to="/booking" aria-current="page">
-            <Icon>meeting_room</Icon>Đặt phòng học
-          </Link>
-          <Link to="/my-bookings">
-            <Icon>history</Icon>Lịch đặt
-          </Link>
-        </nav>
-        <div className="fp-side-bottom">
-          <Link to="/checkin">
-            <Icon>help</Icon>Hỗ trợ & Hướng dẫn
-          </Link>
-          <Link to="/profile">
-            <Icon>settings</Icon>Cài đặt tài khoản
-          </Link>
-        </div>
-      </aside>
-      <div className="fp-workspace">
-        <header className="fp-topbar">
-          <label className="fp-search">
-            <Icon>search</Icon>
-            <input
-              type="search"
-              aria-label="Tìm phòng"
-              placeholder="Tìm theo tên phòng, tầng, thiết bị..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
-          <Link className="fp-map" to="/dashboard">
-            <Icon>map</Icon>Sơ đồ trường
-          </Link>
-          <a
-            className="fp-portal"
-            href="https://portal.ut.edu.vn"
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Icon>school</Icon>Cổng Portal UTH<Icon>open_in_new</Icon>
-          </a>
-          <div className="fp-notification">
-            <button
-              aria-label="Thông báo đặt phòng"
-              aria-expanded={noticesOpen}
-              onClick={() => setNoticesOpen((value) => !value)}
-            >
-              <Icon>notifications</Icon>
-            </button>
-            {noticesOpen && (
-              <div className="fp-notification-panel">
-                <strong>Thông báo đặt phòng</strong>
-                <p>
-                  Check-in trong 15 phút từ giờ bắt đầu. Bạn có thể hủy trước ít
-                  nhất 30 phút tại trang Lịch đặt.
-                </p>
-                <Link to="/my-bookings">Xem lịch đặt của tôi →</Link>
-              </div>
-            )}
-          </div>
-        </header>
+    <div className="fp-shell uth-app-shell">
+      <AppSidebar />
+      <div className="fp-workspace uth-app-workspace">
+        <AppTopbar searchValue={search} onSearchChange={setSearch} />
         <main className="fp-content">
           <header className="fp-heading">
             <label className="fp-campus">

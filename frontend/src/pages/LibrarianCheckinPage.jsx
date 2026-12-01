@@ -1,6 +1,7 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { librarianCheckIn } from "../services/api.js";
+import CountingSessionPanel from "../components/CountingSessionPanel.jsx";
 
 function formatTime(value) {
   return new Intl.DateTimeFormat("vi-VN", {
@@ -105,6 +106,7 @@ export default function LibrarianCheckinPage() {
           </button>
         </form>
       </section>
+      <CountingSessionPanel />
     </main>
   );
 }

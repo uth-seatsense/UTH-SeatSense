@@ -656,6 +656,7 @@ def test_smtp_delivery_uses_configured_server(test_settings, monkeypatch):
     from app.services import email_service
 
     smtp = Mock()
+    smtp.send_message.return_value = {}
     smtp_factory = MagicMock()
     smtp_factory.return_value.__enter__.return_value = smtp
     monkeypatch.setattr(email_service.smtplib, "SMTP", smtp_factory)

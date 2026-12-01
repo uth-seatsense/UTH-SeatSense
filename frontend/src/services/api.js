@@ -12,6 +12,13 @@ export {
 } from "./apiClient.ts";
 export { isMockEnabled };
 export async function getRoomOccupancyStatus({ signal, campus } = {}) {
+  if (!isMockEnabled()) {
+    const query = campus ? `?campus=${encodeURIComponent(campus)}` : "";
+    return requestApi(`occupancy/rooms/status${query}`, {
+      signal,
+      authenticated: false,
+    });
+  }
   const result = await getCurrentOccupancyData({ signal });
   if (!result || !Array.isArray(result.rooms)) return null;
 
@@ -151,7 +158,15 @@ export async function requestApi(
           detail.message ??
           `Yêu cầu thất bại (HTTP ${response.status}).`)
         : `Yêu cầu thất bại (HTTP ${response.status}).`);
-    throw new ApiError(response.status, code, message);
+    const details = detail?.details;
+    const fieldErrors = Array.isArray(details)
+      ? details.map((item) => `${item.field}: ${item.issue}`).join("; ")
+      : null;
+    throw new ApiError(
+      response.status,
+      code,
+      fieldErrors ? `${message} ${fieldErrors}` : message,
+    );
   }
   return payload;
 }
@@ -174,7 +189,7 @@ export async function verifyLoginOtp(email, otp) {
   return result.user;
 }
 
-export function getCurrentUser() {
+export function getCurrentUser({ signal } = {}) {
   const mockEnabled = isMockEnabled();
 
   if (mockEnabled) {
@@ -194,17 +209,42 @@ export function getCurrentUser() {
     });
   }
 
-  return requestApi("auth/me");
+  return requestApi("auth/me", { signal });
 }
 
 export function logout() {
   return requestApi("auth/logout", { method: "POST" });
 }
 
+async function getAllPages(path, { signal } = {}) {
+  const items = [];
+  let offset = 0;
+  let total;
+  do {
+    const separator = path.includes("?") ? "&" : "?";
+    const page = await requestApi(
+      `${path}${separator}limit=100${offset ? `&offset=${offset}` : ""}`,
+      { signal },
+    );
+    if (!Array.isArray(page?.items))
+      throw new Error("API trả về danh sách không hợp lệ.");
+    items.push(...page.items);
+    offset += page.items.length;
+    total = page.total;
+    if (!page.items.length || !Number.isInteger(total)) break;
+  } while (offset < total);
+  return {
+    items,
+    total: total ?? items.length,
+    limit: items.length,
+    offset: 0,
+  };
+}
+
 export async function getRooms({ signal } = {}) {
   const response = isMockEnabled()
     ? await getMockRoomsResponse({ signal })
-    : await requestApi("rooms?limit=100", { signal });
+    : await getAllPages("rooms", { signal });
   const rooms = [...response.items];
 
   return Object.assign(rooms, {
@@ -257,7 +297,7 @@ export function getRoomOccupancy(roomId, { signal } = {}) {
 }
 
 export async function getBookings({ signal } = {}) {
-  const result = await requestApi("bookings?limit=100", { signal });
+  const result = await getAllPages("bookings", { signal });
   return result.items;
 }
 
@@ -303,5 +343,12 @@ export function librarianCheckIn({ bookingId, manualCode }) {
   return requestApi("check-in/librarian", {
     method: "POST",
     body: { booking_id: bookingId, manual_code: manualCode },
+  });
+}
+
+export function startCountingSession(roomId, initialCount) {
+  return requestApi(`occupancy/rooms/${roomId}/counting-sessions`, {
+    method: "POST",
+    body: { initial_count: initialCount },
   });
 }

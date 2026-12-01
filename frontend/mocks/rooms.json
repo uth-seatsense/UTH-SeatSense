@@ -8,7 +8,8 @@
       "campus_id": 1,
       "campus_code": "CS1",
       "building": "B301A",
-      "is_active": true
+      "is_active": true,
+      "room_type": "free_area"
     },
     {
       "id": 2,
@@ -18,7 +19,8 @@
       "campus_id": 1,
       "campus_code": "CS1",
       "building": "B301A",
-      "is_active": true
+      "is_active": true,
+      "room_type": "free_area"
     },
     {
       "id": 3,
@@ -28,7 +30,8 @@
       "campus_id": 1,
       "campus_code": "CS1",
       "building": "K",
-      "is_active": true
+      "is_active": true,
+      "room_type": "topic_room"
     },
     {
       "id": 4,
@@ -38,7 +41,8 @@
       "campus_id": 1,
       "campus_code": "CS1",
       "building": "K",
-      "is_active": true
+      "is_active": true,
+      "room_type": "topic_room"
     },
     {
       "id": 5,
@@ -48,7 +52,8 @@
       "campus_id": 2,
       "campus_code": "CS3",
       "building": "K",
-      "is_active": true
+      "is_active": true,
+      "room_type": "topic_room"
     },
     {
       "id": 6,
@@ -58,7 +63,8 @@
       "campus_id": 2,
       "campus_code": "CS3",
       "building": "K",
-      "is_active": true
+      "is_active": true,
+      "room_type": "topic_room"
     }
   ],
   "limit": 100,

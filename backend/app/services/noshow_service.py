@@ -70,6 +70,12 @@ def sweep_no_shows(config: NoShowConfig, *, now: datetime | None = None) -> list
             booking_ids = mark_no_shows(
                 db, timeout_minutes=config.timeout_minutes, now=current_time
             )
+            db.execute(
+                update(Booking).where(
+                    Booking.status == "checked_in",
+                    Booking.end_time <= current_time,
+                ).values(status="completed", updated_at=current_time)
+            )
     for booking_id in booking_ids:
         logger.info(
             "booking_no_show booking_id=%s processed_at=%s",
