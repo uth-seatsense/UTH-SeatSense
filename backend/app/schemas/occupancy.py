@@ -6,6 +6,16 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_serializer, 
 
 MAX_ROOM_ID = 2**63 - 1
 MAX_CURRENT_COUNT = 2**31 - 1
+RoomDataStatus = Literal["fresh", "stale", "offline", "insufficient"]
+
+
+class OccupancyStatusFields(BaseModel):
+    data_status: RoomDataStatus
+    crowd_level: Literal["low", "medium", "high"] | None
+    available_seats: int | None
+    over_capacity: bool | None
+    recorded_at: datetime | None
+    is_stale: bool = Field(deprecated=True)
 
 
 def _require_aware_utc(value: datetime) -> datetime:

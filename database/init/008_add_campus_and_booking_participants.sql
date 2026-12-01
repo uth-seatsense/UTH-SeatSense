@@ -69,7 +69,8 @@ ALTER TABLE bookings
     ADD CONSTRAINT no_overlapping_bookings
     EXCLUDE USING gist (
         room_id WITH =,
-        tstzrange(start_time, end_time) WITH &&
+        tsrange(start_time AT TIME ZONE 'UTC',
+                (end_time AT TIME ZONE 'UTC') + INTERVAL '15 minutes', '[)') WITH &&
     ) WHERE (status IN ('booked', 'checked_in'));
 
 DROP INDEX IF EXISTS idx_bookings_status;

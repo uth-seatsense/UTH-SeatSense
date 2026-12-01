@@ -6,7 +6,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import require_roles
 from app.api.errors import api_error
 from app.db.session import get_db
 from app.models.auth_session import AuthSession
@@ -16,6 +16,7 @@ from app.schemas.occupancy import (
     MAX_CURRENT_COUNT,
     MAX_ROOM_ID,
     CurrentOccupancyResponse,
+    OccupancyStatusFields,
 )
 from app.services.cv_count_service import CVCountService, OccupancyNotFoundError
 from app.services.occupancy_service import OccupancyService, RoomNotFoundError
@@ -42,7 +43,7 @@ class CountingSessionRead(BaseModel):
     started_by: int
 
 
-class RoomOccupancyStatus(BaseModel):
+class RoomOccupancyStatus(OccupancyStatusFields):
     room_id: int
     room_code: str
     room_name: str
@@ -54,7 +55,6 @@ class RoomOccupancyStatus(BaseModel):
     available_seats: int | None
     over_capacity: bool | None
     updated_at: datetime | None
-    is_stale: bool
     occupancy_status: RoomDataStatus
 
 
@@ -66,20 +66,19 @@ class RoomOccupancyStatusResponse(BaseModel):
     updated_at: datetime | None
 
 
-class RoomOccupancyDetail(BaseModel):
+class RoomOccupancyDetail(OccupancyStatusFields):
     room_id: int
     room_code: str
     camera_id: str | None
     source_type: Literal["webcam"]
     people_count: int | None
     tracked_count: int | None
-    estimated_occupancy: int | None
+    estimated_occupancy: int | None = Field(deprecated=True)
     available_seats: int | None
     over_capacity: bool | None
     occupancy_underflow: bool | None
     recorded_at: AwareDatetime | None
     received_at: AwareDatetime | None
-    is_stale: bool
     occupancy_status: RoomDataStatus
 
 
@@ -97,11 +96,9 @@ class CurrentSessionOccupancy(CurrentOccupancyResponse):
 def start_counting_session(
     payload: CountingSessionStart,
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("librarian", "admin")),
     db: Session = Depends(get_db),
 ) -> CountingSessionRead:
-    if user.role not in {"librarian", "admin"}:
-        raise api_error(403, "forbidden", "Only library operators can start a counting session")
     try:
         session = OccupancyService.start_counting_session(
             db, room_id, payload.initial_count, user.user_id
@@ -138,7 +135,7 @@ def read_latest_occupancy(
         raise api_error(404, "room_not_found", "Active room does not exist")
 
     room = rooms[0]
-    data_status = _room_data_status(room["updated_at"])
+    data_status = room["data_status"]
     snapshot = None
     if room["current_count"] is not None:
         try:
@@ -161,6 +158,8 @@ def read_latest_occupancy(
         received_at=room["updated_at"],
         is_stale=data_status in {"stale", "offline"},
         occupancy_status=data_status,
+        data_status=data_status,
+        crowd_level=room["crowd_level"],
     )
 
 
@@ -204,7 +203,7 @@ def get_room_occupancy_status(
 ) -> RoomOccupancyStatusResponse:
     rooms = []
     for row in OccupancyService.current_room_counts(db, campus=campus):
-        data_status = _room_data_status(row["updated_at"])
+        data_status = row["data_status"]
         rooms.append(
             RoomOccupancyStatus(
                 **row,

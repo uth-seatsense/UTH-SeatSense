@@ -24,13 +24,19 @@ class CheckInTokenRead(BaseModel):
 
 class CheckInCreate(BaseModel):
     booking_id: int = Field(gt=0)
-    qr_token: str = Field(min_length=1, max_length=512)
+    qr_token: str = Field(min_length=1, max_length=512, pattern=r"^\S+$")
+
+
+class LibrarianCheckInCreate(BaseModel):
+    booking_id: int = Field(gt=0)
+    manual_code: str = Field(min_length=1, max_length=512)
 
 
 class CheckInRead(BaseModel):
     booking_id: int
     status: Literal["checked_in"]
     checked_in_at: datetime
+    verified_by_user_id: int | None = None
 
     @field_validator("checked_in_at", mode="before")
     @classmethod

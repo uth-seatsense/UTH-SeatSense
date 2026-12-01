@@ -51,6 +51,21 @@ class AuthService:
     def __init__(self, settings: Settings):
         self.settings = settings
 
+    def _dev_test_otp(self, email: str) -> str | None:
+        code = self.settings.dev_test_otp
+        if (
+            self.settings.app_env.lower() != "development"
+            or email != self.settings.dev_test_librarian_email.strip().lower()
+            or code is None
+        ):
+            return None
+        return code.get_secret_value()
+
+    @staticmethod
+    def _is_test_librarian(db: Session, email: str) -> bool:
+        user = db.scalar(select(User).where(func.lower(User.email) == email))
+        return user is not None and user.is_active and user.role == "librarian"
+
     def request_otp(
         self,
         db: Session,
@@ -60,7 +75,10 @@ class AuthService:
         now: datetime | None = None,
     ) -> None:
         normalized_email = email.strip().lower()
-        if not _configuration_ready(self.settings):
+        test_otp = self._dev_test_otp(normalized_email)
+        if not _configuration_ready(self.settings) and not (
+            test_otp and self._is_test_librarian(db, normalized_email)
+        ):
             raise AuthenticationUnavailable
         domain = normalized_email.rpartition("@")[2]
         if domain not in self.settings.email_domain_allowlist():
@@ -78,6 +96,7 @@ class AuthService:
         latest = db.scalar(
             select(LoginCode)
             .where(LoginCode.email == normalized_email)
+            .where(LoginCode.consumed_at.is_(None))
             .order_by(LoginCode.created_at.desc())
             .limit(1)
         )
@@ -86,7 +105,9 @@ class AuthService:
         ).total_seconds() < self.settings.otp_resend_seconds:
             raise OtpRateLimited
 
-        otp = f"{secrets.randbelow(1_000_000):06d}"
+        if test_otp and not self._is_test_librarian(db, normalized_email):
+            raise AuthenticationUnavailable
+        otp = test_otp or f"{secrets.randbelow(1_000_000):06d}"
         challenge = LoginCode(
             email=normalized_email,
             otp_hash=_otp_digest(self.settings, normalized_email, otp),
@@ -96,6 +117,8 @@ class AuthService:
         db.add(challenge)
         db.commit()
 
+        if test_otp:
+            return
         try:
             mailer(self.settings, normalized_email, otp)
         except (AuthenticationUnavailable, OtpDeliveryFailed):
@@ -112,7 +135,10 @@ class AuthService:
         now: datetime | None = None,
     ) -> tuple[str, datetime, User]:
         normalized_email = email.strip().lower()
-        if not _configuration_ready(self.settings):
+        test_otp = self._dev_test_otp(normalized_email)
+        if not _configuration_ready(self.settings) and not (
+            test_otp and self._is_test_librarian(db, normalized_email)
+        ):
             raise AuthenticationUnavailable
         if normalized_email.rpartition("@")[2] not in self.settings.email_domain_allowlist():
             raise InvalidOtp
@@ -133,6 +159,8 @@ class AuthService:
         ):
             raise InvalidOtp
 
+        if test_otp and not self._is_test_librarian(db, normalized_email):
+            raise InvalidOtp
         expected_hash = _otp_digest(self.settings, normalized_email, otp)
         if not hmac.compare_digest(challenge.otp_hash, expected_hash):
             challenge.attempts += 1
