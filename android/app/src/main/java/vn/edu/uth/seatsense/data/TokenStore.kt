@@ -20,6 +20,8 @@ interface SessionTokenStore {
     fun read(): String?
     fun write(token: String, persist: Boolean = true)
     fun clear()
+    fun readBooleanPref(key: String, defaultValue: Boolean = true): Boolean = defaultValue
+    fun writeBooleanPref(key: String, value: Boolean) {}
 }
 
 /**
@@ -28,6 +30,7 @@ interface SessionTokenStore {
 class InMemoryTokenStore(initialToken: String? = null) : SessionTokenStore {
     @Volatile
     private var token: String? = initialToken
+    private val booleans = mutableMapOf<String, Boolean>()
 
     override fun read(): String? = token
 
@@ -37,6 +40,13 @@ class InMemoryTokenStore(initialToken: String? = null) : SessionTokenStore {
 
     override fun clear() {
         token = null
+    }
+
+    override fun readBooleanPref(key: String, defaultValue: Boolean): Boolean =
+        booleans[key] ?: defaultValue
+
+    override fun writeBooleanPref(key: String, value: Boolean) {
+        booleans[key] = value
     }
 }
 
@@ -112,6 +122,13 @@ class TokenStore(context: Context) : SessionTokenStore {
         } else {
             preferences.edit().putString(API_BASE_URL_KEY, trimmed).apply()
         }
+    }
+
+    override fun readBooleanPref(key: String, defaultValue: Boolean): Boolean =
+        preferences.getBoolean(key, defaultValue)
+
+    override fun writeBooleanPref(key: String, value: Boolean) {
+        preferences.edit().putBoolean(key, value).apply()
     }
 
     private fun clearPersistedToken() {
