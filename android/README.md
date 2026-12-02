@@ -2,19 +2,21 @@
 
 Ứng dụng Android gốc viết bằng **Kotlin + Jetpack Compose**, dùng chung API Backend (`FastAPI`) với giao diện web để đăng nhập OTP, lưu phiên đăng nhập an toàn (AES-GCM qua Android Keystore), xem tình trạng chỗ trống, đặt phòng chuyên đề và check-in bằng QR.
 
-## 1. Cấu trúc chính (SEAT-78)
+## 1. Cấu trúc chính (SEAT-78 → SEAT-81)
 
-| Thành phần | Vai trò |
-|---|---|
-| `app/build.gradle.kts` | Cấu hình Android SDK 35 (`minSdk = 26`), Compose và biến `BuildConfig.API_BASE_URL` |
-| `data/ApiClient.kt` | Lớp gọi REST API (`auth/register`, `auth/login`, `auth/me`, `auth/logout`, ...) lấy URL từ cấu hình |
-| `data/TokenStore.kt` | Lưu access token mã hóa AES-256-GCM bằng `AndroidKeyStore` (hỗ trợ tùy chọn *Ghi nhớ thiết bị*) |
-| `ui/LoginScreen.kt` | Màn hình đăng nhập OTP 2 bước theo thiết kế Figma (đếm ngược OTP 5 phút, gửi lại sau 60s) |
-| `ui/SeatSenseApp.kt` | Điều phối phiên đăng nhập, trạng thái lỗi/mạng và màn hình chính sau đăng nhập |
+| Thành phần | Task Jira | Vai trò |
+|---|---|---|
+| `app/build.gradle.kts` | SEAT-78 | Cấu hình Android SDK 35 (`minSdk = 26`), Compose, ZXing QR, OkHttp và `BuildConfig.API_BASE_URL` |
+| `data/ApiClient.kt` | SEAT-78..81 | Gọi REST API dùng chung với Web (`auth/register`, `auth/login`, `auth/me`, `auth/me/preferences`, `dashboard/me`, `rooms`, `occupancy/*`, `bookings/*`, `check-in`), mapping lỗi tiếng Việt |
+| `data/TokenStore.kt` | SEAT-78 | Lưu access token mã hóa AES-256-GCM bằng `AndroidKeyStore` |
+| `ui/LoginScreen.kt` | SEAT-78 | Đăng nhập OTP 2 bước theo Figma (đếm ngược OTP 5 phút, gửi lại sau 60s) |
+| `ui/HomeScreen.kt`, `SeatSenseTheme.kt`, `MobileMockData.kt` | SEAT-79 | Theo dõi mật độ chỗ trống CS1/CS3 theo thời gian thực (`data_status`, `crowd_level`, cảnh báo stale/offline/insufficient, thông báo từ `dashboard/me`) |
+| `ui/BookingScreen.kt`, `MyBookingsScreen.kt`, `ProfileScreen.kt` | SEAT-80 | Đặt phòng chuyên đề theo khung giờ thực tế, hủy đặt phòng (luật 30 phút), hiển thị lý do hủy, chỉnh sửa hồ sơ & cài đặt thông báo |
+| `ui/SeatSenseApp.kt`, `MainActivity.kt`, `AndroidManifest.xml` | SEAT-81 | Quét mã QR check-in qua camera (`ScanContract`), cấp mã QR check-in và điều hướng toàn ứng dụng |
 
 ## 2. Yêu cầu môi trường
 
-- **Android Studio** (khuyên dùng phiên bản hỗ trợ AGP 8.9.2 / Kotlin 2.1.20).
+- **Android Studio** (AGP 9.5.3 / Kotlin 2.2.10 / Gradle 9.6.0).
 - **JDK 17**.
 - **Android SDK Platform 35** (Build-Tools tương ứng).
 - Thiết bị thật hoặc máy ảo chạy **Android 8.0 (API 26)** trở lên.
@@ -86,8 +88,8 @@ android/app/build/outputs/apk/debug/app-debug.apk
 adb install -r android\app\build\outputs\apk\debug\app-debug.apk
 ```
 
-## 7. Kiểm thử xác nhận (SEAT-78)
-1. Mở app **UTH SeatSense** trên điện thoại hoặc emulator.
-2. Nhập email được phép trong `ALLOWED_EMAIL_DOMAINS` (VD: `2151050123@ut.edu.vn`) và bấm **Gửi mã OTP**.
-3. Nhập mã OTP 6 chữ số nhận được từ email/SMTP test, chọn **Ghi nhớ thiết bị này** nếu muốn giữ phiên, rồi bấm **Xác thực OTP & Đăng nhập**.
-4. Xác nhận vào được màn hình chính (`Xin chào, ...` với các tab `Chỗ trống`, `Đặt phòng`, `Lịch đặt`) và đóng mở lại app vẫn giữ phiên đăng nhập hợp lệ.
+## 7. Kiểm thử xác nhận (SEAT-78 → SEAT-81)
+1. **Đăng nhập OTP (SEAT-78):** Nhập email `@ut.edu.vn`, bấm **Gửi mã OTP**, xác thực mã OTP 6 chữ số để vào màn hình chính và giữ phiên đăng nhập sau khi mở lại app.
+2. **Xem chỗ trống (SEAT-79):** Chọn cơ sở **CS1** / **CS3**, kiểm tra số chỗ ước tính, sức chứa, mức độ đông (`crowd_level`), trạng thái dữ liệu (`fresh`, `stale`, `offline`, `insufficient`), kéo/bấm làm mới và hộp thoại thông báo cá nhân.
+3. **Đặt phòng & Hồ sơ (SEAT-80):** Chọn phòng chuyên đề, ngày/giờ hợp lệ theo khung giờ từ API, tạo/hủy lượt đặt (kiểm tra lỗi trùng lịch & luật 30 phút), cập nhật họ tên/MSSV và bật tắt thông báo đồng bộ với Backend.
+4. **Quét QR Check-in (SEAT-81):** Mở hộp thoại quét QR từ tab **Lịch đặt**, cấp quyền camera, quét mã QR check-in và xác nhận trạng thái thành công/thông báo lỗi rõ ràng.
