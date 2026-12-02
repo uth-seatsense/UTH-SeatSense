@@ -21,7 +21,7 @@
 
 ## Endpoint inventory và vai trò
 
-`IMPLEMENTED` chỉ áp dụng khi có handler trong source hiện tại; `PROPOSED` là contract cần triển khai. Đã tái sử dụng nội dung SEAT-18, payload CV từ SEAT-34 và đặc tả occupancy/rooms từ SEAT-39. Source có hai route occupancy, route nhận CV, auth OTP/session, danh sách phòng, booking và check-in QR. Dashboard, occupancy history, CV events và device status vẫn chưa có handler.
+`IMPLEMENTED` chỉ áp dụng khi có handler trong source hiện tại; `PROPOSED` là contract cần triển khai. Đã tái sử dụng nội dung SEAT-18, payload CV từ SEAT-34 và đặc tả occupancy/rooms từ SEAT-39. Source có hai route occupancy, route nhận CV, auth OTP/session, danh sách phòng, booking và check-in QR. CV events và device status đã IMPLEMENTED (SEAT-51/89); dashboard và occupancy history vẫn là đề xuất.
 
 | Nhóm | Phương thức / URL | Vai trò gọi | Trạng thái và ý nghĩa |
 |---|---|---|---|
@@ -47,9 +47,48 @@
 | Check-in | `POST /api/v1/check-in` | Chủ booking | IMPLEMENTED — xác minh token và ghi nhận check-in một lần |
 | Dashboard | `GET /api/v1/dashboard/summary` | `librarian`, `admin` | PROPOSED — FR-DASH-01/02 mức Should; chỉ số vận hành và filters cần chốt |
 | Health | `GET /health`, `GET /api/v1/health`, `GET /health/db` | Public/monitoring | IMPLEMENTED — health service và database health |
-| CV | `POST /api/v1/cv/count-records` | CV service; API key cần bổ sung | IMPLEMENTED — payload CountResult theo SEAT-34; handler hiện chưa kiểm tra `X-API-Key` |
-| CV events | `POST /api/v1/cv/events` | CV service với API key | PROPOSED — event_id idempotent, chưa triển khai |
-| CV status | `PUT /api/v1/cv/devices/{device_id}/status` | CV service với API key | PROPOSED — heartbeat/status riêng, không ảnh hưởng bộ đếm |
+| CV | `POST /api/v1/cv/count-records` | CV service với X-API-Key | IMPLEMENTED — CountResult SEAT-34, thiếu/sai key trả 401 |
+| CV events | `POST /api/v1/cv/events` | CV service với X-API-Key | IMPLEMENTED — event_id idempotent (SEAT-51), thiếu/sai key trả 401 |
+| CV status | `PUT /api/v1/cv/devices/{device_id}/status` | CV service với X-API-Key | IMPLEMENTED (SEAT-89) — heartbeat riêng, không thay đổi bộ đếm |
+
+### Heartbeat CV — IMPLEMENTED (SEAT-89)
+
+Body: `{"room_id":14,"device_status":"online","reported_at":"2026-11-30T10:00:00Z"}`.
+`device_status` nhận online/camera_lost/degraded. Thành công trả 200 với
+device_id, body chuẩn hóa UTC và received_at từ server; phòng không tồn tại
+trả 404, payload sai trả 422, thiếu/sai key trả 401. device_id dài 1–100 ký tự,
+chỉ gồm chữ ASCII, số, dấu chấm, gạch dưới và gạch ngang.
+
+```sh
+curl -X PUT "$BACKEND_URL/api/v1/cv/devices/camera-01/status" \
+  -H "X-API-Key: $CV_API_KEY" -H "Content-Type: application/json" \
+  -d '{"room_id":14,"device_status":"online","reported_at":"2026-11-30T10:00:00Z"}'
+```
+
+Khóa lấy từ CV_INGEST_API_KEY của backend và CV_API_KEY của CV; so sánh
+digest bằng hmac.compare_digest. Không đặt khóa thật trong Git.
+CV webcam/RTSP (`python -m app.event_client --count --source webcam --room-id 14`,
+chạy từ thư mục cv) gửi định kỳ theo
+CV_HEARTBEAT_INTERVAL_SECONDS (mặc định 10), mất camera báo camera_lost;
+backend tắt thì thử lại vào chu kỳ kế tiếp. Heartbeat không tạo sự kiện đếm.
+**Chưa hoàn thành tích hợp SEAT-85:** occupancy_service.py chưa đọc bảng này;
+tiêu chí offline/online của occupancy chưa đạt, cần bổ sung trong file đó.
+
+Trong phạm vi 8 file, DDL triển khai được cung cấp tại đây; chạy một lần bằng
+psql/Adminer trên DB đích trước khi chạy backend. Không tự tạo bảng khi nhận request.
+
+```sql
+CREATE TABLE IF NOT EXISTS device_statuses (
+    device_id VARCHAR(100) PRIMARY KEY,
+    room_id BIGINT NOT NULL REFERENCES rooms(id),
+    device_status VARCHAR(20) NOT NULL
+        CONSTRAINT ck_device_status CHECK (device_status IN ('online','camera_lost','degraded')),
+    reported_at TIMESTAMPTZ NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_device_status_room_received
+    ON device_statuses(room_id, received_at);
+```
 
 ## Payload mẫu cho API
 
@@ -189,7 +228,9 @@ Sprint 4, chưa được xác nhận trong runtime.
 - Danh sách phòng mục tiêu lọc bằng `GET /api/v1/rooms?campus_code=CS1|CS3`; occupancy lấy theo phòng từ `GET /api/v1/occupancy/rooms/{room_id}/latest`. Phòng hiện có chưa được gán cơ sở khi thiếu dữ liệu xác nhận; không bật lọc chính thức trước khi mapping hoàn tất.
 - Lịch sử occupancy lấy theo phòng và khoảng `start_time`–`end_time`, giới hạn/phân trang theo quy ước chung. Quyền student xem lịch sử chưa chốt.
 
-## Đối chiếu FastAPI OpenAPI sinh từ mã
+## Đối chiếu FastAPI OpenAPI sinh từ mã (ghi nhận lịch sử trước SEAT-89)
+
+Trạng thái CV hiện hành theo inventory và mục Heartbeat SEAT-89 phía trên; các ghi nhận chưa xác thực/chưa có handler dưới đây là lịch sử.
 
 FastAPI sinh schema tại `/openapi.json` và giao diện `/docs`. Đã nạp `backend/main.py` bằng môi trường `.venv` của repo và gọi `app.openapi()` thành công; OpenAPI 3.1.0 hiện có 6 operation: `GET /health`, `GET /health/db`, `GET /api/v1/health`, `GET /api/v1/occupancy/current`, `GET /api/v1/occupancy/rooms/{room_id}/latest`, `POST /api/v1/cv/count-records`. Router rooms, reservations, check-in và dashboard hiện rỗng; auth chưa được đăng ký.
 
