@@ -1,0 +1,1920 @@
+package vn.edu.uth.seatsense.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import vn.edu.uth.seatsense.R
+import vn.edu.uth.seatsense.data.ApiClient
+import vn.edu.uth.seatsense.data.ApiFailure
+import vn.edu.uth.seatsense.data.Booking
+import vn.edu.uth.seatsense.data.BookingNotice
+import vn.edu.uth.seatsense.data.CampusOccupancySummary
+import vn.edu.uth.seatsense.data.MobileMockData
+import vn.edu.uth.seatsense.data.Room
+import vn.edu.uth.seatsense.data.RoomOccupancy
+import vn.edu.uth.seatsense.data.RoomOccupancyStatusItem
+import vn.edu.uth.seatsense.data.RoomOccupancyStatusOverview
+import java.io.IOException
+
+private data class HomeRoomUiItem(
+    val id: Int,
+    val code: String,
+    val name: String,
+    val roomType: String,
+    val campusCode: String,
+    val building: String?,
+    val location: String?,
+    val capacity: Int,
+    val currentCount: Int?,
+    val availableSeats: Int?,
+    val overCapacity: Boolean?,
+    val updatedAt: String?,
+    val isStale: Boolean,
+    val occupancyStatus: String,
+    val crowdLevel: String? = null,
+)
+
+@Composable
+internal fun HomeTopBar(
+    hasUnreadNotice: Boolean,
+    onOpenMap: () -> Unit,
+    onOpenNotices: () -> Unit,
+) {
+    Surface(
+        color = SeatSenseColors.BgMint,
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(56.dp)
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SeatSenseColors.BgSoft),
+                ) {
+                    DrawableIcon(
+                        resId = R.drawable.ic_book,
+                        contentDescription = "UTH-SeatSense",
+                        tint = SeatSenseColors.BrandTeal,
+                        modifier = Modifier.size(width = 16.5.dp, height = 19.7.dp),
+                    )
+                }
+                Text(
+                    text = "UTH-SeatSense",
+                    color = SeatSenseColors.BrandTeal,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp,
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    color = SeatSenseColors.BrandMint,
+                    shape = RoundedCornerShape(999.dp),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onOpenMap() },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DrawableIcon(
+                            resId = R.drawable.ic_map,
+                            contentDescription = null,
+                            tint = SeatSenseColors.BrandMintText,
+                            modifier = Modifier.size(13.5.dp),
+                        )
+                        Text(
+                            text = "Sơ đồ",
+                            color = SeatSenseColors.BrandMintText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable { onOpenNotices() },
+                ) {
+                    DrawableIcon(
+                        resId = R.drawable.ic_notifications,
+                        contentDescription = "Thông báo thư viện",
+                        tint = SeatSenseColors.TextSecondary,
+                        modifier = Modifier.size(width = 13.5.dp, height = 17.dp),
+                    )
+                    if (hasUnreadNotice) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = (-5).dp, y = 5.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(SeatSenseColors.ErrorRed)
+                                .border(1.5.dp, SeatSenseColors.BgMint, CircleShape),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeScreen(
+    api: ApiClient,
+    selectedCampus: String,
+    rooms: List<Room>,
+    bookings: List<Booking>,
+    campusSummary: CampusOccupancySummary?,
+    campusStatusOverview: RoomOccupancyStatusOverview?,
+    busy: Boolean,
+    error: String?,
+    notice: String?,
+    onClearFeedback: () -> Unit,
+    onSelectCampus: (String) -> Unit,
+    onRefreshCampus: () -> Unit,
+    onBookRoom: (Room) -> Unit,
+    onOpenMapDialog: Boolean,
+    onDismissMapDialog: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    var inspectingRoom by remember { mutableStateOf<HomeRoomUiItem?>(null) }
+
+    val statusById = remember(campusStatusOverview) {
+        campusStatusOverview?.rooms?.associateBy(RoomOccupancyStatusItem::roomId).orEmpty()
+    }
+    val roomsForCampus = remember(rooms, selectedCampus, statusById, campusStatusOverview) {
+        val baseRooms = rooms.filter {
+            (it.campusCode ?: "CS1").equals(selectedCampus, ignoreCase = true)
+        }
+        val mapped = baseRooms.map { room ->
+            val st = statusById[room.id]
+            HomeRoomUiItem(
+                id = room.id,
+                code = room.code,
+                name = room.name,
+                roomType = room.roomType,
+                campusCode = room.campusCode ?: selectedCampus,
+                building = room.building,
+                location = room.location,
+                capacity = room.capacity,
+                currentCount = st?.currentCount,
+                availableSeats = st?.availableSeats,
+                overCapacity = st?.overCapacity,
+                updatedAt = st?.updatedAt,
+                isStale = st?.isStale ?: false,
+                occupancyStatus = st?.occupancyStatus ?: "insufficient",
+                crowdLevel = st?.crowdLevel,
+            )
+        }
+        if (mapped.isNotEmpty()) {
+            mapped
+        } else {
+            campusStatusOverview?.rooms.orEmpty().map { st ->
+                HomeRoomUiItem(
+                    id = st.roomId,
+                    code = st.roomCode,
+                    name = st.roomName,
+                    roomType = "free_area",
+                    campusCode = st.campusCode ?: selectedCampus,
+                    building = st.campusName,
+                    location = null,
+                    capacity = st.capacity,
+                    currentCount = st.currentCount,
+                    availableSeats = st.availableSeats,
+                    overCapacity = st.overCapacity,
+                    updatedAt = st.updatedAt,
+                    isStale = st.isStale,
+                    occupancyStatus = st.occupancyStatus,
+                    crowdLevel = st.crowdLevel,
+                )
+            }
+        }
+    }
+
+    val totalCapacity = remember(roomsForCampus) { roomsForCampus.sumOf { it.capacity } }
+    val allRoomsHaveCount = remember(roomsForCampus) {
+        roomsForCampus.isNotEmpty() && roomsForCampus.all { it.currentCount != null }
+    }
+    val totalPresent = remember(campusSummary, roomsForCampus, allRoomsHaveCount) {
+        campusSummary?.currentCount
+            ?: if (allRoomsHaveCount) roomsForCampus.sumOf { it.currentCount ?: 0 } else null
+    }
+    val totalAvailable = remember(roomsForCampus, totalPresent, totalCapacity) {
+        if (roomsForCampus.any { it.availableSeats != null }) {
+            roomsForCampus.sumOf {
+                it.availableSeats ?: ((it.capacity - (it.currentCount ?: 0)).coerceAtLeast(0))
+            }
+        } else if (totalPresent != null) {
+            (totalCapacity - totalPresent).coerceAtLeast(0)
+        } else {
+            null
+        }
+    }
+    val sensorStatus = remember(campusSummary, campusStatusOverview, roomsForCampus) {
+        campusSummary?.dataStatus ?: when {
+            roomsForCampus.any { it.occupancyStatus == "offline" } -> "disconnected"
+            roomsForCampus.any { it.occupancyStatus == "stale" } -> "stale"
+            roomsForCampus.any { it.occupancyStatus == "fresh" } -> "fresh"
+            else -> "insufficient"
+        }
+    }
+    val latestUpdatedAt = campusSummary?.updatedAt ?: campusStatusOverview?.updatedAt
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SeatSenseColors.BgMint),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (error != null || notice != null) {
+            item {
+                StatusFeedbackBanner(
+                    error = error,
+                    notice = notice,
+                    onDismiss = onClearFeedback,
+                )
+            }
+        }
+
+        item {
+            PortalBanner(
+                isCs3 = selectedCampus == "CS3",
+                onOpenPortal = {
+                    runCatching { uriHandler.openUri("https://portal.ut.edu.vn") }
+                },
+            )
+        }
+
+        item {
+            CampusSwitcher(
+                selectedCampus = selectedCampus,
+                onSelectCampus = onSelectCampus,
+            )
+        }
+
+        item {
+            RealtimeSensorBar(
+                dataStatus = sensorStatus,
+                updatedAt = latestUpdatedAt,
+                busy = busy,
+                onRefresh = onRefreshCampus,
+            )
+        }
+
+        item {
+            CampusOverviewBentoCard(
+                selectedCampus = selectedCampus,
+                primaryCs3Room = if (selectedCampus == "CS3") roomsForCampus.firstOrNull() else null,
+                totalCapacity = totalCapacity,
+                totalPresent = totalPresent,
+                totalAvailable = totalAvailable,
+                sensorStatus = sensorStatus,
+            )
+        }
+
+        if (selectedCampus == "CS1") {
+            item {
+                SectionRoomsHeader(
+                    campusLabel = "Cơ sở 1",
+                    count = roomsForCampus.size,
+                )
+            }
+            if (roomsForCampus.isEmpty() && !busy) {
+                item { EmptyRoomsCard() }
+            } else {
+                items(roomsForCampus, key = HomeRoomUiItem::id) { item ->
+                    val matchingRoom = rooms.firstOrNull { it.id == item.id }
+                    RoomOccupancyCard(
+                        item = item,
+                        onOpenDetail = { inspectingRoom = item },
+                        onBookNow = {
+                            if (matchingRoom != null) {
+                                onBookRoom(matchingRoom)
+                            }
+                        },
+                    )
+                }
+            }
+        } else {
+            if (roomsForCampus.size > 1) {
+                item {
+                    SectionRoomsHeader(
+                        campusLabel = "Cơ sở 3",
+                        count = roomsForCampus.size,
+                    )
+                }
+                items(roomsForCampus, key = HomeRoomUiItem::id) { item ->
+                    val matchingRoom = rooms.firstOrNull { it.id == item.id }
+                    RoomOccupancyCard(
+                        item = item,
+                        onOpenDetail = { inspectingRoom = item },
+                        onBookNow = {
+                            if (matchingRoom != null) {
+                                onBookRoom(matchingRoom)
+                            }
+                        },
+                    )
+                }
+            } else if (roomsForCampus.size == 1) {
+                item {
+                    val onlyRoom = roomsForCampus.first()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Surface(
+                            color = SeatSenseColors.BgSoft,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { inspectingRoom = onlyRoom },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Xem chi tiết cảm biến Tòa K",
+                                    color = SeatSenseColors.BrandTeal,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                DrawableIcon(
+                                    resId = R.drawable.ic_chevron_right,
+                                    contentDescription = null,
+                                    tint = SeatSenseColors.BrandTeal,
+                                    modifier = Modifier.size(width = 5.dp, height = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { Cs3AiHourlyForecastCard(slots = MobileMockData.cs3HourlyAiForecast) }
+            item { Cs3FreeRulesCard() }
+            item { LibraryServiceHoursCard() }
+        }
+    }
+
+    inspectingRoom?.let { target ->
+        RoomDetailPollingDialog(
+            room = target,
+            api = api,
+            onDismiss = { inspectingRoom = null },
+        )
+    }
+
+    if (onOpenMapDialog) {
+        CampusMapDialog(
+            rooms = rooms,
+            statusById = statusById,
+            onSelectCampus = onSelectCampus,
+            onDismiss = onDismissMapDialog,
+        )
+    }
+}
+
+@Composable
+private fun PortalBanner(
+    isCs3: Boolean,
+    onOpenPortal: () -> Unit,
+) {
+    if (!isCs3) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, SeatSenseColors.BorderSubtle.copy(alpha = 0.35f)),
+            shadowElevation = 1.dp,
+            color = Color.Transparent,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.White, SeatSenseColors.BgSoft),
+                        ),
+                    )
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SeatSenseColors.BgMint)
+                            .border(1.dp, SeatSenseColors.BorderSubtle.copy(alpha = 0.25f), RoundedCornerShape(8.dp)),
+                    ) {
+                        DrawableIcon(
+                            resId = R.drawable.ic_school,
+                            contentDescription = null,
+                            tint = SeatSenseColors.BrandTeal,
+                            modifier = Modifier.size(width = 21.dp, height = 17.dp),
+                        )
+                    }
+                    Column {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Cổng TT Sinh Viên",
+                                color = SeatSenseColors.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Surface(
+                                color = SeatSenseColors.BrandAquaGlow,
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
+                                Text(
+                                    text = "UTH",
+                                    color = Color(0xFF005045),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "portal.uth.edu.vn",
+                            color = SeatSenseColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                Surface(
+                    color = SeatSenseColors.BrandTeal,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onOpenPortal() },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Truy cập",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        DrawableIcon(
+                            resId = R.drawable.ic_open_in_new,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(10.5.dp),
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(SeatSenseColors.BrandTeal, SeatSenseColors.BrandSlateTeal),
+                    ),
+                )
+                .padding(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.2f))
+                            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
+                    ) {
+                        DrawableIcon(
+                            resId = R.drawable.ic_school,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(width = 18.dp, height = 15.dp),
+                        )
+                    }
+                    Column {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Cổng TT Sinh viên",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(4.dp),
+                            ) {
+                                Text(
+                                    text = "UTH",
+                                    color = SeatSenseColors.BrandTeal,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "portal.uth.edu.vn",
+                            color = SeatSenseColors.BorderCard,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                Surface(
+                    color = SeatSenseColors.BgMint,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onOpenPortal() },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Truy cập",
+                            color = SeatSenseColors.BrandTeal,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        DrawableIcon(
+                            resId = R.drawable.ic_open_in_new,
+                            contentDescription = null,
+                            tint = SeatSenseColors.BrandTeal,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CampusSwitcher(
+    selectedCampus: String,
+    onSelectCampus: (String) -> Unit,
+) {
+    Surface(
+        color = SeatSenseColors.BgTrack,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            CampusTabButton(
+                label = "Cơ sở 1 (Võ Oanh)",
+                iconRes = R.drawable.ic_campus_cs1,
+                selected = selectedCampus == "CS1",
+                onClick = { onSelectCampus("CS1") },
+                modifier = Modifier.weight(1f),
+            )
+            CampusTabButton(
+                label = "Cơ sở 3 (Tòa K)",
+                iconRes = R.drawable.ic_campus_cs3,
+                selected = selectedCampus == "CS3",
+                onClick = { onSelectCampus("CS3") },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CampusTabButton(
+    label: String,
+    iconRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = if (selected) Color.White else Color.Transparent,
+        shape = RoundedCornerShape(8.dp),
+        shadowElevation = if (selected) 1.dp else 0.dp,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DrawableIcon(
+                resId = iconRes,
+                contentDescription = null,
+                tint = if (selected) SeatSenseColors.BrandTeal else SeatSenseColors.TextMuted,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                color = if (selected) SeatSenseColors.BrandTeal else SeatSenseColors.TextMuted,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RealtimeSensorBar(
+    dataStatus: String,
+    updatedAt: String?,
+    busy: Boolean,
+    onRefresh: () -> Unit,
+) {
+    val dotColor = when (dataStatus) {
+        "fresh" -> SeatSenseColors.BrandTeal
+        "stale" -> SeatSenseColors.WarnAmber
+        "disconnected", "offline" -> SeatSenseColors.ErrorRed
+        else -> SeatSenseColors.TextMuted
+    }
+    val label = when (dataStatus) {
+        "fresh" -> "AI YOLOV8 REALTIME SENSOR"
+        "stale" -> "DỮ LIỆU CẢM BIẾN ĐÃ CŨ"
+        "disconnected", "offline" -> "CAMERA MẤT KẾT NỐI"
+        else -> "CHỜ TÍN HIỆU CẢM BIẾN"
+    }
+    val timeText = SeatSenseFormatters.formatLocalTimeWithSeconds(updatedAt)
+
+    Surface(
+        color = SeatSenseColors.BgSoft,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, SeatSenseColors.BorderSubtle.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(12.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(dotColor.copy(alpha = 0.35f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
+                    )
+                }
+                Text(
+                    text = label,
+                    color = dotColor,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = timeText,
+                    color = SeatSenseColors.TextMuted,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !busy) { onRefresh() },
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            strokeWidth = 1.8.dp,
+                            color = SeatSenseColors.BrandTeal,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    } else {
+                        DrawableIcon(
+                            resId = R.drawable.ic_refresh,
+                            contentDescription = "Làm mới",
+                            tint = SeatSenseColors.TextSecondary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CampusOverviewBentoCard(
+    selectedCampus: String,
+    primaryCs3Room: HomeRoomUiItem?,
+    totalCapacity: Int,
+    totalPresent: Int?,
+    totalAvailable: Int?,
+    sensorStatus: String,
+) {
+    val appearance = SeatSenseFormatters.densityAppearance(
+        currentCount = totalPresent,
+        capacity = totalCapacity,
+        occupancyStatus = sensorStatus,
+    )
+    val pillBg = pillBackgroundColor(appearance.tone)
+    val pillText = pillTextColor(appearance.tone)
+    val progressColor = progressBarColor(appearance.tone)
+    val fillFraction = ((appearance.percent ?: 0) / 100f).coerceIn(0f, 1f)
+
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, SeatSenseColors.BorderSubtle.copy(alpha = 0.3f)),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (selectedCampus == "CS3") {
+                            primaryCs3Room?.name ?: "Khu tự học Cơ sở 3 (Tòa K)"
+                        } else {
+                            "Thống kê khu tự học CS1"
+                        },
+                        color = SeatSenseColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (selectedCampus == "CS3") {
+                        Text(
+                            text = primaryCs3Room?.location ?: "Không gian mở tự do • Tòa K",
+                            color = SeatSenseColors.TextSecondary,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    color = pillBg,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, pillText.copy(alpha = 0.2f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(pillText),
+                        )
+                        Text(
+                            text = appearance.pillLabel,
+                            color = pillText,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Tỷ lệ lấp đầy tổng thể",
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    val presentStr = totalPresent?.toString() ?: "—"
+                    val capStr = if (totalCapacity > 0) totalCapacity.toString() else "—"
+                    Text(
+                        text = "$presentStr / $capStr Chỗ",
+                        color = SeatSenseColors.BrandTeal,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(SeatSenseColors.BgTrack)
+                        .padding(2.dp),
+                ) {
+                    if (fillFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(fillFraction)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(progressColor),
+                        )
+                    }
+                }
+                if (selectedCampus == "CS3") {
+                    Text(
+                        text = "Không chia phòng nhỏ • Tự do lựa chọn chỗ ngồi",
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 10.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = SeatSenseColors.BgTrack)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MetricTile(
+                    label = "Tổng chỗ",
+                    value = if (totalCapacity > 0) totalCapacity.toString() else "—",
+                    subLabel = "Thiết kế $selectedCampus",
+                    valueColor = SeatSenseColors.TextPrimary,
+                    highlighted = false,
+                    modifier = Modifier.weight(1f),
+                )
+                MetricTile(
+                    label = "Đang sử dụng",
+                    value = totalPresent?.toString() ?: "—",
+                    subLabel = appearance.percent?.let { "$it% sinh viên" } ?: "Chờ dữ liệu",
+                    valueColor = SeatSenseColors.BrandTeal,
+                    highlighted = false,
+                    modifier = Modifier.weight(1f),
+                )
+                MetricTile(
+                    label = "Chỗ trống",
+                    value = totalAvailable?.toString() ?: "—",
+                    subLabel = if (totalAvailable == 0) "Tạm hết chỗ" else "Khả dụng",
+                    valueColor = if (totalAvailable == 0) SeatSenseColors.ErrorRed else SeatSenseColors.BrandTeal,
+                    highlighted = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricTile(
+    label: String,
+    value: String,
+    subLabel: String,
+    valueColor: Color,
+    highlighted: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = SeatSenseColors.BgSoft.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(12.dp),
+        border = if (highlighted) {
+            BorderStroke(1.dp, SeatSenseColors.BrandAqua.copy(alpha = 0.55f))
+        } else {
+            null
+        },
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                color = if (highlighted) SeatSenseColors.BrandTeal else SeatSenseColors.TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = value,
+                color = valueColor,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = subLabel,
+                color = if (highlighted) SeatSenseColors.BrandTeal else SeatSenseColors.TextMuted,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionRoomsHeader(
+    campusLabel: String,
+    count: Int,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DrawableIcon(
+                resId = R.drawable.ic_meeting_room,
+                contentDescription = null,
+                tint = SeatSenseColors.BrandTeal,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = "Khu vực phòng ($campusLabel)",
+                color = SeatSenseColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Text(
+            text = "$count Không gian",
+            color = SeatSenseColors.TextMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun RoomOccupancyCard(
+    item: HomeRoomUiItem,
+    onOpenDetail: () -> Unit,
+    onBookNow: () -> Unit,
+) {
+    val isTopic = item.roomType == "topic_room"
+    val appearance = SeatSenseFormatters.densityAppearance(
+        currentCount = item.currentCount,
+        capacity = item.capacity,
+        occupancyStatus = item.occupancyStatus,
+        crowdLevel = item.crowdLevel,
+    )
+    val pillBg = pillBackgroundColor(appearance.tone)
+    val pillText = pillTextColor(appearance.tone)
+    val barColor = progressBarColor(appearance.tone)
+    val fraction = ((appearance.percent ?: 0) / 100f).coerceIn(0f, 1f)
+    val borderStroke = if (isTopic && appearance.tone != DensityTone.Full) {
+        BorderStroke(1.5.dp, SeatSenseColors.BrandAqua)
+    } else {
+        BorderStroke(1.dp, SeatSenseColors.BorderSubtle.copy(alpha = 0.35f))
+    }
+
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(12.dp),
+        border = borderStroke,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenDetail() },
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = item.name,
+                            color = SeatSenseColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Surface(
+                            color = pillBg,
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = appearance.pillLabel,
+                                color = pillText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    val subtitle = buildString {
+                        if (!item.location.isNullOrBlank()) {
+                            append(item.location)
+                        } else if (!item.building.isNullOrBlank()) {
+                            append(item.building)
+                        } else {
+                            append(item.campusCode)
+                        }
+                        append(" • Sức chứa: ${item.capacity} người")
+                    }
+                    Text(
+                        text = subtitle,
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 11.sp,
+                    )
+                }
+
+                Spacer(Modifier.width(8.dp))
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val rightLabel = appearance.summaryLabel
+                    val rightColor = when (appearance.tone) {
+                        DensityTone.Full -> SeatSenseColors.ErrorRed
+                        DensityTone.Unavailable -> SeatSenseColors.TextMuted
+                        else -> SeatSenseColors.BrandTeal
+                    }
+                    Text(
+                        text = rightLabel,
+                        color = rightColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End,
+                    )
+                    Text(
+                        text = "${item.currentCount?.toString() ?: "—"} / ${item.capacity} chỗ",
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(SeatSenseColors.BgTrack),
+            ) {
+                if (fraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(barColor),
+                    )
+                }
+            }
+
+            val mockAmenities = remember(item.code, item.roomType) {
+                MobileMockData.amenitiesForRoom(item.code, item.roomType)
+            }
+            val checkoutHint = remember(item.roomType, item.currentCount, item.capacity) {
+                MobileMockData.expectedCheckoutMockHint(item.roomType, item.currentCount, item.capacity)
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(mockAmenities) { amenity ->
+                    val iconRes = when (amenity.icon) {
+                        MobileMockData.AmenityIconType.WIFI -> R.drawable.ic_wifi
+                        MobileMockData.AmenityIconType.POWER -> R.drawable.ic_power
+                        MobileMockData.AmenityIconType.QUIET -> R.drawable.ic_volume_off
+                        MobileMockData.AmenityIconType.AC -> R.drawable.ic_ac
+                    }
+                    Surface(
+                        color = SeatSenseColors.BgSoft,
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DrawableIcon(
+                                resId = iconRes,
+                                contentDescription = null,
+                                tint = SeatSenseColors.BrandSlateTeal,
+                                modifier = Modifier.size(10.dp),
+                            )
+                            Text(
+                                text = amenity.label,
+                                color = SeatSenseColors.TextSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (checkoutHint != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DrawableIcon(
+                        resId = R.drawable.ic_alarm,
+                        contentDescription = null,
+                        tint = SeatSenseColors.WarnAmber,
+                        modifier = Modifier.size(11.dp),
+                    )
+                    Text(
+                        text = checkoutHint,
+                        color = SeatSenseColors.WarnText,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = SeatSenseColors.BgSoft)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isTopic) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        DrawableIcon(
+                            resId = R.drawable.ic_event_available,
+                            contentDescription = null,
+                            tint = SeatSenseColors.BrandTeal,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = "Đặt dùng 30 – 120 phút",
+                            color = SeatSenseColors.BrandTeal,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Surface(
+                        color = SeatSenseColors.BrandTeal,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onBookNow() },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Đặt phòng ngay",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            DrawableIcon(
+                                resId = R.drawable.ic_arrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(9.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = item.code,
+                            color = SeatSenseColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        if (item.isStale) {
+                            Text(
+                                text = "Dữ liệu cũ",
+                                color = SeatSenseColors.WarnAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        } else if (item.updatedAt != null) {
+                            Text(
+                                text = "Cập nhật ${SeatSenseFormatters.formatLocalTimeHm(item.updatedAt)}",
+                                color = SeatSenseColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                    Surface(
+                        color = SeatSenseColors.BgSoft,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenDetail() },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Xem chi tiết",
+                                color = SeatSenseColors.BrandTeal,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            DrawableIcon(
+                                resId = R.drawable.ic_chevron_right,
+                                contentDescription = null,
+                                tint = SeatSenseColors.BrandTeal,
+                                modifier = Modifier.size(width = 5.dp, height = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyRoomsCard() {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, SeatSenseColors.BorderSubtle.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = "Hiện chưa có không gian tự học nào đang hoạt động tại cơ sở này.",
+            color = SeatSenseColors.TextMuted,
+            fontSize = 12.5.sp,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun Cs3AiHourlyForecastCard(slots: List<MobileMockData.HourlyForecastSlot>) {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    DrawableIcon(
+                        resId = R.drawable.ic_tune,
+                        contentDescription = null,
+                        tint = SeatSenseColors.BrandTeal,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "Mật độ theo giờ (Hôm nay) — Dự báo AI",
+                        color = SeatSenseColors.TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Surface(
+                    color = SeatSenseColors.BgSoft,
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Text(
+                        text = "Dữ liệu mẫu",
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            slots.forEach { slot ->
+                val tone = when {
+                    slot.percent >= 80 -> DensityTone.High
+                    slot.percent >= 55 -> DensityTone.Medium
+                    else -> DensityTone.Low
+                }
+                val barColor = progressBarColor(tone)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = slot.timeRange,
+                            color = SeatSenseColors.TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            text = "${slot.percent}% · ${slot.densityLabel}",
+                            color = pillTextColor(tone),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(SeatSenseColors.BgTrack),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth((slot.percent / 100f).coerceIn(0f, 1f))
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(barColor),
+                        )
+                    }
+                    Text(
+                        text = slot.hint,
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Cs3FreeRulesCard() {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DrawableIcon(
+                    resId = R.drawable.ic_rules,
+                    contentDescription = null,
+                    tint = SeatSenseColors.WarnAmber,
+                    modifier = Modifier.size(width = 15.dp, height = 12.dp),
+                )
+                Text(
+                    text = "Quy chế tự do tại CS3",
+                    color = SeatSenseColors.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                DrawableIcon(
+                    resId = R.drawable.ic_check_circle,
+                    contentDescription = null,
+                    tint = SeatSenseColors.BrandTeal,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(13.dp),
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Tự do vào chỗ: ") }
+                        append("Không cần đặt trước trên app, đến sớm chọn chỗ tùy ý tại khu tự học mở.")
+                    },
+                    color = SeatSenseColors.TextSecondary,
+                    fontSize = 11.5.sp,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                DrawableIcon(
+                    resId = R.drawable.ic_timer_off,
+                    contentDescription = null,
+                    tint = SeatSenseColors.ErrorRed,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(13.dp),
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Quy định 30 phút: ") }
+                        append("Không giữ chỗ hộ quá thời gian quy định để đảm bảo công bằng.")
+                    },
+                    color = SeatSenseColors.TextSecondary,
+                    fontSize = 11.5.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryServiceHoursCard() {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DrawableIcon(
+                    resId = R.drawable.ic_clock,
+                    contentDescription = null,
+                    tint = SeatSenseColors.BrandTeal,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "Khung giờ phục vụ thư viện",
+                    color = SeatSenseColors.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                text = "• Thứ Hai – Thứ Bảy: 07:30 – 21:00\n• Phòng chuyên đề CS1 nhận đặt trước 30–120 phút qua tab Đặt phòng.\n• Check-in QR hợp lệ trong vòng 15 phút kể từ giờ bắt đầu.",
+                color = SeatSenseColors.TextSecondary,
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoomDetailPollingDialog(
+    room: HomeRoomUiItem,
+    api: ApiClient,
+    onDismiss: () -> Unit,
+) {
+    var detail by remember(room.id) { mutableStateOf<RoomOccupancy?>(null) }
+    var loading by remember(room.id) { mutableStateOf(true) }
+    var pollError by remember(room.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(room.id) {
+        while (true) {
+            try {
+                detail = api.occupancy(room.id)
+                pollError = null
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: ApiFailure) {
+                if (failure.code == "occupancy_not_found") {
+                    detail = RoomOccupancy(estimatedOccupancy = null, isStale = false, occupancyStatus = "insufficient")
+                    pollError = null
+                } else {
+                    pollError = failure.message
+                }
+            } catch (_: IOException) {
+                pollError = "Không kết nối được máy chủ."
+            } finally {
+                loading = false
+            }
+            delay(5_000)
+        }
+    }
+
+    val count = detail?.estimatedOccupancy ?: room.currentCount
+    val status = detail?.occupancyStatus ?: room.occupancyStatus
+    val crowd = detail?.crowdLevel ?: room.crowdLevel
+    val appearance = SeatSenseFormatters.densityAppearance(count, room.capacity, status, crowd)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(room.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    text = "${room.code} · ${room.campusCode}",
+                    color = SeatSenseColors.TextMuted,
+                    fontSize = 12.sp,
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (loading) "Đang tải số liệu cảm biến..." else "Tự động cập nhật mỗi 5 giây",
+                    color = SeatSenseColors.BrandTeal,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (pollError != null) {
+                    Text(pollError.orEmpty(), color = SeatSenseColors.ErrorRed, fontSize = 12.sp)
+                }
+                if (status == "stale" || detail?.isStale == true) {
+                    Surface(color = SeatSenseColors.WarnBg, shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = "Cảnh báo: Dữ liệu mật độ đã cũ hơn ngưỡng làm mới.",
+                            color = SeatSenseColors.WarnText,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                } else if (status == "offline") {
+                    Surface(color = SeatSenseColors.ErrorBg, shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = "Camera đếm người hiện đang ngoại tuyến.",
+                            color = SeatSenseColors.ErrorText,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MetricTile(
+                        label = "Đang có",
+                        value = count?.toString() ?: "—",
+                        subLabel = "Người",
+                        valueColor = SeatSenseColors.TextPrimary,
+                        highlighted = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricTile(
+                        label = "Sức chứa",
+                        value = room.capacity.toString(),
+                        subLabel = "Chỗ",
+                        valueColor = SeatSenseColors.BrandSlateTeal,
+                        highlighted = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricTile(
+                        label = "Còn trống",
+                        value = appearance.availableSeats?.toString() ?: "—",
+                        subLabel = appearance.pillLabel,
+                        valueColor = SeatSenseColors.BrandTeal,
+                        highlighted = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (detail?.overCapacity == true) {
+                    Text(
+                        text = "Cảnh báo: Số người vượt quá sức chứa thiết kế.",
+                        color = SeatSenseColors.ErrorRed,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                val timestamp = detail?.receivedAt ?: detail?.recordedAt ?: room.updatedAt
+                Text(
+                    text = "Cập nhật gần nhất: ${SeatSenseFormatters.formatLocalDateTime(timestamp)}",
+                    color = SeatSenseColors.TextMuted,
+                    fontSize = 11.sp,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
+            ) {
+                Text("Đóng")
+            }
+        },
+    )
+}
+
+@Composable
+private fun CampusMapDialog(
+    rooms: List<Room>,
+    statusById: Map<Int, RoomOccupancyStatusItem>,
+    onSelectCampus: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val grouped = remember(rooms) {
+        rooms.groupBy { it.campusCode ?: "Khác" }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sơ đồ khu vực thư viện", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (grouped.isEmpty()) {
+                    Text("Chưa có dữ liệu phòng từ máy chủ.", fontSize = 12.sp)
+                } else {
+                    grouped.forEach { (campus, campusRooms) ->
+                        Surface(
+                            color = SeatSenseColors.BgSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (campus == "CS1" || campus == "CS3") {
+                                        onSelectCampus(campus)
+                                        onDismiss()
+                                    }
+                                },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = if (campus == "CS1") "Cơ sở 1 (Võ Oanh)" else "Cơ sở 3 (Tòa K)",
+                                    color = SeatSenseColors.BrandTeal,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                campusRooms.forEach { r ->
+                                    val st = statusById[r.id]
+                                    val countText = st?.currentCount?.toString() ?: "—"
+                                    Text(
+                                        text = "• ${r.name} (${r.location ?: r.code}): $countText/${r.capacity} chỗ",
+                                        color = SeatSenseColors.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
+            ) {
+                Text("Đóng")
+            }
+        },
+    )
+}
+
+@Composable
+internal fun LibraryNoticesDialog(
+    bookings: List<Booking>,
+    dashboardNotices: List<BookingNotice> = emptyList(),
+    onDismiss: () -> Unit,
+) {
+    val activeBooked = remember(bookings) { bookings.filter { it.status == "booked" } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Thông báo thư viện", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                dashboardNotices.forEach { noticeItem ->
+                    NoticeItem(noticeItem.title, noticeItem.message)
+                }
+                if (activeBooked.isNotEmpty()) {
+                    Surface(
+                        color = SeatSenseColors.BrandMint.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Bạn có ${activeBooked.size} lượt đặt chờ check-in",
+                                color = SeatSenseColors.BrandTeal,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            activeBooked.take(2).forEach { b ->
+                                Text(
+                                    text = "• ${b.roomName}: ${SeatSenseFormatters.formatTimeRange(b.startsAt, b.endsAt)} (${SeatSenseFormatters.formatLocalShortDate(b.startsAt)})",
+                                    color = SeatSenseColors.TextPrimary,
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+                NoticeItem("Khung giờ phục vụ", "Thứ Hai – Thứ Bảy: 07:30 – 21:00.")
+                NoticeItem("Quy định check-in QR", "Quét mã QR trong vòng 15 phút kể từ giờ bắt đầu để giữ phòng.")
+                NoticeItem("Giữ gìn không gian chung", "Giữ yên tĩnh tại khu tự học và tắt thiết bị điện sau khi trả phòng.")
+            }
+        },
+        confirmButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Đã hiểu")
+            }
+        },
+    )
+}
+
+@Composable
+private fun NoticeItem(title: String, body: String) {
+    Surface(
+        color = SeatSenseColors.BgSoft,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SeatSenseColors.TextPrimary)
+            Text(body, fontSize = 11.5.sp, color = SeatSenseColors.TextSecondary)
+        }
+    }
+}
+
+private fun pillBackgroundColor(tone: DensityTone): Color = when (tone) {
+    DensityTone.Low, DensityTone.Medium -> SeatSenseColors.BrandMint
+    DensityTone.High -> SeatSenseColors.WarnBg
+    DensityTone.Full -> SeatSenseColors.ErrorBg
+    DensityTone.Unavailable -> SeatSenseColors.BgTrack
+}
+
+private fun pillTextColor(tone: DensityTone): Color = when (tone) {
+    DensityTone.Low, DensityTone.Medium -> SeatSenseColors.BrandMintText
+    DensityTone.High -> SeatSenseColors.WarnText
+    DensityTone.Full -> SeatSenseColors.ErrorText
+    DensityTone.Unavailable -> SeatSenseColors.TextMuted
+}
+
+private fun progressBarColor(tone: DensityTone): Color = when (tone) {
+    DensityTone.Low -> SeatSenseColors.BrandTeal
+    DensityTone.Medium -> SeatSenseColors.BrandSlateTeal
+    DensityTone.High -> SeatSenseColors.WarnAmber
+    DensityTone.Full -> SeatSenseColors.ErrorRed
+    DensityTone.Unavailable -> SeatSenseColors.BorderSubtle
+}
