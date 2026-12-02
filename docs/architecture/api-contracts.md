@@ -1300,3 +1300,196 @@ Verified on 2026-11-30:
 - Swagger/OpenAPI security and error schemas are covered by automated tests.
   Swagger/Adminer screenshots have not been collected; no evidence has been
   uploaded to Jira or a pull request.
+
+### SEAT-98: Read-only Vietnamese chat assistant
+
+#### Authentication and configuration
+
+`POST /api/v1/chat` is authenticated with the existing `get_current_user`
+dependency. Send `Authorization: Bearer <access_token>` from the normal login
+flow. The current implementation validates opaque bearer sessions in the
+database, not JWT claims; this feature does not introduce a second auth system.
+SEAT-98's Jira goal explicitly mentions JWT, whereas SRS 1.9 FR-AUTH-02 and
+NFR-SEC-01 require login sessions and permission checks without specifying a
+token format. This is an unresolved acceptance point, not evidence that the JWT
+requirement is fulfilled. Keep the shared auth unchanged until the project owner
+confirms whether to accept existing sessions or scope a coordinated JWT change.
+An invalid, expired, revoked or absent token returns `401`; an inactive account
+returns `403`. Authentication is required even when chat is disabled.
+
+Chat is opt-in and disabled by default. Backend-only variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CHAT_ENABLED` | `false` | Explicit feature switch |
+| `LLM_API_KEY` | empty | `SecretStr`, excluded from Settings repr; local `.env`/secret store only |
+| `LLM_MODEL` | `gpt-4.1-mini` | OpenAI Chat Completions model with strict function calling |
+| `CHAT_RATE_LIMIT_PER_MINUTE` | `15` | Sliding 60-second limit per authenticated account, range 1–120 |
+| `CHAT_TIMEOUT_SECONDS` | `15` | Shared LLM time budget for one chat turn, range 1–60 seconds |
+
+Compose passes these variables only to the backend. Never use `VITE_*` for the
+LLM key. Missing/blank key while enabled returns `503 chat_unavailable`; disabled
+chat returns `503 chat_disabled`. No real key belongs in `.env.example`.
+
+The provider origin is fixed to `https://api.openai.com/v1/chat/completions`;
+model/tool arguments cannot choose URLs. Redirects and environment proxy
+inheritance are disabled. Requests set `store=false` and use bounded output.
+There are no automatic retries, at most three model exchanges, at most eight
+tool calls in total, and at most 256 KiB per provider response. The shared
+deadline is checked between exchanges and response chunks; HTTPX timeouts also
+bound individual network operations. It is not a hard wall-clock deadline for
+database queries or an operating-system interrupt for in-flight network reads.
+
+The rate limiter is thread-safe **within one backend process**, matching the
+current single-worker Compose command. Its window survives neither restarts nor
+multiple workers/replicas. A shared store/atomic distributed limiter is required
+before scaling out; do not claim cluster-wide enforcement. Failed LLM attempts
+consume quota; disabled/unconfigured chat and invalid input do not call the LLM.
+`429` includes `Retry-After` seconds.
+
+#### Request
+
+```json
+{
+  "message": "Tra chỗ trống khu tự học ở CS1 giúp tôi.",
+  "history": [
+    {"role": "user", "content": "Tôi muốn tìm chỗ học."},
+    {"role": "assistant", "content": "Bạn muốn tra ở cơ sở nào?"}
+  ]
+}
+```
+
+- `message`: required string, trimmed, 1–500 characters.
+- `history`: optional array, default `[]`, at most **10 individual messages**
+  (not 10 user/assistant pairs). Send the most recent context in chronological
+  order. Each `content` is trimmed and limited to 1–4,000 characters; clients
+  should truncate longer previous answers before sending them back.
+- Only `user` and `assistant` roles are accepted. `system`, `tool`,
+  `tool_calls`, client identity/role fields and all other unknown request fields
+  are rejected. History is untrusted context, never evidence of permission or
+  current occupancy.
+- This endpoint is stateless: it does not persist chat history.
+
+#### Allowed tools and data ownership
+
+| Tool | Arguments | Behavior |
+| --- | --- | --- |
+| `get_rooms_and_occupancy` | `campus_code?: CS1/CS3`, `room_type?: free_area/topic_room` | Reuses `OccupancyService.current_room_counts`; active, non-maintenance rooms only; normalizes legacy types |
+| `get_room_availability` | positive integer `room_id`, ISO `date` | Reuses SEAT-84 `BookingService.occupied_intervals`; UTC calendar day, occupied intervals including configured buffer |
+| `get_my_bookings` | none | Reuses `BookingService.list_for_user` with server-owned current user ID; read-only, no no-show transitions |
+| `get_librarian_summary` | none | Only advertised to `librarian`/`admin`; dispatcher independently checks role; aggregates room data statuses and a seat total only if every included room is fresh |
+
+Tool parameters use strict JSON schemas with `additionalProperties=false`.
+Optional filter arguments can be omitted internally or set to null by strict
+function calling. No tool accepts `user_id`, `role`, SQL, URLs or write actions.
+Malformed/unknown tools are rejected before execution. A student attempting the
+staff tool receives `403 forbidden`, including if the LLM returns that call
+despite it not being registered. The summary does not include student identities.
+
+Room and personal booking lists contain at most 20 items per distinct query,
+with explicit truncation notices and links to the full application views.
+Availability follows SEAT-84's 100-interval limit, supported room types, date
+window, no-show rules and buffer. An empty `busy_slots` array does **not** prove
+the library is open all day; do not invent opening hours.
+
+#### Response and server-enforced guardrails
+
+The following is a **synthetic example**, not live library occupancy:
+
+```json
+{
+  "answer": "A101 — Reading room: 32 chỗ trống (ước tính từ phiên đếm đã xác nhận).",
+  "suggested_actions": [
+    {"type": "view_room", "label": "Xem phòng", "url": "/rooms/1", "room_id": 1, "date": null}
+  ],
+  "room_links": [
+    {
+      "room_id": 1,
+      "label": "A101 — Reading room",
+      "url": "/rooms/1",
+      "data_status": "fresh",
+      "available_seats": 32,
+      "recorded_at": "2026-12-02T03:00:00Z"
+    }
+  ],
+  "warnings": [],
+  "tools_used": ["get_rooms_and_occupancy"]
+}
+```
+
+`answer` is plain text, not executable HTML. Render all labels/answers as text,
+not raw HTML. Links and actions are generated by the backend from validated room
+IDs; never accept a provider-generated URL. Actions are navigation only:
+
+| `type` | `url` | Additional fields |
+| --- | --- | --- |
+| `view_room` | `/rooms/{room_id}` | `room_id` |
+| `view_availability` | `/rooms/{room_id}` | `room_id`, ISO UTC `date`; client can use these to load availability |
+| `view_my_bookings` | `/my-bookings` | none |
+| `view_librarian_bookings` | `/librarian/bookings` | none |
+
+Room links from an availability-only lookup have null `data_status`,
+`available_seats`, and `recorded_at`: availability is not occupancy evidence.
+
+The LLM selects read-only tools; **its free-form final text is not returned**.
+The backend builds the answer, facts and links from validated tool results using
+server-owned Vietnamese templates. This deliberately favors grounded facts over
+unverified fluent synthesis. Without a tool result, the response is a fixed
+scope/clarification message plus the trusted FAQ, never an invented data answer.
+Therefore a successful HTTP response does not by itself prove the model selected
+the right tool: live model routing must also be verified before production use.
+
+- `fresh`: current seat estimate comes from the counting service and confirmed
+  capacity; preserve the service timestamp.
+- `insufficient` / `offline`: answer contains
+  **"hiện chưa đủ dữ liệu chính thức"**; seat and people counts are null in both
+  model tool data and response links. Do not fall back to historical numbers.
+- `stale`: warn that data is old; do not expose a current seat/people estimate.
+- Staff totals are null unless all included rooms are fresh. Partial totals are
+  not presented as whole-library availability.
+- FAQs use configured duration/advance/gap/cancellation/check-in values, defaulting
+  to 30–120 minutes, 7 days, 15-minute buffer, cancellation at least 30 minutes
+  before the start, and check-in before start + 15 minutes. They explicitly
+  identify these as provisional internal rules pending library confirmation.
+  Backup-code guidance directs the user to their booking/staff; chat never issues
+  or retrieves QR tokens/backup codes.
+
+The provider receives the supplied question/history, server FAQ and minimal tool
+results needed for this turn. A personal booking tool result includes only that
+account's booking IDs, room IDs, times and status, not email, student code,
+purpose, session tokens, QR tokens or keys. The server LLM key appears only in the
+provider Authorization header. Users should not paste secrets into messages or
+history; provider usage/privacy review is required before enabling the feature
+for real accounts.
+
+#### Errors
+
+All errors follow `{"error":{"code":"...","message":"..."}}` (validation can also
+include `details`). Provider bodies, keys and headers are not reflected in errors.
+
+| HTTP | Codes / condition |
+| --- | --- |
+| `400` | `malformed_json` |
+| `401` | `unauthorized` |
+| `403` | `account_inactive`, `forbidden` |
+| `422` | `validation_error` for message/history |
+| `429` | `chat_rate_limit_exceeded`, with `Retry-After` |
+| `502` | `chat_llm_invalid_response`, `chat_tool_limit` |
+| `503` | `chat_disabled`, `chat_unavailable`, `chat_llm_unavailable`, `database_unavailable` |
+| `504` | `chat_timeout` |
+
+Room/date domain errors returned by an executed tool become a safe explanatory
+`200` chat answer without invented data or room suggestions, not a raw provider
+or SQL error.
+
+#### Verification
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest backend/tests/test_chat_api.py -q
+```
+
+Tests use isolated SQLite with real bearer-session validation and actual
+occupancy/booking services. Only provider HTTP is mocked; no API key, external
+LLM call, application database or Jira write is needed. These tests do not
+replace SEAT-101's broader chatbot acceptance/security testing or a live-model
+smoke test after credentials and privacy approval are available.
