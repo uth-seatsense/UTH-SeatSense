@@ -9,8 +9,9 @@ from app.event_queue import EventQueue
 
 
 def client(tmp_path, **kwargs):
+    kwargs.setdefault("room_id", 14)
     return EventClient(
-        backend_url="http://backend", api_key="local-test-key", room_id=14,
+        backend_url="http://backend", api_key="local-test-key",
         queue_path=tmp_path / "queue.json", **kwargs,
     )
 
@@ -47,7 +48,7 @@ def test_flush_retries_same_event_and_acknowledges(tmp_path):
         attempts.append(json.loads(request.content))
         if len(attempts) == 1:
             raise httpx.ConnectError("offline", request=request)
-        return httpx.Response(201, json={"duplicate": False})
+        return httpx.Response(201, json={"event_id": json.loads(request.content)["event_id"], "duplicate": False})
 
     transport = httpx.MockTransport(respond)
     with httpx.Client(transport=transport) as http:
@@ -78,7 +79,80 @@ def test_status_heartbeat_uses_dedicated_endpoint(tmp_path):
     request = requests[0]
     assert request.method == "PUT"
     assert request.url.path == "/api/v1/cv/devices/camera-01/status"
-    assert json.loads(request.content)["device_status"] == "offline"
+    assert json.loads(request.content)["device_status"] == "camera_lost"
+
+
+def test_heartbeat_recovers_after_backend_outage(tmp_path):
+    sender = client(tmp_path)
+    attempts = []
+
+    def respond(request):
+        attempts.append(request)
+        if len(attempts) == 1:
+            raise httpx.ConnectError("offline", request=request)
+        return httpx.Response(200, json={})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        assert sender.send_status_heartbeat("online", client=http) is False
+        assert sender.send_status_heartbeat("camera_lost", client=http) is True
+    assert len(sender.queue) == 0
+    assert attempts[-1].headers["X-API-Key"] == "local-test-key"
+
+
+def test_periodic_heartbeat_runs_without_crossings(tmp_path, monkeypatch):
+    from threading import Event
+
+    sender = client(tmp_path, heartbeat_interval=0.01)
+    received = Event()
+    statuses = []
+
+    def send(status):
+        statuses.append(status)
+        if len(statuses) >= 2:
+            received.set()
+        return True
+
+    monkeypatch.setattr(sender, "send_status_heartbeat", send)
+    sender.start_heartbeat()
+    try:
+        assert received.wait(2)
+    finally:
+        sender.stop_heartbeat()
+    assert statuses[-1] == "camera_lost"
+    assert not sender._heartbeat_thread.is_alive()
+
+
+@pytest.mark.parametrize("interval", [0, -1, float("nan"), float("inf")])
+def test_invalid_heartbeat_interval(tmp_path, interval):
+    with pytest.raises(ValueError):
+        client(tmp_path, heartbeat_interval=interval)
+
+
+@pytest.mark.parametrize("camera_fails", [False, True])
+def test_counting_lifecycle_reports_camera_lost(tmp_path, monkeypatch, camera_fails):
+    sender = client(tmp_path)
+    calls = []
+    monkeypatch.setattr(sender, "start_heartbeat", lambda: calls.append("start"))
+    monkeypatch.setattr(sender, "stop_heartbeat", lambda status: calls.append(status))
+
+    def count(source, config, model, device, event_client):
+        assert event_client is sender
+        assert source == 0
+        calls.append("count")
+        if camera_fails:
+            raise OSError("camera disconnected")
+
+    if camera_fails:
+        with pytest.raises(OSError):
+            sender.count_with_heartbeat(0, {}, "model", "cpu", run=count)
+    else:
+        sender.count_with_heartbeat(0, {}, "model", "cpu", run=count)
+    assert calls == ["start", "count", "camera_lost"]
+
+
+def test_video_does_not_publish_live_heartbeat(tmp_path):
+    with pytest.raises(ValueError):
+        client(tmp_path).count_with_heartbeat("sample.mp4", {}, "model", "cpu")
 
 
 def test_duplicate_receipt_and_invalid_receipt_are_handled(tmp_path):
