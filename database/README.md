@@ -48,7 +48,13 @@ Get-Content -Raw database\init\011_normalize_room_types.sql |
   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 Get-Content -Raw database\init\012_seed_campuses_and_rooms.sql |
   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+Get-Content -Raw database\init\016_seed_two_cs1_topic_rooms.sql |
+  docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
+
+Migration `016_seed_two_cs1_topic_rooms.sql` ensures CS1 has the two bookable
+topic rooms PCD1 and PCD2. Apply it to an existing volume with the command above;
+new volumes run it automatically through Docker's initialization directory.
 
 Migration ánh xạ rõ `reading_room` → `free_area` và `group_study_room` →
 `topic_room`. Nếu dữ liệu có loại phòng khác, migration dừng để rà soát thay vì
@@ -77,3 +83,14 @@ trên database cần giữ dữ liệu.
 - Không đưa mật khẩu, `.env` hay bản sao cơ sở dữ liệu thật lên Git.
 - Giới hạn quyền truy cập dữ liệu thật, lưu bản sao ở nơi riêng và thống nhất
   thời hạn giữ hoặc xóa sau khi kết thúc dự án.
+
+### Booking form metadata migration
+
+Apply `database/init/017_booking_form_metadata.sql` before deploying the updated
+booking API to an existing volume. It adds nullable `student_code` and `purpose`
+columns; existing bookings and legacy clients remain valid. In PowerShell:
+
+```powershell
+Get-Content -Raw database\init\017_booking_form_metadata.sql |
+  docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```

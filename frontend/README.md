@@ -1,8 +1,10 @@
 # Frontend — UTH-SeatSense
 
-Frontend React/Vite hiện có Dashboard, Health Check và service layer cho một số
-API. Các trang đăng nhập, danh sách phòng, đặt phòng, lịch đặt và check-in vẫn
-là skeleton/placeholder; dashboard thủ thư là một luồng nghiệp vụ trong SRS.
+Frontend React/Vite kết nối API thật cho OTP, hồ sơ, tùy chọn thông báo,
+tổng quan sức chứa, đặt/hủy phòng, lịch sử, QR check-in và thao tác thủ thư.
+Mặc định `VITE_USE_MOCK=false`; lỗi API không được thay bằng dữ liệu mẫu.
+Xem hướng dẫn nâng cấp database và kiểm thử trong
+`docs/web-api-integration.md` ở thư mục gốc.
 Bảng ánh xạ màn hình, API, quyền và trạng thái xem
 [tại đây](../docs/ui/screen-api-mapping.md).
 

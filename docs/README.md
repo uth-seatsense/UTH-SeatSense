@@ -1,9 +1,10 @@
 # Project documentation
 
-- [Project Charter](project-charter.md): bản sao nguyên văn Charter v1.7 tại thời điểm rà soát SEAT-31 ngày 10/11/2026, theo đường dẫn Jira yêu cầu. Nguồn hiện hành vẫn là [`requirements/Project Charter.md`](requirements/Project%20Charter.md); khi nguồn thay đổi, cập nhật lại bản sao này trong cùng thay đổi.
-- `requirements/`: scope, requirements, and use cases. The active SRS is [`requirements/srs.md`](requirements/srs.md) (version 1.9, approved by the project lead for internal work; native Kotlin build/runtime and library confirmation remain required before their respective validation/deployment); the project scope is in [`requirements/Project Charter.md`](requirements/Project%20Charter.md).
-- `architecture/`: system design, data model, and API contracts
-- `decisions.md`: records of important technical decisions
+- [Project Charter](project-charter.md): bản Charter v1.7 hiện hành của đề tài D6 (đã hợp nhất bản cập nhật đăng nhập OTP cho cả sinh viên và thủ thư).
+- `requirements/`: scope, requirements, and use cases. The active SRS is [`requirements/srs.md`](requirements/srs.md) (version 1.9, approved by the project lead for internal work; native Kotlin build/runtime and library confirmation remain required before their respective validation/deployment).
+- `architecture/`: system design, data model, and API contracts.
+- `decisions.md`: records of important technical decisions.
+- [Testing strategy](guides/testing-strategy.md): chiến lược kiểm thử tổng thể (White-box, Black-box, Integration, E2E) và ánh xạ với thư mục `tests/`.
 - [Test plan](test-plan.md): system test scope, TC-01–TC-17 plus Portal TC-25,
   test-data guidance,
   entry/exit criteria, responsive strategy/device matrix (§7), and results

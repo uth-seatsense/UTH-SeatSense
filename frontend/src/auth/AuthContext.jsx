@@ -11,20 +11,44 @@ import {
   clearAccessToken,
   getAccessToken,
   getCurrentUser,
+  isMockEnabled,
+} from "../services/api.js";
+import {
   logout as logoutRequest,
   verifyLoginOtp,
-} from "../services/api.js";
+} from "../services/authApi.ts";
+import { updateProfile } from "../services/profileApi.js";
 
-const AuthContext = createContext(null);
+/**
+ * @typedef {{ id: number|string, email: string, display_name: string, role?: string, student_code?: string|null }} AuthUser
+ * @typedef {{
+ *   user: AuthUser|null, status: string, authError: string,
+ *   login: (email: string, otp: string) => Promise<void>,
+ *   signOut: () => Promise<void>,
+ *   saveProfile: (changes: {display_name: string, student_code: string|null}) => Promise<AuthUser>
+ * }} AuthContextValue
+ */
+const AuthContext = createContext(/** @type {AuthContextValue|null} */ (null));
 const MOCK_USER_KEY = "seatsense_mock_user";
 function readMockUser() {
-  try { return JSON.parse(globalThis.sessionStorage?.getItem(MOCK_USER_KEY) ?? "null"); } catch { return null; }
+  if (!isMockEnabled()) return null;
+  try {
+    return JSON.parse(
+      globalThis.sessionStorage?.getItem(MOCK_USER_KEY) ?? "null",
+    );
+  } catch {
+    return null;
+  }
 }
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => readMockUser());
   const [status, setStatus] = useState(() =>
-    getAccessToken() ? "loading" : readMockUser() ? "authenticated" : "unauthenticated",
+    getAccessToken()
+      ? "loading"
+      : readMockUser()
+        ? "authenticated"
+        : "unauthenticated",
   );
   const [authError, setAuthError] = useState("");
 
@@ -76,13 +100,6 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, otp) => {
     const profile = await verifyLoginOtp(email, otp);
-    setUser(profile);
-    setAuthError("");
-    setStatus("authenticated");
-  }, []);
-
-  const loginMock = useCallback((email) => {
-    const profile = { id: "mock-student", email, display_name: email.split("@")[0], created_at: new Date().toISOString() };
     globalThis.sessionStorage?.setItem(MOCK_USER_KEY, JSON.stringify(profile));
     setUser(profile);
     setAuthError("");
@@ -100,9 +117,15 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const saveProfile = useCallback(async (changes) => {
+    const profile = await updateProfile(changes);
+    setUser(profile);
+    return profile;
+  }, []);
+
   const value = useMemo(
-    () => ({ user, status, authError, login, loginMock, signOut }),
-    [user, status, authError, login, loginMock, signOut],
+    () => ({ user, status, authError, login, signOut, saveProfile }),
+    [user, status, authError, login, signOut, saveProfile],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -114,5 +137,3 @@ export function useAuth() {
   }
   return context;
 }
-
-

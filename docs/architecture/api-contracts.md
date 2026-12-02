@@ -21,7 +21,7 @@
 
 ## Endpoint inventory và vai trò
 
-`IMPLEMENTED` chỉ áp dụng khi có handler trong source hiện tại; `PROPOSED` là contract cần triển khai. Đã tái sử dụng nội dung SEAT-18, payload CV từ SEAT-34 và đặc tả occupancy/rooms từ SEAT-39. Source có hai route occupancy, route nhận CV, auth OTP/session, danh sách phòng, booking và check-in QR. Dashboard, occupancy history, CV events và device status vẫn chưa có handler.
+`IMPLEMENTED` chỉ áp dụng khi có handler trong source hiện tại; `PROPOSED` là contract cần triển khai. Đã tái sử dụng nội dung SEAT-18, payload CV từ SEAT-34 và đặc tả occupancy/rooms từ SEAT-39. Source có hai route occupancy, route nhận CV, auth OTP/session, danh sách phòng, booking và check-in QR. CV events và device status đã IMPLEMENTED (SEAT-51/89); dashboard và occupancy history vẫn là đề xuất.
 
 | Nhóm | Phương thức / URL | Vai trò gọi | Trạng thái và ý nghĩa |
 |---|---|---|---|
@@ -34,17 +34,61 @@
 | Occupancy | `GET /api/v1/rooms/{room_id}/occupancy/history` | `librarian`, `admin`; quyền student chờ chốt | PROPOSED — lịch sử mật độ theo khoảng thời gian (SEAT-39) |
 | Rooms | `GET /api/v1/rooms` | `authenticated` | IMPLEMENTED — danh sách/phân trang phòng đang hoạt động |
 | Rooms | `GET /api/v1/rooms/{room_id}` | `authenticated` | IMPLEMENTED — chi tiết phòng đang hoạt động |
+| Rooms | `POST /api/v1/rooms` | `admin` | IMPLEMENTED (SEAT-90) — create a room and its audit entry atomically |
+| Rooms | `PATCH /api/v1/rooms/{room_id}` | `admin` | IMPLEMENTED (SEAT-90) — update or deactivate without deleting history |
+| Admin | `GET /api/v1/admin/audit-logs` | `librarian`, `admin` | IMPLEMENTED (SEAT-90) — paginated audit trail, optional room filter |
 | Bookings | `GET /api/v1/bookings` | User đã đăng nhập | IMPLEMENTED — chỉ liệt kê booking của user hiện tại |
 | Bookings | `POST /api/v1/bookings` | User đã đăng nhập | IMPLEMENTED — tạo booking theo chính sách cấu hình |
 | Bookings | `GET /api/v1/bookings/{booking_id}` | Chủ booking | IMPLEMENTED — chi tiết booking; ngoài owner trả 404 |
 | Bookings | `DELETE /api/v1/bookings/{booking_id}` | Chủ booking | IMPLEMENTED — hủy nếu còn trong thời hạn |
+| Admin bookings | `GET /api/v1/admin/bookings` | `librarian`, `admin` | IMPLEMENTED — lọc, phân trang và trả thông tin vận hành tối thiểu |
+| Admin bookings | `POST /api/v1/admin/bookings/{booking_id}/cancel` | `librarian`, `admin` | IMPLEMENTED — hủy lượt chưa check-in, lưu lý do vào audit log |
 | Check-in | `POST /api/v1/bookings/{booking_id}/check-in-token` | Chủ booking | IMPLEMENTED — phát QR token opaque dùng một lần |
 | Check-in | `POST /api/v1/check-in` | Chủ booking | IMPLEMENTED — xác minh token và ghi nhận check-in một lần |
 | Dashboard | `GET /api/v1/dashboard/summary` | `librarian`, `admin` | PROPOSED — FR-DASH-01/02 mức Should; chỉ số vận hành và filters cần chốt |
 | Health | `GET /health`, `GET /api/v1/health`, `GET /health/db` | Public/monitoring | IMPLEMENTED — health service và database health |
-| CV | `POST /api/v1/cv/count-records` | CV service; API key cần bổ sung | IMPLEMENTED — payload CountResult theo SEAT-34; handler hiện chưa kiểm tra `X-API-Key` |
-| CV events | `POST /api/v1/cv/events` | CV service với API key | PROPOSED — event_id idempotent, chưa triển khai |
-| CV status | `PUT /api/v1/cv/devices/{device_id}/status` | CV service với API key | PROPOSED — heartbeat/status riêng, không ảnh hưởng bộ đếm |
+| CV | `POST /api/v1/cv/count-records` | CV service với X-API-Key | IMPLEMENTED — CountResult SEAT-34, thiếu/sai key trả 401 |
+| CV events | `POST /api/v1/cv/events` | CV service với X-API-Key | IMPLEMENTED — event_id idempotent (SEAT-51), thiếu/sai key trả 401 |
+| CV status | `PUT /api/v1/cv/devices/{device_id}/status` | CV service với X-API-Key | IMPLEMENTED (SEAT-89) — heartbeat riêng, không thay đổi bộ đếm |
+
+### Heartbeat CV — IMPLEMENTED (SEAT-89)
+
+Body: `{"room_id":14,"device_status":"online","reported_at":"2026-11-30T10:00:00Z"}`.
+`device_status` nhận online/camera_lost/degraded. Thành công trả 200 với
+device_id, body chuẩn hóa UTC và received_at từ server; phòng không tồn tại
+trả 404, payload sai trả 422, thiếu/sai key trả 401. device_id dài 1–100 ký tự,
+chỉ gồm chữ ASCII, số, dấu chấm, gạch dưới và gạch ngang.
+
+```sh
+curl -X PUT "$BACKEND_URL/api/v1/cv/devices/camera-01/status" \
+  -H "X-API-Key: $CV_API_KEY" -H "Content-Type: application/json" \
+  -d '{"room_id":14,"device_status":"online","reported_at":"2026-11-30T10:00:00Z"}'
+```
+
+Khóa lấy từ CV_INGEST_API_KEY của backend và CV_API_KEY của CV; so sánh
+digest bằng hmac.compare_digest. Không đặt khóa thật trong Git.
+CV webcam/RTSP (`python -m app.event_client --count --source webcam --room-id 14`,
+chạy từ thư mục cv) gửi định kỳ theo
+CV_HEARTBEAT_INTERVAL_SECONDS (mặc định 10), mất camera báo camera_lost;
+backend tắt thì thử lại vào chu kỳ kế tiếp. Heartbeat không tạo sự kiện đếm.
+**Chưa hoàn thành tích hợp SEAT-85:** occupancy_service.py chưa đọc bảng này;
+tiêu chí offline/online của occupancy chưa đạt, cần bổ sung trong file đó.
+
+Trong phạm vi 8 file, DDL triển khai được cung cấp tại đây; chạy một lần bằng
+psql/Adminer trên DB đích trước khi chạy backend. Không tự tạo bảng khi nhận request.
+
+```sql
+CREATE TABLE IF NOT EXISTS device_statuses (
+    device_id VARCHAR(100) PRIMARY KEY,
+    room_id BIGINT NOT NULL REFERENCES rooms(id),
+    device_status VARCHAR(20) NOT NULL
+        CONSTRAINT ck_device_status CHECK (device_status IN ('online','camera_lost','degraded')),
+    reported_at TIMESTAMPTZ NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_device_status_room_received
+    ON device_statuses(room_id, received_at);
+```
 
 ## Payload mẫu cho API
 
@@ -61,13 +105,17 @@ Quy ước đọc bảng dưới: body/response là JSON mẫu; `—` nghĩa kh�
 | `GET /api/v1/occupancy/current` IMPLEMENTED (SEAT-57 đã bổ sung data_status) | Public hoặc user đã đăng nhập; role/scope chờ chốt | Hiện chưa nhận query | `—` | `200 {"current_count":23,"updated_at":"2026-11-11T10:25:30Z","location":"Thư viện UTH","data_status":"fresh"}`; `data_status` nhận `fresh|stale|disconnected|null` dựa trên `occupancy_stale_seconds` (30s) và `device_offline_seconds` (90s) | OpenAPI hiện khai báo `200`; query campus và pagination chưa implement |
 | `GET /api/v1/occupancy/rooms/{room_id}/latest` IMPLEMENTED legacy / target response PROPOSED | User xem occupancy; role/scope chờ chốt | `room_id`: integer >0 (ID DB) | `—` | `200 {"room_id":14,"room_code":"A101","capacity":40,"estimated_occupancy":23,"available_seats":17,"is_over_capacity":false,"density_level":"medium","device_status":"online","occupancy_status":"fresh","recorded_at":"2026-11-11T08:00:00Z","received_at":"2026-11-11T08:00:01Z"}` | 401/403 theo auth/scope; 404 `room_not_found`; 422 room_id sai; 503 `occupancy_unavailable` khi chưa có baseline/occupancy và `service_unavailable` khi DB/dịch vụ lỗi |
 | `GET /api/v1/rooms/{room_id}/occupancy/history` PROPOSED (SEAT-39) | `librarian`, `admin`; student access chờ chốt | `start_time`, `end_time` ISO 8601 UTC; `limit` 1..500 (default 100); `offset` ≥0 | `—` | `200 {"room_id":14,"room_code":"A101","start_time":"2026-11-11T09:00:00Z","end_time":"2026-11-11T10:00:00Z","records":[{"id":1001,"current_count":20,"available_seats":30,"recorded_at":"2026-11-11T09:00:00Z","source":"cv","device_status":"online"}],"limit":100,"offset":0,"total":1}` | 400 query sai; 401; 403 role/scope; 404 `room_not_found`; 409 không áp dụng; 422 datetime/range/limit/offset sai; 503 DB/service lỗi |
-| `GET /api/v1/rooms` IMPLEMENTED | `authenticated` | `limit` 1..100 (default 50), `offset` ≥0 (default 0), tùy chọn `campus_code` (`CS1`/`CS3`), `room_type` (`free_area`/`topic_room`) | `—` | `200 {"items":[{"id":14,"code":"A101","name":"Phòng A101","room_type":"free_area","capacity":40,"campus_code":"CS1","building":"Cơ sở 1","location":null,"is_active":true}],"limit":50,"offset":0,"total":1}` | 401 thiếu token; 422 filter/pagination sai |
+| `GET /api/v1/rooms` IMPLEMENTED | `authenticated` | `limit` 1..100 (default 50), `offset` ≥0 (default 0), tùy chọn `campus_code` (`CS1`/`CS3`), `room_type` (`free_area`/`topic_room`); `room_type=topic_room` trả danh mục phòng có thể đặt | `—` | `200 {"items":[{"id":14,"code":"A101","name":"Phòng A101","room_type":"topic_room","capacity":6,"campus_code":"CS1","building":"Cơ sở 1","location":null,"is_active":true}],"limit":50,"offset":0,"total":1}` | 401 thiếu token; 422 filter/pagination sai |
+| `GET /api/v1/bookings/availability` IMPLEMENTED (SEAT-58) | User đã đăng nhập | `room_id` >0; `date` ISO date | `—` | `200 {"room_id":14,"date":"2026-11-30","slots":[{"starts_at":"2026-11-30T00:00:00Z","ends_at":"2026-11-30T10:00:00Z"}]}`; các slot có độ dài tối thiểu 30 phút và đã trừ buffer 15 phút | 401; 404 `room_not_found`; 422 query sai |
+| `GET /api/v1/rooms/{room_id}/availability` IMPLEMENTED (SEAT-84) | Public (không trả dữ liệu cá nhân) | `room_id` >0; `date=YYYY-MM-DD`, ngày UTC từ hôm nay đến hôm nay + `BOOKING_MAX_ADVANCE_DAYS` (mặc định 7), gồm hai đầu | `—` | `200 {"room_id":14,"date":"2026-12-02","busy_slots":[{"starts_at":"2026-12-02T09:45:00Z","ends_at":"2026-12-02T11:15:00Z"}]}` | 404 `room_not_found`; 422 `room_not_bookable`, `invalid_booking_date`, `booking_advance_limit`, `availability_limit_exceeded`; 422 query sai |
 | `GET /api/v1/rooms/{room_id}` IMPLEMENTED | `authenticated` | `room_id` integer dương | `—` | `200` đối tượng phòng như item GET list | 401; 404 `room_not_found`; 422 id sai |
 | `GET /api/v1/bookings` IMPLEMENTED | User đã đăng nhập; chỉ booking của mình | `limit`, `offset` | `—` | `200 {"items":[{"id":456,"room_id":14,"user_id":123,"participant_count":3,"status":"booked","starts_at":"2026-11-12T02:00:00Z","ends_at":"2026-11-12T03:00:00Z","checkin_at":null,"no_show_at":null,"room":{"id":14,"code":"A101","name":"A101","room_type":"topic_room","capacity":40,"campus_code":"CS1","building":"Cơ sở 1","location":null,"is_active":true}}],"limit":50,"offset":0,"total":1}` | 401; 422 pagination sai |
-| `POST /api/v1/bookings` IMPLEMENTED | User đã đăng nhập | Bearer token | `{"room_id":14,"starts_at":"2026-11-12T02:00:00Z","ends_at":"2026-11-12T03:00:00Z","participant_count":3}` | `201` booking object như response GET | 401; 404 room không tồn tại; 409 `booking_conflict`, `daily_limit_exceeded` hoặc `room_not_bookable`; 422 thời lượng, ngày đặt trước, sĩ số hoặc thời gian sai |
+| `POST /api/v1/bookings` IMPLEMENTED (SEAT-58/59) | User đã đăng nhập | Bearer token | `{"room_id":14,"starts_at":"2026-11-30T02:00:00Z","ends_at":"2026-11-30T03:00:00Z","participant_count":3}` | `201` booking object như response GET; JSON response thật: `docs/test-reports/seat58-api-samples.json` | 401; 404 room không tồn tại; 409 `booking_conflict`; 422 `room_not_bookable`, `daily_limit_exceeded`, thời lượng, ngày đặt trước, sĩ số hoặc thời gian sai |
 | `GET /api/v1/bookings/{booking_id}` IMPLEMENTED | Chủ booking | `booking_id` số nguyên dương | `—` | `200` booking object như response GET list | 401; 404 `booking_not_found` (bao gồm booking ngoài owner); 422 id sai |
 | `DELETE /api/v1/bookings/{booking_id}` IMPLEMENTED | Chủ booking | `booking_id` số nguyên dương | `—` | `204` không body | 401; 403 không phải chủ booking; 404 không tồn tại; 409 booking không hoạt động/đã qua hạn hủy |
-| `POST /api/v1/bookings/{booking_id}/check-in-token` IMPLEMENTED | Chủ booking | Bearer token; `booking_id` số nguyên dương | `—` | `201 {"booking_id":456,"qr_token":"<opaque-single-use-token>","valid_from":"2026-11-12T02:00:00Z","expires_at":"2026-11-12T02:15:00Z"}` | 401; 403 không phải chủ booking; 404 booking không tồn tại; 409 booking không hoạt động/cửa sổ đã đóng |
+| `GET /api/v1/admin/bookings` IMPLEMENTED | `librarian`, `admin` | Tùy chọn `campus_code` (`CS1`/`CS3`), `room_id` >0, `date=YYYY-MM-DD` (UTC), `status`, `limit` 1..100 (mặc định 50), `offset` ≥0 | `—` | `200 {"items":[{"id":456,"room_id":14,"room_code":"A101","room_name":"Phòng A101","campus_code":"CS1","user_display_name":"Nguyễn An","user_email":"sv@example.edu.vn","participant_count":3,"status":"booked","starts_at":"2026-11-30T02:00:00Z","ends_at":"2026-11-30T03:00:00Z","checkin_at":null}],"limit":50,"offset":0,"total":1}` | 401; 403 sai role; 422 filter/pagination sai |
+| `POST /api/v1/admin/bookings/{booking_id}/cancel` IMPLEMENTED | `librarian`, `admin` | `booking_id` số nguyên dương | `{"reason":"Sinh viên báo hủy sau hạn tự hủy"}` | `200 {"booking_id":456,"status":"cancelled","cancelled_at":"2026-11-30T02:05:00Z","handled_by_user_id":27,"reason":"Sinh viên báo hủy sau hạn tự hủy"}`; audit log ghi actor, thời điểm, trạng thái cũ/mới và lý do | 401; 403 sai role; 404 `booking_not_found`; 409 `booking_already_checked_in`, `booking_already_no_show`, `booking_not_cancellable`; 422 lý do sai |
+| `POST /api/v1/bookings/{booking_id}/check-in-token` IMPLEMENTED | Chủ booking | Bearer token; `booking_id` số nguyên dương | `—` | `201 {"booking_id":456,"qr_token":"<opaque-single-use-token>","valid_from":"2026-11-12T02:00:00Z","expires_at":"2026-11-12T02:10:00Z"}` | 401; 403 không phải chủ booking; 404 booking không tồn tại; 409 booking không hoạt động/cửa sổ đã đóng |
 | `POST /api/v1/check-in` IMPLEMENTED | Chủ booking | Bearer token | `{"booking_id":456,"qr_token":"<opaque-single-use-token>"}` | `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2026-11-12T02:04:00Z"}` | 401 token/OTP sai hoặc QR sai; 403 không phải chủ booking; 404 booking không tồn tại; 409 cửa sổ check-in chưa mở/đã đóng hoặc booking không hoạt động |
 | `GET /api/v1/dashboard/summary` PROPOSED | `librarian`, `admin` | `from`, `to` ISO8601; scope campus/building chờ chốt | `—` | `200 {"occupancy":{"current":12,"capacity":40},"bookings":{"total":8,"checked_in":5,"no_show":1},"generated_at":"2026-11-11T08:00:00Z"}` | 400 malformed query; 401; 403 role/scope; 404 scope không tồn tại (nếu lọc theo scope); 409 range conflict; 422 date/filter sai |
 | `POST /api/v1/cv/count-records` IMPLEMENTED (SEAT-34; thiếu auth) | CV service | Hiện chỉ có `Content-Type: application/json`; `X-API-Key` là yêu cầu cần tích hợp; body `records` gồm 1..1000 CountResult | `{"records":[{"schema_version":"1.0","session_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","camera_id":"cam-01","room_id":"A101","source_type":"webcam","frame_index":100,"timestamp_ms":10000,"recorded_at":"2026-11-11T08:00:00Z","people_count":3,"tracked_count":2,"line_enabled":true,"in_count":4,"out_count":1,"initial_occupancy":0,"estimated_occupancy":3,"occupancy_underflow":false}]}` | `200 {"status":"accepted","created_count":1,"duplicate_count":0,"records":[{"record_id":8123,"session_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","frame_index":100,"room_code":"A101","room_id":14,"received_at":"2026-11-11T08:00:01Z","duplicate":false}]}` | Hiện có: 400 JSON sai; 409 cùng `(session_id, frame_index)` khác payload; 422 batch/schema sai; 503 DB unavailable. Khi thêm key cần bổ sung 401/403 |
@@ -90,14 +138,17 @@ Các endpoint đã triển khai dùng phiên Bearer opaque của SEAT-65. Depend
 | `POST /api/v1/bookings` | Tài khoản đã đăng nhập và đang hoạt động | Chủ booking lấy từ token, không lấy user ID từ client |
 | `GET /api/v1/bookings/{booking_id}` | Chủ booking đã đăng nhập | Booking người khác trả 404 để không lộ thông tin |
 | `DELETE /api/v1/bookings/{booking_id}` | Chủ booking đã đăng nhập | Không phải chủ trả 403; vẫn kiểm tra thời hạn hủy |
+| `GET /api/v1/admin/bookings` | `librarian`, `admin` | `student` và vai trò khác trả 403; chỉ trả dữ liệu vận hành cần thiết |
+| `POST /api/v1/admin/bookings/{booking_id}/cancel` | `librarian`, `admin` | Bỏ giới hạn tự hủy 30 phút của FR-BOOK-06/BR-19 cho thao tác nhân viên; chỉ booking chưa check-in/no-show; lưu người xử lý, thời gian và lý do trong `audit_logs` cùng transaction |
 | `POST /api/v1/bookings/{booking_id}/check-in-token` | Chủ booking đã đăng nhập | Không phải chủ trả 403; kiểm tra trạng thái booking |
 | `POST /api/v1/check-in` | Chủ booking đã đăng nhập | Không phải chủ trả 403; kiểm tra QR và cửa sổ check-in |
+| `POST /api/v1/check-in/librarian` | `librarian` | Sinh viên và vai trò khác trả 403; ghi người xác minh/thời điểm và áp dụng cùng kiểm tra mã, trạng thái booking, cửa sổ giờ |
 | `POST /api/v1/occupancy/rooms/{room_id}/counting-sessions` | `librarian`, `admin` | `student` và vai trò khác trả 403 |
 | `GET /api/v1/dashboard/summary` | PROPOSED: `librarian`, `admin` | Chưa có handler; không tạo endpoint giả để chứng minh phân quyền |
 
 - Thiếu token, sai scheme, token không hợp lệ, hết hạn hoặc đã logout: `401 unauthorized`.
 - Tài khoản không hoạt động: `403 account_inactive`. Sai vai trò: `403 forbidden`.
-- `librarian`/`admin` không tự động được truy cập booking của người khác qua các route dành cho chủ booking. Quyền quản lý mở rộng cần được thiết kế riêng.
+- `librarian`/`admin` không truy cập booking người khác qua route dành cho chủ booking; quyền xem/hủy ngoại lệ chỉ có qua `/admin/bookings`.
 - Booking/check-in đã có dependency đăng nhập và kiểm tra ownership; SEAT-66 giữ nguyên các quy tắc đó, không mặc định cấm thủ thư đặt phòng.
 - Test: `python -m pytest tests/test_authz.py tests/test_auth_otp.py tests/test_mobile_api.py tests/test_counting_session.py -q` từ thư mục backend.
 - Bằng chứng Swagger cần có response thực tế: gọi `GET /api/v1/bookings` không token để nhận 401; gọi endpoint counting-sessions bằng token sinh viên với body `{"initial_count":3}` để nhận 403. Che token trước khi chia sẻ ảnh.
@@ -115,7 +166,7 @@ SRS 1.9, FR-OPT-01 xếp dự báo mật độ 1–2 giờ hoặc thông báo ch
 | FR-SITE-01 | Đã thêm entity `campuses` và `rooms.campus_id` vào schema/migration; contract room mang cả `campus_id` và `campus_code` | Phòng dữ liệu cũ được để `campus_id = null` cho tới khi xác minh CS1/CS3. Phải ánh xạ dữ liệu phòng trước khi bật filter/tổng hợp theo campus; không tự suy ra campus từ `building`. |
 | FR-OCC-01–06, BR-01/02 | Target latest occupancy có số người, chỗ trống, mức đông và trạng thái nguồn; CountEvent có event UUID | API runtime hiện chưa tính occupancy từ event/N0. Target cần phiên đếm, N0/audit, heartbeat, `available_seats`, mức đông và trạng thái tin cậy; không công bố số chính thức khi thiếu baseline. |
 | FR-BOOK-02–06, BR-03/04/18/19 | Booking create/list/get/cancel có khung; request có `participant_count`, response có object `room` để tránh gọi bổ sung từng phòng | Quy tắc 30–120 phút, đặt trước tối đa 7 ngày, buffer 15 phút, 2–6 người, quota một lượt/người/ngày và cutoff hủy 30 phút đã ghi theo SRS 1.9; giá trị tạm nội bộ, cần thư viện xác nhận trước vận hành. |
-| FR-CHK-01–03, BR-05–08 (Should) | Đã đề xuất endpoint phát token QR; token opaque, dùng một lần; đã mô tả cửa sổ check-in và xử lý no-show định kỳ | QR/no-show là Should, không phải điều kiện FR Must. Thời gian chờ mặc định 15 phút dùng `{{NO_SHOW_WAIT_MINUTES}}`, có thể cấu hình; quy tắc tạm chờ xác nhận thư viện. |
+| FR-CHK-01–03, BR-05–08 (Should) | Đã đề xuất endpoint phát token QR; token opaque, dùng một lần; đã mô tả cửa sổ check-in và xử lý no-show định kỳ | QR/no-show là Should, không phải điều kiện FR Must. Runtime hiện đặt mặc định 10 phút qua `CHECKIN_GRACE_MINUTES`/`NOSHOW_TIMEOUT_MINUTES`; SRS 1.9 vẫn ghi 15 phút và cần thư viện xác nhận trước vận hành. |
 | FR-DASH-01/02, BR-10 (Should) | Dashboard summary sơ bộ | Mức độ chi tiết theo phòng/campus/khoảng thời gian, utilization, no-show, mẫu số và quyền tổng hợp cần chốt trước khi triển khai. |
 | FR-ADMIN-01, BR-09/20 | Chưa có endpoint quản trị | Cần operation quản lý phòng/sức chứa/active state, gán vai trò, cấu hình chính sách và audit log; giới hạn cho tài khoản admin được cấp quyền. |
 | FR-OPT-01 | Đã thêm option subscription thông báo | Could, ngoài MVP; channel/threshold/cooldown cần xác nhận. |
@@ -137,11 +188,23 @@ xuất hiện trong kết quả lọc; không suy ra campus từ `building`.
 
 `POST /bookings` body `{"room_id":14,"starts_at":"2026-11-12T02:00:00Z","ends_at":"2026-11-12T03:00:00Z","participant_count":3}` → `201` booking gồm `participant_count` và object `room`. `GET /bookings?from=...&to=...&limit=50&offset=0` → trang booking có nested `room` để giao diện không cần gọi từng phòng. Kiểm tra phòng chuyên đề, thời lượng 30–120 phút, đặt trước tối đa 7 ngày, 2–6 người, tối đa một lượt/người/ngày và cách lượt liền kề 15 phút; xung đột trả `409 booking_conflict`. Các giới hạn nhóm/ngày và buffer là giá trị tạm, phải được thư viện xác nhận. SRS chưa quy định giờ hoạt động; contract không tự áp một khung giờ và đánh dấu chính sách giờ mở cửa là cần xác nhận. Trạng thái lưu: `booked`, `checked_in`, `completed`, `cancelled`, `no_show`.
 
+Booking list/detail responses include `cancellation_reason` for the owner only when
+the booking was cancelled through the librarian/admin route. The admin booking
+list includes the same field for manually cancelled rows. Student self-cancellations
+do not receive this field. In the QR ticket, a manually cancelled booking replaces
+the QR placeholder with the staff cancellation message and reason.
+
 ### Check-in
 
-`POST /bookings/{booking_id}/check-in-token` chỉ cấp cho chủ booking đang `booked`. Sinh 32 byte ngẫu nhiên bằng CSPRNG, mã hóa Base64URL và thêm tiền tố phiên bản `urn:seatsense:check-in:v1:`. QR chứa đúng chuỗi `qr_token`, không nhúng email/tên/số sinh viên. Backend chỉ lưu SHA-256 của token, gắn token với booking và thời hạn; phát token mới vô hiệu token chưa dùng trước đó. Đây là định dạng đề xuất cho FR-CHK (Should). Token chỉ hợp lệ từ `start_time` tới trước `start_time + {{NO_SHOW_WAIT_MINUTES}}`; dùng thành công một lần. `POST /check-in` body `{"booking_id":"bkg_456","qr_token":"urn:seatsense:check-in:v1:<base64url-256-bit-token>"}` → `200 {"booking_id":"bkg_456","status":"checked_in","checked_in_at":"2026-11-12T02:04:00Z"}`. Mã sai/hết hạn, booking hủy/no-show hoặc check-in lặp bị từ chối (`401`/`404`/`409` theo trường hợp).
+`POST /bookings/{booking_id}/check-in-token` chỉ cấp cho chủ booking đang `booked`. QR dùng payload phiên bản, mã booking, hạn dùng, nonce ngẫu nhiên và chữ ký HMAC-SHA256 từ `CHECKIN_QR_SECRET` (tối thiểu 32 ký tự); QR không chứa email, tên hoặc mã sinh viên. Backend lưu SHA-256 của token để thu hồi và bảo đảm dùng một lần; phát QR mới sẽ thu hồi token chưa dùng trước đó. Token hợp lệ từ `start_time` đến trước `start_time + CHECKIN_GRACE_MINUTES` (mặc định 10 phút). `POST /check-in` nhận `{"booking_id":456,"qr_token":"<signed-single-use-token>"}` và trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z"}`. Mã sai/hết hạn trả `401`; booking hủy, ngoài khung giờ hoặc check-in lặp bị từ chối `409`.
 
-Tác vụ nền chạy định kỳ chọn booking còn `booked`, chưa check-in/chưa hủy và đã qua `start_time + {{NO_SHOW_WAIT_MINUTES}}`; cập nhật `no_show` một lần, ghi `no_show_at` và loại booking khỏi tập giữ chỗ để giải phóng phần giờ còn lại. Booking đã check-in không chuyển no-show. Mặc định tạm là 15 phút theo BR-05–08; cấu hình và lịch chạy phải được xác nhận với thư viện trước vận hành thật.
+Luồng dự phòng Q-07: `POST /check-in/librarian` chỉ dành cho role `librarian` (không gồm `admin`). Gửi `{"booking_id":456,"manual_code":"<mã hiển thị cùng QR>"}`; đây là cùng mã check-in dùng một lần. Thành công trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z","verified_by_user_id":27}`. Hệ thống lưu `method="manual"`, `verified_by_user_id` và `checkin_time` trong `check_ins`. Mã sai/hết hạn trả `401`; mã đã dùng, booking không hoạt động hoặc cửa sổ đóng trả `409`. Backend chỉ lưu SHA-256 của mã.
+
+Tác vụ nền SEAT-67 khởi động/dừng cùng lifespan của backend (`backend/main.py`), quét khi khởi động và mỗi `NOSHOW_SCAN_INTERVAL_SECONDS` (30–60 giây, mặc định 30), rồi chuyển nguyên tử các booking đủ điều kiện sang `no_show`. Tác vụ ghi `no_show_at`, `updated_at` theo UTC, log khi chuyển thành công, giữ nguyên khung giờ booking ban đầu và thử lại ở chu kỳ tiếp theo nếu transaction lỗi.
+
+`NOSHOW_TIMEOUT_MINUTES` defaults to `CHECKIN_GRACE_MINUTES` (15 minutes); the values must match and remain in the 1–60 minute range or the backend refuses to start. The task uses SEAT-68 lifecycle state, the SEAT-69 active booking states (`booked`, `checked_in`), and the SEAT-72 check-in marker. After commit, `no_show` bookings no longer block availability for the remaining time. Conditional updates prevent a concurrent check-in or cancellation from being overwritten; only one worker can transition a booking.
+
+Compose passes `NOSHOW_TIMEOUT_MINUTES` and `CHECKIN_GRACE_MINUTES`; `docker compose up` starts the task with the backend. The Compose cycle uses the 30-second default; set `NOSHOW_SCAN_INTERVAL_SECONDS` in the process/container environment to change it (`.env` alone does not pass this variable into the container). The runtime default is 15 minutes, matching the temporary value in SRS 1.9.
 
 ### Dashboard
 
@@ -165,7 +228,9 @@ Sprint 4, chưa được xác nhận trong runtime.
 - Danh sách phòng mục tiêu lọc bằng `GET /api/v1/rooms?campus_code=CS1|CS3`; occupancy lấy theo phòng từ `GET /api/v1/occupancy/rooms/{room_id}/latest`. Phòng hiện có chưa được gán cơ sở khi thiếu dữ liệu xác nhận; không bật lọc chính thức trước khi mapping hoàn tất.
 - Lịch sử occupancy lấy theo phòng và khoảng `start_time`–`end_time`, giới hạn/phân trang theo quy ước chung. Quyền student xem lịch sử chưa chốt.
 
-## Đối chiếu FastAPI OpenAPI sinh từ mã
+## Đối chiếu FastAPI OpenAPI sinh từ mã (ghi nhận lịch sử trước SEAT-89)
+
+Trạng thái CV hiện hành theo inventory và mục Heartbeat SEAT-89 phía trên; các ghi nhận chưa xác thực/chưa có handler dưới đây là lịch sử.
 
 FastAPI sinh schema tại `/openapi.json` và giao diện `/docs`. Đã nạp `backend/main.py` bằng môi trường `.venv` của repo và gọi `app.openapi()` thành công; OpenAPI 3.1.0 hiện có 6 operation: `GET /health`, `GET /health/db`, `GET /api/v1/health`, `GET /api/v1/occupancy/current`, `GET /api/v1/occupancy/rooms/{room_id}/latest`, `POST /api/v1/cv/count-records`. Router rooms, reservations, check-in và dashboard hiện rỗng; auth chưa được đăng ký.
 
@@ -181,7 +246,7 @@ Lưu ý về scope CV: SEAT-34 chốt nhận CountResult batch với idempotency
 2. Chốt role matrix và scope xem dashboard/booking; thêm auth middleware và API key CV.
 3. Chốt token/OTP và Portal SSO dựa trên thông tin trường; không chặn MVP OTP.
 4. Đồng bộ schema/router legacy `reservations` sang target `bookings`; xác nhận pagination, timezone và chính sách xung đột trước khi triển khai.
-5. Xác nhận QR/no-show mặc định 15 phút với thư viện; FR-CHK và dashboard thuộc Should. Giờ hoạt động chưa được SRS quy định, cần quyết định nghiệp vụ trước khi thêm validation.
+5. Xác nhận với thư viện việc runtime đang dùng 10 phút trong khi SRS 1.9 ghi 15 phút; FR-CHK và dashboard thuộc Should. Giờ hoạt động chưa được SRS quy định, cần quyết định nghiệp vụ trước khi thêm validation.
 6. Đã sinh OpenAPI runtime 3.1.0 từ source; lưu snapshot hoặc thêm đối chiếu CI sau khi các route còn thiếu được triển khai.
 
 ---
@@ -998,3 +1063,474 @@ vào nhật ký làm bằng chứng chia sẻ.
 - [ ] Nguồn GET cho giao diện, chuyển bản ghi số đếm/sự kiện, chưa biết/mất kết nối, chu kỳ cập nhật.
 - [ ] Tiêu đề HTTP/biến môi trường chứa khóa, thời gian chờ/chờ tăng dần, tín hiệu hoạt động và giới hạn hàng đợi.
 - [ ] NFR-PRI-01/02 và ví dụ curl được thử với API thực tế sau khi gỡ trở ngại.
+
+## Booking Form API Metadata (2026-11-30)
+
+`POST /api/v1/bookings` accepts optional `student_code` (non-empty ASCII digits)
+and `purpose` (`group`, `research`, `discussion`). New web submissions send both;
+legacy clients may omit them. Responses for create/detail/list return both fields
+(or null for historical bookings). The student code is self-reported metadata,
+not proof of student identity: ownership and authorization use the authenticated
+user ID, never a user ID or student code supplied by the client.
+
+Apply `database/init/017_booking_form_metadata.sql` to existing databases before
+deploying the updated backend. The migration adds nullable columns without
+rewriting or deleting existing booking records.
+
+### SEAT-84: room occupied intervals
+
+Request verified over HTTP on 2026-11-30 against disposable PostgreSQL 16.6:
+`GET /api/v1/rooms/1/availability?date=2026-12-02`.
+For an active booking from `10:00Z` to `11:00Z`, the captured HTTP 200 response is:
+
+```json
+{
+  "room_id": 1,
+  "date": "2026-12-02",
+  "busy_slots": [
+    {
+      "starts_at": "2026-12-02T09:45:00Z",
+      "ends_at": "2026-12-02T11:15:00Z"
+    }
+  ]
+}
+```
+
+- `date` selects a UTC calendar day `[00:00Z, next day 00:00Z)`, not a client-local day. All timestamps are UTC.
+- `busy_slots` contains occupied intervals, unlike the existing `/bookings/availability` response whose `slots` remain free intervals. No frontend contract is changed.
+- Only `booked` and `checked_in` block availability. Cancelled, completed and no-show bookings are excluded. A `booked` row past its check-in grace deadline is treated as expired consistently with `POST /bookings`; this GET does not update the database.
+- Each booking is expanded on both sides using `BOOKING_GAP_MINUTES` (default 15), clipped to the queried day, sorted and merged if intervals overlap or touch. Neighbouring-day bookings whose buffer enters the queried day are included.
+- A candidate `[starts_at, ends_at)` conflicts when it intersects a busy interval; touching an interval boundary is allowed. The query uses the same strict overlap predicate as booking creation. Duration, quota, room capacity and advance-time validation still apply independently to `POST /bookings`.
+- No booking IDs or user information are returned. An empty room returns `"busy_slots": []`; after cancellation, its occupied interval disappears.
+- At most 100 matching active bookings are processed, using a query limit of 101 to detect overflow. Overflow returns HTTP 422 `availability_limit_exceeded` rather than truncating and falsely advertising free time. The merged response therefore has at most 100 intervals.
+- Missing/inactive rooms return HTTP 404 `room_not_found`; `free_area` (including legacy `reading_room`) returns HTTP 422 `room_not_bookable`. Missing, malformed or impossible dates and non-positive room IDs return validation HTTP 422.
+- A valid query date does not guarantee that every instant of its last day can be booked: `POST /bookings` enforces its rolling advance-time limit and requires a future start.
+
+Example error response for a free area:
+
+```json
+{
+  "error": {
+    "code": "room_not_bookable",
+    "message": "This room cannot be reserved"
+  }
+}
+```
+
+#### Verification (2026-11-30)
+
+- The test file runs the same cases on SQLite and, when `SEAT84_TEST_DATABASE_URL` is set, PostgreSQL. PostgreSQL must target a disposable database named `seat84_verify`; each case uses a separate generated schema and the actual `database/init/04_booking.sql` exclusion constraint. Never point test variables at the application database.
+- From `backend`, run `python -m pytest tests/test_room_availability.py -q`: with PostgreSQL configured, **58 passed, 2 skipped**. The two synthetic 100/101 overlapping-row cases run on SQLite only because PostgreSQL correctly forbids those fixtures.
+- Regression command: `python -m pytest tests/test_booking_api.py tests/test_checkin_api.py tests/test_noshow.py -q`: **32 passed**.
+- On a separately seeded disposable PostgreSQL database, run `python -m pytest tests/test_booking_concurrency.py -q -s` with `BOOKING_TEST_DATABASE_URL`: **2 passed**. Eight concurrent creates yielded one HTTP 201 and seven HTTP 409 responses; cancellation and no-show released their intervals, while reactivating conflicting bookings hit the database constraint.
+- Actual HTTP roundtrip with a temporary test account/session: empty `busy_slots` -> POST booking HTTP 201 -> interval `09:45Z`..`11:15Z` -> DELETE booking HTTP 204 -> empty `busy_slots`. The free-area and missing-room requests returned HTTP 422 `room_not_bookable` and HTTP 404 `room_not_found`.
+- Swagger was exercised with real GET requests, not just generated example values. Screenshots `seat84-swagger-200.jpg` and `seat84-swagger-422.jpg` are local review artifacts outside the repository; nothing has been uploaded to Jira or a pull request.
+- The earlier full-suite run reproduced 26 failures on the original code as well (SMTP, occupancy, check-in and legacy rooms tests). They are outside SEAT-84; the full backend suite is not claimed to be green.
+
+### SEAT-85: normalized room occupancy
+
+Implemented for `GET /api/v1/occupancy/rooms/{room_id}/latest` and each room
+in `GET /api/v1/occupancy/rooms/status`. This section supersedes the proposed
+room-latest response above; `/occupancy/current` keeps its legacy vocabulary.
+
+Shared fields (example for a confirmed capacity of 40 with 45 people):
+
+```json
+{
+  "data_status": "fresh",
+  "crowd_level": "high",
+  "available_seats": 0,
+  "over_capacity": true,
+  "recorded_at": "2026-11-30T10:00:00Z"
+}
+```
+
+- `data_status`: `fresh`, `stale`, `offline`, or `insufficient`.
+- Missing baseline, unconfirmed capacity or nonpositive capacity takes precedence:
+  `insufficient`, with null seats, crowd level and over-capacity.
+- Otherwise the latest device event reporting `offline`/`error` means `offline`.
+  Age at least `device_offline_seconds` (90s default) also means `offline`;
+  age at least `occupancy_stale_seconds` (30s default) means `stale`.
+- Age uses `recorded_at`, the latest valid room-session crossing or webcam
+  observation time, falling back to the operator's baseline time. Receipt time
+  alone cannot refresh old observations. Times are returned as UTC timestamps.
+- `crowd_level` is `low` at or below `occupancy_sparse_threshold` (0.5),
+  `medium` above that and below `occupancy_crowded_threshold` (0.8), and
+  `high` at or above the crowded threshold. Keep low < crowded and stale < offline.
+- `available_seats = max(0, capacity - count)`; `over_capacity = count > capacity`.
+  Stale/offline values remain the last known counts, not live estimates.
+- `estimated_occupancy` (detail route) and `is_stale` (both routes) are deprecated
+  but retained for one sprint. Remove only after Web/Android consumers migrate.
+  `occupancy_status` remains a compatibility alias of `data_status`.
+- Existing envelopes, room metadata, diagnostic fields and `updated_at`/
+  `received_at` remain available. No Jira/PR evidence is published automatically.
+
+### SEAT-90: room administration and audit trail
+
+All paths use `/api/v1`. Mutations require an active account with the `admin`
+role from the database, not a role or actor supplied in the request. Ordinary
+students and librarians receive HTTP 403 on both mutations. Missing, invalid,
+expired or revoked Bearer tokens return HTTP 401; inactive accounts return 403.
+
+#### POST /api/v1/rooms
+
+Request:
+
+```json
+{
+  "code": "CS1-TOPIC-90",
+  "name": "Topic room 90",
+  "room_type": "topic_room",
+  "capacity": 12,
+  "campus_code": "CS1"
+}
+```
+
+HTTP 201 response:
+
+```json
+{
+  "id": 90,
+  "code": "CS1-TOPIC-90",
+  "name": "Topic room 90",
+  "room_type": "topic_room",
+  "capacity": 12,
+  "campus_code": "CS1",
+  "building": null,
+  "location": null,
+  "is_active": true,
+  "status": "active"
+}
+```
+
+- All five request fields are required. Unknown fields are rejected.
+- Code/name are trimmed, nonblank strings of at most 50/150 characters.
+  Code is unique across all rooms, including closed rooms.
+- Capacity is a JSON integer in `1..2147483647`, not a boolean or numeric string.
+- Room type is `free_area` or `topic_room`. Only topic rooms can be booked.
+- Campus code is `CS1` or `CS3`, mapped to an existing active campus.
+- Invalid fields return HTTP 422 `validation_error`. A missing/inactive campus
+  returns 422 `campus_unavailable`; duplicate code returns 409
+  `room_code_conflict`, including concurrent duplicate inserts.
+- Creation uses the existing database default for `capacity_confirmed` (false).
+  This API does not bypass the separate capacity-confirmation prerequisite
+  for publishing official occupancy metrics.
+
+#### PATCH /api/v1/rooms/{room_id}
+
+Request:
+
+```json
+{
+  "name": "Updated topic room",
+  "capacity": 20,
+  "status": "closed"
+}
+```
+
+HTTP 200 response:
+
+```json
+{
+  "id": 90,
+  "code": "CS1-TOPIC-90",
+  "name": "Updated topic room",
+  "room_type": "topic_room",
+  "capacity": 20,
+  "campus_code": "CS1",
+  "building": null,
+  "location": null,
+  "is_active": false,
+  "status": "closed"
+}
+```
+
+- Supply at least one of `name`, `capacity`, `status`; omitted fields do not
+  change. Explicit nulls and all other fields (including code, type, campus,
+  `is_active` and actor) are rejected with HTTP 422.
+- Status uses the existing database vocabulary: `active`, `maintenance`,
+  `closed`. Use `closed` to discontinue a room; `maintenance` is temporary.
+  Updating status synchronizes `is_active` to `status == "active"`.
+- Inactive rooms can be updated/reactivated by admin. A missing room returns
+  HTTP 404 `room_not_found`; a nonpositive room ID returns HTTP 422.
+- Both maintenance and closed rooms disappear from the public active-room
+  list/detail. Their bookings remain accessible to their owners through the
+  existing booking list/detail endpoints. Booking statuses are not changed.
+- There is no room DELETE operation (HTTP 405). No room, booking, raw CV event
+  or occupancy snapshot is deleted or rewritten by these mutations.
+- Capacity changes affect subsequent live calculations and booking validation.
+  Saved `occupancy_records` retain their original count, seats, crowd level,
+  over-capacity flag and timestamp; no historical recalculation is performed.
+- Each actual change is recorded atomically with its room update. If writing
+  the room or audit entry fails, both roll back (HTTP 503
+  `database_unavailable`). A valid no-op PATCH returns 200 without an extra log.
+  Updates lock the room row to serialize concurrent administrative changes.
+
+#### GET /api/v1/admin/audit-logs
+
+Requires `librarian` or `admin`; other active roles receive HTTP 403.
+Query: `limit` (default 50, range 1..100), `offset` (default 0, nonnegative),
+optional positive integer `room_id`. Invalid query values return HTTP 422.
+
+Example: `GET /api/v1/admin/audit-logs?room_id=90&limit=10&offset=0`
+
+HTTP 200 response (shortened snapshots for readability):
+
+```json
+{
+  "items": [
+    {
+      "log_id": 2,
+      "actor_id": 1,
+      "action": "update_room",
+      "entity_type": "room",
+      "entity_id": 90,
+      "changes": {
+        "before": {"id": 90, "capacity": 12, "status": "active", "is_active": true},
+        "after": {"id": 90, "capacity": 20, "status": "closed", "is_active": false}
+      },
+      "created_at": "2026-11-30T10:00:00Z"
+    }
+  ],
+  "limit": 10,
+  "offset": 0,
+  "total": 1
+}
+```
+
+- Actual room audit snapshots contain all fields shown in the mutation
+  response, with the stored room type and stored `is_active` flag. Creation
+  uses `action="create_room"`, `before=null`; updates use `action="update_room"`.
+- Actor is the authenticated admin's user ID. Timestamp is generated by the
+  backend and returned as UTC. Legacy nullable actor/entity/changes remain
+  readable; client IP, free-text details and authentication secrets are not
+  included in this response.
+- Without `room_id`, the endpoint returns all audit entities. With `room_id`,
+  it matches both `entity_type="room"` and `entity_id`, not unrelated entities
+  sharing the same numeric ID.
+- Results sort by `created_at DESC, log_id DESC`. `total` counts all matching
+  entries before pagination. Unknown room filters/out-of-range offsets return
+  an empty `items` array rather than HTTP 404.
+
+#### Verification
+
+From the repository root:
+
+```sh
+python -m pytest backend/tests/test_room_admin.py -q
+```
+
+Tests use an isolated SQLite database with foreign keys enabled. Set
+`SEAT90_TEST_DATABASE_URL` to additionally run the same cases on PostgreSQL.
+It must target a disposable database named `seat90_verify`; each case creates
+and removes its own generated schema. Never point this variable at the
+application database. No production data or migrations are modified by tests.
+Existing tables support SEAT-90 without a new schema migration.
+
+Verified on 2026-11-30:
+
+- SEAT-90: SQLite **91 passed, 2 skipped** (PostgreSQL-only concurrency cases);
+  PostgreSQL **93 passed**, including concurrent duplicate-code conflicts and
+  serialized updates with a complete before/after audit chain.
+- Related regression tests (room admin, authz, room availability, occupancy
+  status/counting sessions, bookings, check-in and no-show):
+  **236 passed, 32 skipped** without optional PostgreSQL variables.
+- Full backend suite: **315 passed, 40 skipped, 26 failed**. The same 26 failing
+  tests reproduce on the unchanged base `dd9cbcc` (**224 passed, 38 skipped**);
+  these cover existing SMTP, CV/occupancy, check-in and legacy room tests.
+- Swagger/OpenAPI security and error schemas are covered by automated tests.
+  Swagger/Adminer screenshots have not been collected; no evidence has been
+  uploaded to Jira or a pull request.
+
+### SEAT-98: Read-only Vietnamese chat assistant
+
+#### Authentication and configuration
+
+`POST /api/v1/chat` is authenticated with the existing `get_current_user`
+dependency. Send `Authorization: Bearer <access_token>` from the normal login
+flow. The current implementation validates opaque bearer sessions in the
+database, not JWT claims; this feature does not introduce a second auth system.
+SEAT-98's Jira goal explicitly mentions JWT, whereas SRS 1.9 FR-AUTH-02 and
+NFR-SEC-01 require login sessions and permission checks without specifying a
+token format. This is an unresolved acceptance point, not evidence that the JWT
+requirement is fulfilled. Keep the shared auth unchanged until the project owner
+confirms whether to accept existing sessions or scope a coordinated JWT change.
+An invalid, expired, revoked or absent token returns `401`; an inactive account
+returns `403`. Authentication is required even when chat is disabled.
+
+Chat is opt-in and disabled by default. Backend-only variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CHAT_ENABLED` | `false` | Explicit feature switch |
+| `LLM_API_KEY` | empty | `SecretStr`, excluded from Settings repr; local `.env`/secret store only |
+| `LLM_MODEL` | `gpt-4.1-mini` | OpenAI Chat Completions model with strict function calling |
+| `CHAT_RATE_LIMIT_PER_MINUTE` | `15` | Sliding 60-second limit per authenticated account, range 1–120 |
+| `CHAT_TIMEOUT_SECONDS` | `15` | Shared LLM time budget for one chat turn, range 1–60 seconds |
+
+Compose passes these variables only to the backend. Never use `VITE_*` for the
+LLM key. Missing/blank key while enabled returns `503 chat_unavailable`; disabled
+chat returns `503 chat_disabled`. No real key belongs in `.env.example`.
+
+The provider origin is fixed to `https://api.openai.com/v1/chat/completions`;
+model/tool arguments cannot choose URLs. Redirects and environment proxy
+inheritance are disabled. Requests set `store=false` and use bounded output.
+There are no automatic retries, at most three model exchanges, at most eight
+tool calls in total, and at most 256 KiB per provider response. The shared
+deadline is checked between exchanges and response chunks; HTTPX timeouts also
+bound individual network operations. It is not a hard wall-clock deadline for
+database queries or an operating-system interrupt for in-flight network reads.
+
+The rate limiter is thread-safe **within one backend process**, matching the
+current single-worker Compose command. Its window survives neither restarts nor
+multiple workers/replicas. A shared store/atomic distributed limiter is required
+before scaling out; do not claim cluster-wide enforcement. Failed LLM attempts
+consume quota; disabled/unconfigured chat and invalid input do not call the LLM.
+`429` includes `Retry-After` seconds.
+
+#### Request
+
+```json
+{
+  "message": "Tra chỗ trống khu tự học ở CS1 giúp tôi.",
+  "history": [
+    {"role": "user", "content": "Tôi muốn tìm chỗ học."},
+    {"role": "assistant", "content": "Bạn muốn tra ở cơ sở nào?"}
+  ]
+}
+```
+
+- `message`: required string, trimmed, 1–500 characters.
+- `history`: optional array, default `[]`, at most **10 individual messages**
+  (not 10 user/assistant pairs). Send the most recent context in chronological
+  order. Each `content` is trimmed and limited to 1–4,000 characters; clients
+  should truncate longer previous answers before sending them back.
+- Only `user` and `assistant` roles are accepted. `system`, `tool`,
+  `tool_calls`, client identity/role fields and all other unknown request fields
+  are rejected. History is untrusted context, never evidence of permission or
+  current occupancy.
+- This endpoint is stateless: it does not persist chat history.
+
+#### Allowed tools and data ownership
+
+| Tool | Arguments | Behavior |
+| --- | --- | --- |
+| `get_rooms_and_occupancy` | `campus_code?: CS1/CS3`, `room_type?: free_area/topic_room` | Reuses `OccupancyService.current_room_counts`; active, non-maintenance rooms only; normalizes legacy types |
+| `get_room_availability` | positive integer `room_id`, ISO `date` | Reuses SEAT-84 `BookingService.occupied_intervals`; UTC calendar day, occupied intervals including configured buffer |
+| `get_my_bookings` | none | Reuses `BookingService.list_for_user` with server-owned current user ID; read-only, no no-show transitions |
+| `get_librarian_summary` | none | Only advertised to `librarian`/`admin`; dispatcher independently checks role; aggregates room data statuses and a seat total only if every included room is fresh |
+
+Tool parameters use strict JSON schemas with `additionalProperties=false`.
+Optional filter arguments can be omitted internally or set to null by strict
+function calling. No tool accepts `user_id`, `role`, SQL, URLs or write actions.
+Malformed/unknown tools are rejected before execution. A student attempting the
+staff tool receives `403 forbidden`, including if the LLM returns that call
+despite it not being registered. The summary does not include student identities.
+
+Room and personal booking lists contain at most 20 items per distinct query,
+with explicit truncation notices and links to the full application views.
+Availability follows SEAT-84's 100-interval limit, supported room types, date
+window, no-show rules and buffer. An empty `busy_slots` array does **not** prove
+the library is open all day; do not invent opening hours.
+
+#### Response and server-enforced guardrails
+
+The following is a **synthetic example**, not live library occupancy:
+
+```json
+{
+  "answer": "A101 — Reading room: 32 chỗ trống (ước tính từ phiên đếm đã xác nhận).",
+  "suggested_actions": [
+    {"type": "view_room", "label": "Xem phòng", "url": "/rooms/1", "room_id": 1, "date": null}
+  ],
+  "room_links": [
+    {
+      "room_id": 1,
+      "label": "A101 — Reading room",
+      "url": "/rooms/1",
+      "data_status": "fresh",
+      "available_seats": 32,
+      "recorded_at": "2026-12-02T03:00:00Z"
+    }
+  ],
+  "warnings": [],
+  "tools_used": ["get_rooms_and_occupancy"]
+}
+```
+
+`answer` is plain text, not executable HTML. Render all labels/answers as text,
+not raw HTML. Links and actions are generated by the backend from validated room
+IDs; never accept a provider-generated URL. Actions are navigation only:
+
+| `type` | `url` | Additional fields |
+| --- | --- | --- |
+| `view_room` | `/rooms/{room_id}` | `room_id` |
+| `view_availability` | `/rooms/{room_id}` | `room_id`, ISO UTC `date`; client can use these to load availability |
+| `view_my_bookings` | `/my-bookings` | none |
+| `view_librarian_bookings` | `/librarian/bookings` | none |
+
+Room links from an availability-only lookup have null `data_status`,
+`available_seats`, and `recorded_at`: availability is not occupancy evidence.
+
+The LLM selects read-only tools; **its free-form final text is not returned**.
+The backend builds the answer, facts and links from validated tool results using
+server-owned Vietnamese templates. This deliberately favors grounded facts over
+unverified fluent synthesis. Without a tool result, the response is a fixed
+scope/clarification message plus the trusted FAQ, never an invented data answer.
+Therefore a successful HTTP response does not by itself prove the model selected
+the right tool: live model routing must also be verified before production use.
+
+- `fresh`: current seat estimate comes from the counting service and confirmed
+  capacity; preserve the service timestamp.
+- `insufficient` / `offline`: answer contains
+  **"hiện chưa đủ dữ liệu chính thức"**; seat and people counts are null in both
+  model tool data and response links. Do not fall back to historical numbers.
+- `stale`: warn that data is old; do not expose a current seat/people estimate.
+- Staff totals are null unless all included rooms are fresh. Partial totals are
+  not presented as whole-library availability.
+- FAQs use configured duration/advance/gap/cancellation/check-in values, defaulting
+  to 30–120 minutes, 7 days, 15-minute buffer, cancellation at least 30 minutes
+  before the start, and check-in before start + 15 minutes. They explicitly
+  identify these as provisional internal rules pending library confirmation.
+  Backup-code guidance directs the user to their booking/staff; chat never issues
+  or retrieves QR tokens/backup codes.
+
+The provider receives the supplied question/history, server FAQ and minimal tool
+results needed for this turn. A personal booking tool result includes only that
+account's booking IDs, room IDs, times and status, not email, student code,
+purpose, session tokens, QR tokens or keys. The server LLM key appears only in the
+provider Authorization header. Users should not paste secrets into messages or
+history; provider usage/privacy review is required before enabling the feature
+for real accounts.
+
+#### Errors
+
+All errors follow `{"error":{"code":"...","message":"..."}}` (validation can also
+include `details`). Provider bodies, keys and headers are not reflected in errors.
+
+| HTTP | Codes / condition |
+| --- | --- |
+| `400` | `malformed_json` |
+| `401` | `unauthorized` |
+| `403` | `account_inactive`, `forbidden` |
+| `422` | `validation_error` for message/history |
+| `429` | `chat_rate_limit_exceeded`, with `Retry-After` |
+| `502` | `chat_llm_invalid_response`, `chat_tool_limit` |
+| `503` | `chat_disabled`, `chat_unavailable`, `chat_llm_unavailable`, `database_unavailable` |
+| `504` | `chat_timeout` |
+
+Room/date domain errors returned by an executed tool become a safe explanatory
+`200` chat answer without invented data or room suggestions, not a raw provider
+or SQL error.
+
+#### Verification
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest backend/tests/test_chat_api.py -q
+```
+
+Tests use isolated SQLite with real bearer-session validation and actual
+occupancy/booking services. Only provider HTTP is mocked; no API key, external
+LLM call, application database or Jira write is needed. These tests do not
+replace SEAT-101's broader chatbot acceptance/security testing or a live-model
+smoke test after credentials and privacy approval are available.

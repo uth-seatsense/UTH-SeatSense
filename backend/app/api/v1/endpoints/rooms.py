@@ -1,14 +1,73 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_roles
 from app.api.errors import api_error
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.campus import Campus
 from app.models.room import Room
-from app.schemas.room import RoomListResponse, RoomRead
+from app.models.user import User
+from app.schemas.booking import RoomAvailabilityRead
+from app.schemas.cv_count import ErrorEnvelope
+from app.schemas.room import (
+    RoomAdminRead,
+    RoomCreate,
+    RoomListResponse,
+    RoomRead,
+    RoomUpdate,
+)
+from app.services.booking_service import BookingError, BookingService
+from app.services.room_service import RoomService
 
 router = APIRouter()
+
+
+@router.post(
+    "",
+    response_model=RoomAdminRead,
+    status_code=201,
+    summary="Create a room (admin only)",
+    responses={
+        400: {"model": ErrorEnvelope, "description": "Malformed JSON"},
+        401: {"model": ErrorEnvelope, "description": "Invalid bearer token"},
+        403: {"model": ErrorEnvelope, "description": "Admin role required"},
+        409: {"model": ErrorEnvelope, "description": "Room code already exists"},
+        422: {"model": ErrorEnvelope, "description": "Invalid room or campus"},
+        503: {"model": ErrorEnvelope, "description": "Database unavailable"},
+    },
+)
+def create_room(
+    payload: RoomCreate,
+    user: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> RoomAdminRead:
+    return RoomService.create(db, payload, actor_id=user.user_id)
+
+
+@router.patch(
+    "/{room_id}",
+    response_model=RoomAdminRead,
+    summary="Update or deactivate a room (admin only)",
+    responses={
+        400: {"model": ErrorEnvelope, "description": "Malformed JSON"},
+        401: {"model": ErrorEnvelope, "description": "Invalid bearer token"},
+        403: {"model": ErrorEnvelope, "description": "Admin role required"},
+        404: {"model": ErrorEnvelope, "description": "Room not found"},
+        422: {"model": ErrorEnvelope, "description": "Invalid room update"},
+        503: {"model": ErrorEnvelope, "description": "Database unavailable"},
+    },
+)
+def update_room(
+    payload: RoomUpdate,
+    room_id: int = Path(gt=0),
+    user: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> RoomAdminRead:
+    return RoomService.update(db, room_id, payload, actor_id=user.user_id)
 
 
 def _room_type(room_type: str) -> str:
@@ -38,6 +97,7 @@ def list_rooms(
     offset: int = Query(default=0, ge=0),
     campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
     room_type: str | None = Query(default=None, pattern=r"^(free_area|topic_room)$"),
+    topic_rooms_only: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> RoomListResponse:
     query = (
@@ -61,6 +121,17 @@ def list_rooms(
         }[room_type]
         query = query.where(Room.room_type.in_(legacy_types))
         count_query = count_query.where(Room.room_type.in_(legacy_types))
+    if topic_rooms_only:
+        query = query.where(Room.room_type.in_(("topic_room", "group_study_room")))
+        count_query = count_query.where(
+            Room.room_type.in_(("topic_room", "group_study_room"))
+        )
+    elif room_type == "topic_room":
+        # The public booking catalog only exposes rooms marked as topic rooms.
+        query = query.where(Room.room_type.in_(("topic_room", "group_study_room")))
+        count_query = count_query.where(
+            Room.room_type.in_(("topic_room", "group_study_room"))
+        )
 
     total = db.scalar(count_query) or 0
     rows = db.execute(
@@ -72,6 +143,38 @@ def list_rooms(
         offset=offset,
         total=total,
     )
+
+
+@router.get(
+    "/{room_id}/availability",
+    response_model=RoomAvailabilityRead,
+    summary="Get occupied room intervals (UTC)",
+    description=(
+        "Return merged busy intervals for a UTC calendar day. Active bookings "
+        "include BOOKING_GAP_MINUTES on both sides (default 15), clipped to "
+        "the day. This endpoint does not return free slots or booking owners."
+    ),
+    responses={
+        404: {"model": ErrorEnvelope, "description": "Room not found or inactive"},
+        422: {
+            "model": ErrorEnvelope,
+            "description": "Invalid query, non-bookable room, date or interval limit",
+        },
+        503: {"model": ErrorEnvelope, "description": "Database unavailable"},
+    },
+)
+def get_room_availability(
+    room_id: int = Path(gt=0),
+    day: date = Query(alias="date"),
+    db: Session = Depends(get_db),
+) -> RoomAvailabilityRead:
+    try:
+        slots = BookingService(settings).occupied_intervals(
+            db, room_id=room_id, day=day
+        )
+    except BookingError as error:
+        raise api_error(error.status_code, error.code, error.message) from None
+    return RoomAvailabilityRead(room_id=room_id, date=day, busy_slots=slots)
 
 
 @router.get("/{room_id}", response_model=RoomRead)

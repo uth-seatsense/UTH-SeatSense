@@ -1,10 +1,13 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from sqlalchemy.engine import URL
 
 
 class Settings(BaseSettings):
     app_name: str = "UTH-SeatSense API"
+    app_env: str = "production"
+    dev_test_otp: SecretStr | None = Field(default=None, repr=False)
+    dev_test_librarian_email: str = "librarian-test@ut.edu.vn"
     database_url: str | None = Field(default=None, repr=False)
     database_host: str | None = None
     database_port: int = Field(default=5432, ge=1, le=65535)
@@ -14,6 +17,7 @@ class Settings(BaseSettings):
     cv_service_url: str = "http://localhost:8001"
     cv_ingest_api_key: SecretStr | None = Field(default=None, repr=False)
     occupancy_crowded_threshold: float = Field(default=0.8, ge=0.0, le=1.0)
+    occupancy_sparse_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     occupancy_stale_seconds: int = Field(default=30, ge=1)
     device_offline_seconds: int = Field(default=90, ge=1)
     allowed_email_domains: str = ""
@@ -35,11 +39,24 @@ class Settings(BaseSettings):
     booking_gap_minutes: int = Field(default=15, ge=0, le=120)
     booking_cancel_cutoff_minutes: int = Field(default=30, ge=0, le=1440)
     checkin_grace_minutes: int = Field(default=15, ge=1, le=60)
+    llm_api_key: SecretStr | None = Field(default=None, repr=False)
+    llm_model: str = Field(default="gpt-4.1-mini", min_length=1, max_length=100)
+    chat_enabled: bool = False
+    chat_rate_limit_per_minute: int = Field(default=15, ge=1, le=120)
+    chat_timeout_seconds: float = Field(default=15, ge=1, le=60)
 
     occupancy_low_threshold: float = Field(default=0.30, ge=0, le=1)
     occupancy_high_threshold: float = Field(default=0.70, ge=0, le=1)
 
     model_config = SettingsConfigDict(extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_occupancy_thresholds(self):
+        if self.occupancy_sparse_threshold >= self.occupancy_crowded_threshold:
+            raise ValueError("occupancy_sparse_threshold must be below occupancy_crowded_threshold")
+        if self.occupancy_stale_seconds >= self.device_offline_seconds:
+            raise ValueError("occupancy_stale_seconds must be below device_offline_seconds")
+        return self
 
     def email_domain_allowlist(self) -> frozenset[str]:
         return frozenset(

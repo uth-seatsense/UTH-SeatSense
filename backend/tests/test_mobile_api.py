@@ -184,7 +184,11 @@ def test_room_booking_owner_limit_and_room_conflict(
     ]
     assert rooms.json()["items"][0]["campus_code"] == "CS1"
 
-    starts_at = datetime.now(timezone.utc) + timedelta(hours=2)
+    # Keep both booking attempts on one UTC calendar day even when tests run
+    # near midnight; this case is specifically checking the daily limit.
+    starts_at = (datetime.now(timezone.utc) + timedelta(days=1)).replace(
+        hour=10, minute=0, second=0, microsecond=0
+    )
     ends_at = starts_at + timedelta(minutes=60)
     payload = {
         "room_id": 2,
@@ -202,7 +206,7 @@ def test_room_booking_owner_limit_and_room_conflict(
         json={**payload, "room_id": 1},
         headers=owner_headers,
     )
-    assert free_area.status_code == 409
+    assert free_area.status_code == 422
     assert free_area.json()["error"]["code"] == "room_not_bookable"
 
     daily_limit = client.post(
@@ -211,7 +215,8 @@ def test_room_booking_owner_limit_and_room_conflict(
               "ends_at": (ends_at + timedelta(hours=2)).isoformat()},
         headers=owner_headers,
     )
-    assert daily_limit.status_code == 409
+    assert daily_limit.status_code == 422
+    assert daily_limit.status_code == 422
     assert daily_limit.json()["error"]["code"] == "daily_limit_exceeded"
 
     other_token = _login(client, sent_codes, "other@uth.edu.vn")

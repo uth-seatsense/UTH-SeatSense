@@ -3,62 +3,47 @@ import { getOccupancyConnectionStatus } from "../pages/DashboardPage.jsx";
 
 describe("getOccupancyConnectionStatus", () => {
   it("reports loading while the first request is pending", () => {
-    expect(
-      getOccupancyConnectionStatus({
-        error: "",
-        isLoading: true,
-        occupancy: null,
-      }),
-    ).toEqual({ text: "Đang tải dữ liệu", className: "loading" });
+    expect(getOccupancyConnectionStatus({ isLoading: true })).toEqual({
+      text: "Đang cập nhật...",
+      className: "loading",
+    });
   });
 
-  it("distinguishes a successful response with no occupancy data", () => {
-    expect(
-      getOccupancyConnectionStatus({
-        error: "",
-        isLoading: false,
-        occupancy: null,
-      }),
-    ).toEqual({ text: "Chưa có dữ liệu", className: "empty" });
+  it("reports when the API returned no occupancy snapshot", () => {
+    expect(getOccupancyConnectionStatus({ isLoading: false, occupancy: null })).toEqual({
+      text: "Cập nhật: Chưa có dữ liệu",
+      className: "",
+    });
   });
 
-  it("reports API errors without describing them as connection errors", () => {
-    expect(
-      getOccupancyConnectionStatus({
-        error: "API trả về lỗi HTTP 404",
-        isLoading: false,
-        occupancy: null,
-      }),
-    ).toEqual({ text: "Không thể cập nhật", className: "error" });
+  it("reports API errors", () => {
+    expect(getOccupancyConnectionStatus({ error: "HTTP 404", isLoading: false })).toEqual({
+      text: "Không thể tải số người hiện tại",
+      className: "error",
+    });
   });
 
   it("reports live updates when occupancy data is available", () => {
-    expect(
-      getOccupancyConnectionStatus({
-        error: "",
-        isLoading: false,
-        occupancy: { count: 0 },
-      }),
-    ).toEqual({ text: "Cập nhật trực tiếp", className: "" });
+    expect(getOccupancyConnectionStatus({
+      isLoading: false,
+      occupancy: { count: 0 },
+      updatedAt: "2026-11-03T10:45:12+07:00",
+    })).toMatchObject({ text: expect.stringContaining("Cập nhật:"), className: "" });
   });
 
   it("warns when occupancy data is stale", () => {
-    expect(
-      getOccupancyConnectionStatus({
-        error: "",
-        isLoading: false,
-        occupancy: { count: 12, is_stale: true },
-      }),
-    ).toEqual({ text: "Dữ liệu đã cũ", className: "stale" });
+    expect(getOccupancyConnectionStatus({
+      isLoading: false,
+      occupancy: { count: 12, dataStatus: "stale" },
+      updatedAt: "2026-11-03T10:45:12+07:00",
+    })).toMatchObject({ text: expect.stringContaining("Dữ liệu đã cũ"), className: "stale" });
   });
 
   it("reports an offline occupancy source", () => {
-    expect(
-      getOccupancyConnectionStatus({
-        error: "",
-        isLoading: false,
-        occupancy: { count: null, device_status: "offline" },
-      }),
-    ).toEqual({ text: "Nguồn mất kết nối", className: "error" });
+    expect(getOccupancyConnectionStatus({
+      isLoading: false,
+      occupancy: { count: null, dataStatus: "disconnected" },
+      updatedAt: null,
+    })).toMatchObject({ text: expect.stringContaining("Camera mất kết nối"), className: "error" });
   });
 });

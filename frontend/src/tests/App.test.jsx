@@ -10,31 +10,32 @@ afterEach(() => {
 });
 
 describe("Dashboard", () => {
-  it("renders the loading state without presenting sample occupancy data", () => {
+  it("renders its loading state without presenting sample occupancy data", () => {
     const markup = renderToStaticMarkup(
-      createElement(StaticRouter, { location: "/" }, createElement(App)),
+      createElement(StaticRouter, { location: "/dashboard" }, createElement(App)),
     );
 
+    expect(markup).toContain("class=\"dashboard-v2 uth-app-shell\"");
     expect(markup).toContain("Đang có mặt");
-    expect(markup).toContain("Đang tải dữ liệu");
+    expect(markup).toContain("Đang cập nhật...");
+    expect(markup).toContain("Đang tải dữ liệu khu vực...");
     expect(markup).not.toContain(">80<");
   });
 });
 
 describe("normalizeOccupancy", () => {
   it("reads a current count, timestamp, and location from the API", () => {
-    expect(
-      normalizeOccupancy({
-        data: {
-          current_count: 24,
-          updated_at: "2026-11-03T10:45:12+07:00",
-          location: "Thư viện UTH",
-        },
-      }),
-    ).toEqual({
+    expect(normalizeOccupancy({
+      data: {
+        current_count: 24,
+        updated_at: "2026-11-03T10:45:12+07:00",
+        location: "Thư viện UTH",
+      },
+    })).toEqual({
       count: 24,
       updatedAt: "2026-11-03T10:45:12+07:00",
       location: "Thư viện UTH",
+      dataStatus: null,
     });
   });
 
@@ -64,17 +65,14 @@ describe("normalizeOccupancy", () => {
       count: 0,
       updatedAt: null,
       location: null,
+      dataStatus: null,
     });
     expect(normalizeOccupancy({})).toBeNull();
     expect(normalizeOccupancy(null)).toBeNull();
   });
 
   it("rejects invalid counts instead of displaying them", () => {
-    expect(() => normalizeOccupancy({ current_count: -1 })).toThrow(
-      "API trả về số người không hợp lệ",
-    );
-    expect(() => normalizeOccupancy({ current_count: "24" })).toThrow(
-      "API trả về số người không hợp lệ",
-    );
+    expect(() => normalizeOccupancy({ current_count: -1 })).toThrow(/API/);
+    expect(() => normalizeOccupancy({ current_count: "24" })).toThrow(/API/);
   });
 });

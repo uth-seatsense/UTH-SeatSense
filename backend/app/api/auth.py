@@ -16,6 +16,8 @@ from app.schemas.auth import (
     OtpRequest,
     OtpRequestResponse,
     TokenResponse,
+    ProfileUpdate,
+    NotificationPreferences,
 )
 from app.services.auth_service import (
     AuthService,
@@ -93,6 +95,7 @@ def verify_login_otp(
             email=user.email,
             display_name=user.display_name,
             role=user.role,
+            student_code=user.student_code,
         ),
     )
 
@@ -114,4 +117,37 @@ def get_me(user: User = Depends(get_current_user)) -> AuthUser:
         email=user.email,
         display_name=user.display_name,
         role=user.role,
+        student_code=user.student_code,
     )
+
+
+@router.patch("/me", response_model=AuthUser)
+def update_me(
+    payload: ProfileUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AuthUser:
+    user.display_name = payload.display_name
+    user.student_code = payload.student_code
+    user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(user)
+    return get_me(user)
+
+
+@router.get("/me/preferences", response_model=NotificationPreferences)
+def get_preferences(user: User = Depends(get_current_user)) -> NotificationPreferences:
+    return NotificationPreferences(reminder=user.notify_reminder, release=user.notify_release)
+
+
+@router.patch("/me/preferences", response_model=NotificationPreferences)
+def update_preferences(
+    payload: NotificationPreferences,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NotificationPreferences:
+    user.notify_reminder = payload.reminder
+    user.notify_release = payload.release
+    user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return get_preferences(user)

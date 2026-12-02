@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,16 +12,42 @@ from app.models.booking import Booking
 from app.models.campus import Campus
 from app.models.room import Room
 from app.models.user import User
-from app.schemas.booking import BookingCreate, BookingListResponse, BookingRead
+from app.schemas.booking import (
+    AvailabilityRead,
+    BookingCreate,
+    BookingListResponse,
+    BookingRead,
+)
 from app.schemas.checkin import CheckInTokenRead
 from app.schemas.room import RoomRead
-from app.services.booking_service import BookingError, BookingService
+from app.services.booking_service import (
+    BookingError,
+    BookingService,
+    staff_cancellation_reasons,
+)
 from app.services.checkin_service import CheckInService
 
 router = APIRouter()
 
 
-def _booking_read(db: Session, booking: Booking) -> BookingRead:
+@router.get("/availability", response_model=AvailabilityRead)
+def get_availability(
+    room_id: int = Query(gt=0),
+    day: date = Query(alias="date"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AvailabilityRead:
+    del user
+    try:
+        slots = BookingService(settings).availability(db, room_id=room_id, day=day)
+    except BookingError as error:
+        _raise_booking_error(error)
+    return AvailabilityRead(room_id=room_id, date=day, slots=slots)
+
+
+def _booking_read(
+    db: Session, booking: Booking, cancellation_reason: str | None = None
+) -> BookingRead:
     room = db.get(Room, booking.room_id)
     if room is None:
         raise api_error(404, "room_not_found", "Room does not exist")
@@ -32,12 +60,15 @@ def _booking_read(db: Session, booking: Booking) -> BookingRead:
         id=booking.booking_id,
         room_id=booking.room_id,
         user_id=booking.user_id,
+        student_code=booking.student_code,
+        purpose=booking.purpose,
         participant_count=booking.participant_count,
         status=booking.status,
         starts_at=booking.start_time,
         ends_at=booking.end_time,
         checkin_at=booking.checkin_at,
         no_show_at=booking.no_show_at,
+        cancellation_reason=cancellation_reason,
         room=RoomRead(
             id=room.id,
             code=room.code,
@@ -66,8 +97,17 @@ def list_bookings(
     bookings, total = BookingService(settings).list_for_user(
         db, user_id=user.user_id, limit=limit, offset=offset
     )
+    cancelled_ids = [
+        booking.booking_id for booking in bookings if booking.status == "cancelled"
+    ]
+    cancellation_reasons = staff_cancellation_reasons(db, cancelled_ids)
     return BookingListResponse(
-        items=[_booking_read(db, booking) for booking in bookings],
+        items=[
+            _booking_read(
+                db, booking, cancellation_reasons.get(booking.booking_id)
+            )
+            for booking in bookings
+        ],
         limit=limit,
         offset=offset,
         total=total,
@@ -103,7 +143,12 @@ def get_booking(
     )
     if booking is None:
         raise api_error(404, "booking_not_found", "Booking does not exist")
-    return _booking_read(db, booking)
+    cancellation_reason = (
+        staff_cancellation_reasons(db, [booking.booking_id]).get(booking.booking_id)
+        if booking.status == "cancelled"
+        else None
+    )
+    return _booking_read(db, booking, cancellation_reason)
 
 
 @router.delete("/{booking_id}", status_code=status.HTTP_204_NO_CONTENT)
