@@ -1,20 +1,42 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardPage from "../pages/DashboardPage.jsx";
+import { useAuth } from "../auth/AuthContext.jsx";
 import {
   getCurrentOccupancy,
+  getDashboardSummary,
   getRoomOccupancyStatus,
 } from "../services/api.js";
 
-vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: () => ({ user: null }) }));
+vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: vi.fn(() => ({ user: null })) }));
 vi.mock("../services/api.js", () => ({
   isMockEnabled: () => false,
   getCurrentOccupancy: vi.fn(),
+  getDashboardSummary: vi.fn(),
   getRoomOccupancyStatus: vi.fn(),
 }));
 
 describe("live dashboard occupancy", () => {
+  beforeEach(() => vi.mocked(useAuth).mockReturnValue({ user: null }));
+
+  it("loads operational metrics for librarians from the dashboard API", async () => {
+    vi.mocked(useAuth).mockReturnValue({ user: { role: "librarian" } });
+    vi.mocked(getCurrentOccupancy).mockResolvedValue(null);
+    vi.mocked(getRoomOccupancyStatus).mockResolvedValue({ rooms: [] });
+    vi.mocked(getDashboardSummary).mockResolvedValue({
+      booking_count: 8,
+      checkin_count: 5,
+      no_show_count: 1,
+      utilization_rate: 25,
+    });
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    await screen.findByTestId("dashboard-operations");
+    expect(getDashboardSummary).toHaveBeenCalledWith(expect.objectContaining({ campus: "CS1" }));
+    expect(screen.getByText("Bookings").closest("section").textContent).toContain("8");
+    expect(screen.getByText("Check-ins").closest("section").textContent).toContain("5");
+  });
+
   it("does not turn unknown people counts into zero or free seats", async () => {
     vi.mocked(getCurrentOccupancy).mockResolvedValue(null);
     vi.mocked(getRoomOccupancyStatus).mockResolvedValue({
