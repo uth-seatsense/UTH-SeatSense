@@ -1,20 +1,12 @@
 package vn.edu.uth.seatsense.ui
 
 import android.app.Activity
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -372,24 +364,9 @@ private fun SeatSenseContent(
         bookings.any { it.status == "booked" } ||
         reminder15m
 
-    val triggerScanQr = {
-        onScanQr { raw ->
-            execute {
-                val code = JSONObject(raw)
-                val bookingId = code.optInt("booking_id", 0)
-                val qrToken = code.optString("qr_token", "").trim()
-                if (bookingId <= 0 || qrToken.isEmpty()) {
-                    throw ApiFailure(
-                        statusCode = 400,
-                        code = "invalid_qr_payload",
-                        message = "Mã QR thiếu mã lượt đặt hoặc token check-in.",
-                    )
-                }
-                api.checkIn(bookingId = bookingId, qrToken = qrToken)
-                refreshAll(selectedCampus)
-                notice = "Check-in thành công."
-            }
-        }
+    val triggerScanQr: () -> Unit = {
+        error = null
+        notice = "Tính năng quét QR camera check-in được tích hợp ở SEAT-81."
     }
 
     Scaffold(
@@ -399,11 +376,26 @@ private fun SeatSenseContent(
             SeatSenseColors.BgMint
         },
         topBar = {
-            HomeTopBar(
-                hasUnreadNotice = hasUnreadNotice,
-                onOpenMap = { showMapDialog = true },
-                onOpenNotices = { showNoticesDialog = true },
-            )
+            when (selectedTab) {
+                HomeTab.Home -> HomeTopBar(
+                    hasUnreadNotice = hasUnreadNotice,
+                    onOpenMap = { showMapDialog = true },
+                    onOpenNotices = { showNoticesDialog = true },
+                )
+                HomeTab.Booking -> BookingTopBar(
+                    onBack = { selectedTab = HomeTab.Home },
+                    onOpenHelp = { showBookingHelpDialog = true },
+                )
+                HomeTab.MyBookings -> MyBookingsTopBar(
+                    busy = busy,
+                    onScanQr = triggerScanQr,
+                    onRefresh = { execute { refreshAll(selectedCampus) } },
+                )
+                HomeTab.Profile -> ProfileTopBar(
+                    hasUnreadNotice = hasUnreadNotice,
+                    onOpenNotices = { showNoticesDialog = true },
+                )
+            }
         },
         bottomBar = {
             SeatSenseBottomNavBar(
@@ -454,46 +446,189 @@ private fun SeatSenseContent(
                     onDismissMapDialog = { showMapDialog = false },
                 )
 
-                HomeTab.Booking, HomeTab.MyBookings, HomeTab.Profile -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "Tính năng đặt phòng, lịch đặt và hồ sơ nằm ở SEAT-80 (${currentUser.displayName}).",
-                        color = SeatSenseColors.TextSecondary,
-                    )
-                    Button(onClick = { selectedTab = HomeTab.Home }) {
-                        Text("Về màn hình Chỗ trống")
-                    }
-                    Button(
-                        onClick = {
-                            execute {
-                                try {
-                                    api.logout()
-                                } catch (cancel: CancellationException) {
-                                    throw cancel
-                                } catch (_: Exception) {
-                                } finally {
-                                    tokenStore.clear()
-                                    user = null
-                                    bookings = emptyList()
-                                    rooms = emptyList()
-                                    personalDashboard = null
-                                    campusSummaries.clear()
-                                    campusStatuses.clear()
-                                    checkInTokens.clear()
-                                    selectedTab = HomeTab.Home
-                                }
+                HomeTab.Booking -> BookingScreen(
+                    topicRooms = rooms.filter { it.roomType == "topic_room" },
+                    existingBookings = bookings,
+                    initialSelectedRoomId = preselectedBookingRoomId,
+                    defaultStudentCode = currentUser.studentCode?.takeIf { it.isNotBlank() }
+                        ?: currentUser.email.substringBefore("@").filter(Char::isDigit),
+                    busy = busy,
+                    error = error,
+                    notice = notice,
+                    onClearFeedback = {
+                        error = null
+                        notice = null
+                    },
+                    onError = { msg ->
+                        notice = null
+                        error = msg
+                    },
+                    onCreateBooking = { roomId, startsAt, endsAt, participants, studentCode, purpose ->
+                        execute {
+                            api.createBooking(
+                                roomId = roomId,
+                                startsAt = startsAt,
+                                endsAt = endsAt,
+                                participantCount = participants,
+                                studentCode = studentCode,
+                                purpose = purpose,
+                            )
+                            refreshAll(selectedCampus)
+                            selectedTab = HomeTab.MyBookings
+                            notice = "Đặt phòng đã được xác nhận."
+                        }
+                    },
+                    onLoadAvailability = { roomId, date ->
+                        api.bookingAvailability(roomId, date)
+                    },
+                    showHelpDialog = showBookingHelpDialog,
+                    onDismissHelpDialog = { showBookingHelpDialog = false },
+                )
+
+                HomeTab.MyBookings -> MyBookingsScreen(
+                    user = currentUser,
+                    bookings = bookings,
+                    checkInTokens = checkInTokens,
+                    busy = busy,
+                    error = error,
+                    notice = notice,
+                    onClearFeedback = {
+                        error = null
+                        notice = null
+                    },
+                    onFeedbackNotice = { msg ->
+                        error = null
+                        notice = msg
+                    },
+                    onFeedbackError = { msg ->
+                        notice = null
+                        error = msg
+                    },
+                    onGenerateQr = { bookingId ->
+                        execute {
+                            val token = api.createCheckInToken(bookingId)
+                            checkInTokens[bookingId] = token
+                            notice = "Đã cấp mã QR check-in cho lượt đặt #$bookingId."
+                        }
+                    },
+                    onCancelBooking = { bookingId ->
+                        execute {
+                            api.cancelBooking(bookingId)
+                            checkInTokens.remove(bookingId)
+                            refreshAll(selectedCampus)
+                            notice = "Đã hủy lượt đặt #$bookingId."
+                        }
+                    },
+                    onScanQr = triggerScanQr,
+                    onGoToBooking = {
+                        error = null
+                        notice = null
+                        selectedTab = HomeTab.Booking
+                    },
+                )
+
+                HomeTab.Profile -> ProfileScreen(
+                    user = currentUser,
+                    bookings = bookings,
+                    personalDashboard = personalDashboard,
+                    apiBaseUrl = apiBaseUrl,
+                    reminder15m = reminder15m,
+                    lateWarning = lateWarning,
+                    busy = busy,
+                    error = error,
+                    notice = notice,
+                    onClearFeedback = {
+                        error = null
+                        notice = null
+                    },
+                    onUpdateProfile = { newName, newStudentCode ->
+                        execute {
+                            val updated = api.updateProfile(
+                                displayName = newName,
+                                studentCode = newStudentCode,
+                            )
+                            user = updated
+                            notice = "Đã cập nhật hồ sơ cá nhân."
+                        }
+                    },
+                    onToggleReminder15m = { enabled ->
+                        val previous = reminder15m
+                        reminder15m = enabled
+                        tokenStore.writeBooleanPref(PREF_REMINDER_15M, enabled)
+                        execute {
+                            try {
+                                val saved = api.updatePreferences(reminder = enabled, release = lateWarning)
+                                reminder15m = saved.reminder
+                                lateWarning = saved.release
+                                tokenStore.writeBooleanPref(PREF_REMINDER_15M, saved.reminder)
+                                tokenStore.writeBooleanPref(PREF_LATE_WARNING, saved.release)
+                                refreshPersonalExtras()
+                            } catch (failure: Exception) {
+                                reminder15m = previous
+                                tokenStore.writeBooleanPref(PREF_REMINDER_15M, previous)
+                                throw failure
                             }
-                        },
-                    ) {
-                        Text("Đăng xuất")
-                    }
-                    Spacer(Modifier.height(4.dp))
-                }
+                        }
+                    },
+                    onToggleLateWarning = { enabled ->
+                        val previous = lateWarning
+                        lateWarning = enabled
+                        tokenStore.writeBooleanPref(PREF_LATE_WARNING, enabled)
+                        execute {
+                            try {
+                                val saved = api.updatePreferences(reminder = reminder15m, release = enabled)
+                                reminder15m = saved.reminder
+                                lateWarning = saved.release
+                                tokenStore.writeBooleanPref(PREF_REMINDER_15M, saved.reminder)
+                                tokenStore.writeBooleanPref(PREF_LATE_WARNING, saved.release)
+                                refreshPersonalExtras()
+                            } catch (failure: Exception) {
+                                lateWarning = previous
+                                tokenStore.writeBooleanPref(PREF_LATE_WARNING, previous)
+                                throw failure
+                            }
+                        }
+                    },
+                    onUpdateApiBaseUrl = { updated ->
+                        try {
+                            api.updateBaseUrl(updated)
+                            val normalized = api.currentBaseUrl()
+                            apiBaseUrl = normalized
+                            onSaveApiBaseUrl(normalized)
+                            error = null
+                            notice = "Đã cập nhật địa chỉ máy chủ API: $normalized"
+                        } catch (invalid: IllegalArgumentException) {
+                            notice = null
+                            error = invalid.message ?: "Địa chỉ API không hợp lệ."
+                        }
+                    },
+                    onViewAllBookings = {
+                        error = null
+                        notice = null
+                        selectedTab = HomeTab.MyBookings
+                    },
+                    onLogout = {
+                        execute {
+                            try {
+                                api.logout()
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (_: Exception) {
+                                // Always clear local session on logout even if remote revoke fails.
+                            } finally {
+                                tokenStore.clear()
+                                user = null
+                                bookings = emptyList()
+                                rooms = emptyList()
+                                personalDashboard = null
+                                campusSummaries.clear()
+                                campusStatuses.clear()
+                                checkInTokens.clear()
+                                selectedTab = HomeTab.Home
+                            }
+                        }
+                    },
+                )
             }
         }
     }
