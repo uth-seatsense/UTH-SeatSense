@@ -1,36 +1,22 @@
 package vn.edu.uth.seatsense.ui
 
-import android.graphics.Bitmap
-import androidx.compose.foundation.Image
+import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -38,47 +24,33 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.unit.dp
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONException
 import org.json.JSONObject
 import vn.edu.uth.seatsense.data.ApiClient
 import vn.edu.uth.seatsense.data.ApiFailure
 import vn.edu.uth.seatsense.data.Booking
+import vn.edu.uth.seatsense.data.CampusOccupancySummary
+import vn.edu.uth.seatsense.data.CheckInToken
+import vn.edu.uth.seatsense.data.PersonalDashboard
 import vn.edu.uth.seatsense.data.Room
-import vn.edu.uth.seatsense.data.RoomOccupancy
+import vn.edu.uth.seatsense.data.RoomOccupancyStatusOverview
 import vn.edu.uth.seatsense.data.SessionTokenStore
 import vn.edu.uth.seatsense.data.UserProfile
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.time.DateTimeException
-import java.time.OffsetDateTime
 
-private val UthColorScheme = lightColorScheme(
-    primary = Color(0xFF006B5D),
-    onPrimary = Color.White,
-    background = Color(0xFFF5FBF8),
-    surface = Color.White,
-    onBackground = Color(0xFF171D1B),
-    onSurface = Color(0xFF171D1B),
-    error = Color(0xFFBA1A1A),
-)
+private const val PREF_REMINDER_15M = "pref_reminder_15m"
+private const val PREF_LATE_WARNING = "pref_late_warning"
 
-private enum class HomeTab(val label: String) {
-    Occupancy("Chỗ trống"),
-    Booking("Đặt phòng"),
-    MyBookings("Lịch đặt"),
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SeatSenseApp(
     api: ApiClient,
@@ -96,7 +68,6 @@ fun SeatSenseApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeatSenseContent(
     api: ApiClient,
@@ -106,6 +77,17 @@ private fun SeatSenseContent(
 ) {
     val scope = rememberCoroutineScope()
     var user by remember { mutableStateOf<UserProfile?>(null) }
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        val useLightStatusBars = user != null
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = useLightStatusBars
+                isAppearanceLightNavigationBars = true
+            }
+        }
+    }
     var email by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
     var otpRequested by remember { mutableStateOf(false) }
@@ -115,34 +97,85 @@ private fun SeatSenseContent(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var selectedTab by remember { mutableStateOf(HomeTab.Occupancy) }
+
+    var selectedTab by remember { mutableStateOf(HomeTab.Home) }
+    var selectedCampus by remember { mutableStateOf("CS1") }
+    var preselectedBookingRoomId by remember { mutableStateOf<Int?>(null) }
+
     var rooms by remember { mutableStateOf<List<Room>>(emptyList()) }
     var bookings by remember { mutableStateOf<List<Booking>>(emptyList()) }
-    val occupancies = remember { mutableStateMapOf<Int, RoomOccupancy?>() }
-    var qrPayload by remember { mutableStateOf<String?>(null) }
+    var personalDashboard by remember { mutableStateOf<PersonalDashboard?>(null) }
+    val campusSummaries = remember { mutableStateMapOf<String, CampusOccupancySummary>() }
+    val campusStatuses = remember { mutableStateMapOf<String, RoomOccupancyStatusOverview>() }
+    val checkInTokens = remember { mutableStateMapOf<Int, CheckInToken>() }
 
-    suspend fun refresh() {
-        rooms = api.rooms()
-        bookings = api.bookings()
-        occupancies.clear()
-        for (room in rooms) {
+    var showMapDialog by remember { mutableStateOf(false) }
+    var showNoticesDialog by remember { mutableStateOf(false) }
+    var showBookingHelpDialog by remember { mutableStateOf(false) }
+
+    var reminder15m by remember { mutableStateOf(tokenStore.readBooleanPref(PREF_REMINDER_15M, true)) }
+    var lateWarning by remember { mutableStateOf(tokenStore.readBooleanPref(PREF_LATE_WARNING, true)) }
+
+    suspend fun refreshCampus(campus: String) = coroutineScope {
+        val summaryDeferred = async { api.currentOccupancy(campus) }
+        val statusDeferred = async { api.roomOccupancyStatuses(campus) }
+        campusSummaries[campus] = summaryDeferred.await()
+        campusStatuses[campus] = statusDeferred.await()
+    }
+
+    suspend fun refreshPersonalExtras() = coroutineScope {
+        val dashboardDeferred = async {
             try {
-                occupancies[room.id] = api.occupancy(room.id)
+                api.personalDashboard()
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (failure: ApiFailure) {
-                if (failure.code == "occupancy_not_found") {
-                    occupancies[room.id] = null
-                } else {
-                    throw failure
-                }
+                if (failure.statusCode == 401) throw failure
+                null
+            } catch (_: Exception) {
+                null
             }
+        }
+        val prefsDeferred = async {
+            try {
+                api.preferences()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: ApiFailure) {
+                if (failure.statusCode == 401) throw failure
+                null
+            } catch (_: Exception) {
+                null
+            }
+        }
+        dashboardDeferred.await()?.let { personalDashboard = it }
+        prefsDeferred.await()?.let { prefs ->
+            reminder15m = prefs.reminder
+            lateWarning = prefs.release
+            tokenStore.writeBooleanPref(PREF_REMINDER_15M, prefs.reminder)
+            tokenStore.writeBooleanPref(PREF_LATE_WARNING, prefs.release)
         }
     }
 
+    suspend fun refreshAll(campus: String = selectedCampus) = coroutineScope {
+        val roomsDeferred = async { api.rooms() }
+        val bookingsDeferred = async { api.bookings() }
+        val summaryDeferred = async { api.currentOccupancy(campus) }
+        val statusDeferred = async { api.roomOccupancyStatuses(campus) }
+        val extrasDeferred = async { refreshPersonalExtras() }
+        rooms = roomsDeferred.await()
+        bookings = bookingsDeferred.await()
+        campusSummaries[campus] = summaryDeferred.await()
+        campusStatuses[campus] = statusDeferred.await()
+        extrasDeferred.await()
+    }
+
     fun execute(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        notice = null
         scope.launch {
-            busy = true
-            error = null
-            notice = null
             try {
                 action()
             } catch (failure: ApiFailure) {
@@ -158,18 +191,19 @@ private fun SeatSenseContent(
             } catch (_: JSONException) {
                 error = "Dữ liệu QR hoặc phản hồi API không hợp lệ."
             } catch (_: DateTimeException) {
-                error = "Ngày giờ không đúng định dạng ISO 8601 có múi giờ."
+                error = "Ngày giờ không hợp lệ."
             } finally {
                 busy = false
             }
         }
     }
 
+    // Restore saved session on launch
     LaunchedEffect(Unit) {
         try {
             if (tokenStore.read() != null) {
                 user = api.me()
-                refresh()
+                refreshAll(selectedCampus)
             }
         } catch (failure: ApiFailure) {
             if (failure.statusCode == 401) {
@@ -183,6 +217,73 @@ private fun SeatSenseContent(
             error = "Không thể đọc phiên đăng nhập an toàn trên thiết bị."
         } catch (_: JSONException) {
             error = "Máy chủ trả về dữ liệu không hợp lệ."
+        }
+    }
+
+    // Auto-refresh occupancy every 10s while on Home tab; sync latest rooms/bookings when switching tabs
+    LaunchedEffect(user?.id, selectedTab, selectedCampus) {
+        if (user == null) return@LaunchedEffect
+        when (selectedTab) {
+            HomeTab.Home -> {
+                while (true) {
+                    delay(10_000)
+                    try {
+                        refreshCampus(selectedCampus)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (failure: ApiFailure) {
+                        if (failure.statusCode == 401) {
+                            tokenStore.clear()
+                            user = null
+                            break
+                        }
+                    } catch (_: Exception) {
+                        // Keep showing latest snapshot cleanly during background polling.
+                    }
+                }
+            }
+            HomeTab.Booking -> {
+                try {
+                    coroutineScope {
+                        val roomsDeferred = async { api.rooms() }
+                        val bookingsDeferred = async { api.bookings() }
+                        rooms = roomsDeferred.await()
+                        bookings = bookingsDeferred.await()
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (failure: ApiFailure) {
+                    if (failure.statusCode == 401) {
+                        tokenStore.clear()
+                        user = null
+                    }
+                } catch (_: Exception) {
+                    // Keep currently cached rooms/bookings if offline.
+                }
+            }
+            HomeTab.MyBookings, HomeTab.Profile -> {
+                try {
+                    coroutineScope {
+                        val bookingsDeferred = async { api.bookings() }
+                        val extrasDeferred = async {
+                            if (selectedTab == HomeTab.Profile) {
+                                refreshPersonalExtras()
+                            }
+                        }
+                        bookings = bookingsDeferred.await()
+                        extrasDeferred.await()
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (failure: ApiFailure) {
+                    if (failure.statusCode == 401) {
+                        tokenStore.clear()
+                        user = null
+                    }
+                } catch (_: Exception) {
+                    // Keep cached bookings if offline.
+                }
+            }
         }
     }
 
@@ -241,7 +342,7 @@ private fun SeatSenseContent(
                         user = result.user
                         otpRequested = false
                         otp = ""
-                        refresh()
+                        refreshAll(selectedCampus)
                     }
                 }
             },
@@ -266,386 +367,142 @@ private fun SeatSenseContent(
         return
     }
 
+    val currentUser = user ?: return
+    val hasUnreadNotice = (personalDashboard?.notifications?.isNotEmpty() == true) ||
+        bookings.any { it.status == "booked" } ||
+        reminder15m
+
+    val triggerScanQr = {
+        onScanQr { raw ->
+            execute {
+                val code = JSONObject(raw)
+                val bookingId = code.optInt("booking_id", 0)
+                val qrToken = code.optString("qr_token", "").trim()
+                if (bookingId <= 0 || qrToken.isEmpty()) {
+                    throw ApiFailure(
+                        statusCode = 400,
+                        code = "invalid_qr_payload",
+                        message = "Mã QR thiếu mã lượt đặt hoặc token check-in.",
+                    )
+                }
+                api.checkIn(bookingId = bookingId, qrToken = qrToken)
+                refreshAll(selectedCampus)
+                notice = "Check-in thành công."
+            }
+        }
+    }
+
     Scaffold(
+        containerColor = if (selectedTab == HomeTab.Profile) {
+            SeatSenseColors.BgProfile
+        } else {
+            SeatSenseColors.BgMint
+        },
         topBar = {
-            TopAppBar(
-                title = { Text("UTH SeatSense") },
-                actions = {
-                    OutlinedButton(
+            HomeTopBar(
+                hasUnreadNotice = hasUnreadNotice,
+                onOpenMap = { showMapDialog = true },
+                onOpenNotices = { showNoticesDialog = true },
+            )
+        },
+        bottomBar = {
+            SeatSenseBottomNavBar(
+                selectedTab = selectedTab,
+                activeCampusCode = selectedCampus,
+                onSelectTab = { tab ->
+                    error = null
+                    notice = null
+                    selectedTab = tab
+                },
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when (selectedTab) {
+                HomeTab.Home -> HomeScreen(
+                    api = api,
+                    selectedCampus = selectedCampus,
+                    rooms = rooms,
+                    bookings = bookings,
+                    campusSummary = campusSummaries[selectedCampus],
+                    campusStatusOverview = campusStatuses[selectedCampus],
+                    busy = busy,
+                    error = error,
+                    notice = notice,
+                    onClearFeedback = {
+                        error = null
+                        notice = null
+                    },
+                    onSelectCampus = { nextCampus ->
+                        if (nextCampus != selectedCampus) {
+                            selectedCampus = nextCampus
+                            execute { refreshCampus(nextCampus) }
+                        }
+                    },
+                    onRefreshCampus = { execute { refreshAll(selectedCampus) } },
+                    onBookRoom = { room ->
+                        preselectedBookingRoomId = room.id
+                        error = null
+                        notice = null
+                        selectedTab = HomeTab.Booking
+                    },
+                    onOpenMapDialog = showMapDialog,
+                    onDismissMapDialog = { showMapDialog = false },
+                )
+
+                HomeTab.Booking, HomeTab.MyBookings, HomeTab.Profile -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Tính năng đặt phòng, lịch đặt và hồ sơ nằm ở SEAT-80 (${currentUser.displayName}).",
+                        color = SeatSenseColors.TextSecondary,
+                    )
+                    Button(onClick = { selectedTab = HomeTab.Home }) {
+                        Text("Về màn hình Chỗ trống")
+                    }
+                    Button(
                         onClick = {
                             execute {
                                 try {
                                     api.logout()
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (_: Exception) {
                                 } finally {
                                     tokenStore.clear()
                                     user = null
                                     bookings = emptyList()
                                     rooms = emptyList()
-                                    occupancies.clear()
+                                    personalDashboard = null
+                                    campusSummaries.clear()
+                                    campusStatuses.clear()
+                                    checkInTokens.clear()
+                                    selectedTab = HomeTab.Home
                                 }
                             }
                         },
-                        enabled = !busy,
-                        modifier = Modifier.padding(end = 8.dp),
                     ) {
                         Text("Đăng xuất")
                     }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                HomeTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = {},
-                        label = { Text(tab.label) },
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
-        ) {
-            Text(
-                text = "Xin chào, ${user?.displayName.orEmpty()}",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            StatusMessages(error = error, notice = notice)
-            if (busy) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-            }
-
-            when (selectedTab) {
-                HomeTab.Occupancy -> OccupancyPanel(
-                    rooms = rooms,
-                    occupancies = occupancies,
-                    busy = busy,
-                    onRefresh = { execute { refresh() } },
-                )
-                HomeTab.Booking -> BookingPanel(
-                    rooms = rooms.filter { it.roomType == "topic_room" },
-                    busy = busy,
-                    onError = { error = it },
-                    onCreate = { roomId, startsAt, endsAt, participants ->
-                        execute {
-                            api.createBooking(roomId, startsAt, endsAt, participants)
-                            refresh()
-                            selectedTab = HomeTab.MyBookings
-                            notice = "Đặt phòng đã được xác nhận."
-                        }
-                    },
-                )
-                HomeTab.MyBookings -> MyBookingsPanel(
-                    bookings = bookings,
-                    busy = busy,
-                    onRefresh = { execute { refresh() } },
-                    onCancel = { bookingId ->
-                        execute {
-                            api.cancelBooking(bookingId)
-                            refresh()
-                            notice = "Đã hủy lượt đặt."
-                        }
-                    },
-                    onShowQr = { bookingId ->
-                        execute {
-                            val token = api.createCheckInToken(bookingId)
-                            qrPayload = JSONObject()
-                                .put("booking_id", token.bookingId)
-                                .put("qr_token", token.token)
-                                .toString()
-                        }
-                    },
-                    onScan = {
-                        onScanQr { raw ->
-                            execute {
-                                val code = JSONObject(raw)
-                                api.checkIn(
-                                    bookingId = code.getInt("booking_id"),
-                                    qrToken = code.getString("qr_token"),
-                                )
-                                refresh()
-                                notice = "Check-in thành công."
-                            }
-                        }
-                    },
-                )
-            }
-        }
-    }
-
-    qrPayload?.let { payload ->
-        QrDialog(
-            payload = payload,
-            onDismiss = { qrPayload = null },
-        )
-    }
-}
-
-@Composable
-private fun OccupancyPanel(
-    rooms: List<Room>,
-    occupancies: Map<Int, RoomOccupancy?>,
-    busy: Boolean,
-    onRefresh: () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Tình trạng phòng", style = MaterialTheme.typography.titleLarge)
-            OutlinedButton(onClick = onRefresh, enabled = !busy) { Text("Làm mới") }
-        }
-        if (rooms.isEmpty() && !busy) {
-            Text("Chưa có phòng đang hoạt động.")
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(rooms, key = Room::id) { room ->
-                    OccupancyCard(room, occupancies[room.id])
+                    Spacer(Modifier.height(4.dp))
                 }
             }
         }
     }
-}
 
-@Composable
-private fun OccupancyCard(room: Room, occupancy: RoomOccupancy?) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(room.name, style = MaterialTheme.typography.titleMedium)
-            Text("${room.code} · ${room.campusCode ?: "Chưa gán cơ sở"} · Sức chứa ${room.capacity}")
-            when {
-                occupancy == null -> Text("Chưa có dữ liệu chỗ trống.")
-                occupancy.estimatedOccupancy == null -> Text("Chưa đủ dữ liệu để tính chỗ trống.")
-                else -> {
-                    val count = occupancy.estimatedOccupancy
-                    val available = (room.capacity - count).coerceAtLeast(0)
-                    Text("Đang sử dụng: $count · Chỗ trống: $available")
-                    if (count > room.capacity) {
-                        Text("Cảnh báo: số người vượt sức chứa.")
-                    }
-                    if (occupancy.isStale) {
-                        Text("Cảnh báo: dữ liệu đã cũ.")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BookingPanel(
-    rooms: List<Room>,
-    busy: Boolean,
-    onError: (String) -> Unit,
-    onCreate: (Int, OffsetDateTime, OffsetDateTime, Int) -> Unit,
-) {
-    var selectedRoomId by remember(rooms) { mutableStateOf(rooms.firstOrNull()?.id) }
-    var menuExpanded by remember { mutableStateOf(false) }
-    val defaultStart = remember {
-        OffsetDateTime.now().plusHours(1).withSecond(0).withNano(0).toString()
-    }
-    var startsAt by remember { mutableStateOf(defaultStart) }
-    var endsAt by remember {
-        mutableStateOf(
-            OffsetDateTime.parse(defaultStart).plusMinutes(60).toString(),
+    if (showNoticesDialog) {
+        LibraryNoticesDialog(
+            bookings = bookings,
+            dashboardNotices = personalDashboard?.notifications.orEmpty(),
+            onDismiss = { showNoticesDialog = false },
         )
-    }
-    var participants by remember { mutableStateOf("2") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Đặt phòng chuyên đề", style = MaterialTheme.typography.titleLarge)
-        if (rooms.isEmpty()) {
-            Text("Hiện chưa có phòng chuyên đề đang hoạt động.")
-            return@Column
-        }
-        OutlinedButton(onClick = { menuExpanded = true }, enabled = !busy) {
-            Text(rooms.firstOrNull { it.id == selectedRoomId }?.name ?: "Chọn phòng")
-        }
-        androidx.compose.material3.DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-        ) {
-            rooms.forEach { room ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("${room.name} · ${room.code}") },
-                    onClick = {
-                        selectedRoomId = room.id
-                        menuExpanded = false
-                    },
-                )
-            }
-        }
-        OutlinedTextField(
-            value = startsAt,
-            onValueChange = { startsAt = it },
-            label = { Text("Bắt đầu (ISO 8601, có múi giờ)") },
-            enabled = !busy,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = endsAt,
-            onValueChange = { endsAt = it },
-            label = { Text("Kết thúc (ISO 8601, có múi giờ)") },
-            enabled = !busy,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = participants,
-            onValueChange = { participants = it.filter(Char::isDigit).take(1) },
-            label = { Text("Số thành viên (2–6)") },
-            enabled = !busy,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(
-            onClick = {
-                val roomId = selectedRoomId
-                val count = participants.toIntOrNull()
-                if (roomId == null || count == null || count !in 2..6) {
-                    onError("Chọn phòng và nhập nhóm từ 2 đến 6 người.")
-                } else {
-                    try {
-                        onCreate(
-                            roomId,
-                            OffsetDateTime.parse(startsAt),
-                            OffsetDateTime.parse(endsAt),
-                            count,
-                        )
-                    } catch (_: DateTimeException) {
-                        onError("Ngày giờ cần theo dạng ISO 8601 có múi giờ.")
-                    }
-                }
-            },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Xác nhận đặt phòng")
-        }
-    }
-}
-
-@Composable
-private fun MyBookingsPanel(
-    bookings: List<Booking>,
-    busy: Boolean,
-    onRefresh: () -> Unit,
-    onCancel: (Int) -> Unit,
-    onShowQr: (Int) -> Unit,
-    onScan: () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Lịch đặt của tôi", style = MaterialTheme.typography.titleLarge)
-            OutlinedButton(onClick = onRefresh, enabled = !busy) { Text("Làm mới") }
-        }
-        OutlinedButton(
-            onClick = onScan,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Quét QR check-in")
-        }
-        if (bookings.isEmpty()) {
-            Text("Bạn chưa có lượt đặt nào.")
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(bookings, key = Booking::id) { booking ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(booking.roomName, style = MaterialTheme.typography.titleMedium)
-                            Text("${booking.startsAt} – ${booking.endsAt}")
-                            Text("Nhóm ${booking.participantCount} người · ${booking.status}")
-                            if (booking.status == "booked") {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = { onShowQr(booking.id) },
-                                        enabled = !busy,
-                                    ) {
-                                        Text("Tạo mã QR")
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onCancel(booking.id) },
-                                        enabled = !busy,
-                                    ) {
-                                        Text("Hủy")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QrDialog(payload: String, onDismiss: () -> Unit) {
-    val bitmap = remember(payload) { qrBitmap(payload) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Mã QR check-in") },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Mã QR lượt đặt",
-                    modifier = Modifier.size(240.dp),
-                )
-                Text("Mã chỉ dùng một lần và hết hạn sau thời gian check-in.")
-            }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) { Text("Đóng") }
-        },
-    )
-}
-
-@Composable
-private fun StatusMessages(error: String?, notice: String?) {
-    if (error != null) {
-        Text(error, color = MaterialTheme.colorScheme.error)
-    }
-    if (notice != null) {
-        Text(notice, color = MaterialTheme.colorScheme.primary)
-    }
-}
-
-private fun qrBitmap(payload: String): Bitmap {
-    val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 640, 640)
-    return Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).apply {
-        for (x in 0 until matrix.width) {
-            for (y in 0 until matrix.height) {
-                setPixel(
-                    x,
-                    y,
-                    if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
-                )
-            }
-        }
     }
 }
