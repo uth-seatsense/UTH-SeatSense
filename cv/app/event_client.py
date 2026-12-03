@@ -4,11 +4,8 @@ import os
 import logging
 import math
 import time
-import re
-from threading import Event, Thread
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
-from pathlib import Path
 
 import httpx
 
@@ -20,8 +17,7 @@ logger = logging.getLogger(__name__)
 class EventClient:
     def __init__(self, backend_url=None, api_key=None, queue_path=None,
                  room_id=None, device_id=None, max_events=10000,
-                 retry_delays=(1, 2, 4), timeout=3, total_timeout=10,
-                 heartbeat_interval=None):
+                 retry_delays=(1, 2, 4), timeout=3, total_timeout=10):
         self.backend_url = (backend_url if backend_url is not None else os.getenv("BACKEND_URL", "")).rstrip("/")
         self.api_key = api_key if api_key is not None else os.getenv("CV_API_KEY", "")
         self.room_id = room_id if room_id is not None else os.getenv("CV_ROOM_ID", "")
@@ -36,48 +32,6 @@ class EventClient:
             raise ValueError("Request timeouts must be positive")
         self.timeout = timeout
         self.total_timeout = total_timeout
-        self.heartbeat_interval = float(heartbeat_interval if heartbeat_interval is not None
-                                        else os.getenv("CV_HEARTBEAT_INTERVAL_SECONDS", "10"))
-        if not math.isfinite(self.heartbeat_interval) or self.heartbeat_interval <= 0:
-            raise ValueError("Heartbeat interval must be finite and positive")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", self.device_id):
-            raise ValueError("Invalid device ID")
-        self._heartbeat_stop = Event()
-        self._heartbeat_thread = None
-        self._heartbeat_status = "online"
-
-    def start_heartbeat(self):
-        if not self.enabled or (self._heartbeat_thread and self._heartbeat_thread.is_alive()):
-            return
-        self._heartbeat_stop.clear()
-        self._heartbeat_status = "online"
-        self._heartbeat_thread = Thread(target=self._heartbeat_loop, daemon=True)
-        self._heartbeat_thread.start()
-
-    def _heartbeat_loop(self):
-        while not self._heartbeat_stop.is_set():
-            self.send_status_heartbeat(self._heartbeat_status)
-            if self._heartbeat_stop.wait(self.heartbeat_interval):
-                break
-
-    def stop_heartbeat(self, status="camera_lost"):
-        self._heartbeat_stop.set()
-        if self._heartbeat_thread:
-            self._heartbeat_thread.join()
-        self.send_status_heartbeat(status)
-
-    def count_with_heartbeat(self, source, config, model, device, run=None):
-        """Run the existing camera counter with a bounded heartbeat lifecycle."""
-        if not (isinstance(source, int) or str(source).startswith(("rtsp://", "rtsps://"))):
-            raise ValueError("Heartbeat counting requires webcam or RTSP, not a video file")
-        if run is None:
-            from app.counting import count_source
-            run = count_source
-        self.start_heartbeat()
-        try:
-            return run(source, config, model, device, event_client=self)
-        finally:
-            self.stop_heartbeat("camera_lost")
 
     @property
     def enabled(self):
@@ -127,6 +81,8 @@ class EventClient:
         return event["event_id"]
 
     def enqueue_status(self, status):
+        if status not in {"online", "offline", "error"}:
+            raise ValueError("Unsupported device status")
         return self.send_status_heartbeat(status)
 
     def flush(self, client=None, sleep=time.sleep):
@@ -170,11 +126,8 @@ class EventClient:
                 client.close()
 
     def send_status_heartbeat(self, status, reported_at=None, client=None):
-        # Accept old caller names while emitting the SEAT-89 wire contract.
-        status = {"offline": "camera_lost", "error": "degraded"}.get(status, status)
-        if status not in {"online", "camera_lost", "degraded"}:
+        if status not in {"online", "offline", "error"}:
             raise ValueError("Unsupported device status")
-        self._heartbeat_status = status
         if not self.enabled:
             return False
         owned = client is None
@@ -192,45 +145,23 @@ class EventClient:
                 response.json()
             except ValueError:
                 pass
-            self._heartbeat_status = status
-            self._device_status = {"camera_lost": "offline", "degraded": "error"}.get(status, status)
-            logger.info("CV heartbeat device=%s status=%s accepted", self.device_id, status)
+            self._device_status = status
             return True
-        except httpx.HTTPError:
-            # Only the latest status matters; the next tick retries after an outage.
-            logger.warning("CV heartbeat device=%s delivery failed; retrying next interval", self.device_id)
-            return False
         finally:
             if owned:
                 client.close()
 
 
 def main():
-    logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser(description="Flush the durable CV event queue to Backend")
     parser.add_argument("--queue", default=os.getenv("CV_EVENT_QUEUE_PATH", "outputs/event-queue.json"))
     parser.add_argument("--room-id", type=int, default=None)
     parser.add_argument("--device-id", default=None)
-    parser.add_argument("--count", action="store_true", help="Run camera counting with periodic heartbeat")
-    parser.add_argument("--config", type=Path, default=Path("config/line_config.example.yaml"))
-    parser.add_argument("--source", default="webcam")
-    parser.add_argument("--model", default=os.getenv("CV_MODEL_PATH", "models/best.pt"))
-    parser.add_argument("--heartbeat-interval", type=float, default=None)
     args = parser.parse_args()
-    sender = EventClient(queue_path=args.queue, room_id=args.room_id, device_id=args.device_id,
-                         heartbeat_interval=args.heartbeat_interval)
+    sender = EventClient(queue_path=args.queue, room_id=args.room_id, device_id=args.device_id)
     if not sender.enabled:
         parser.error("Set BACKEND_URL, CV_API_KEY and CV_ROOM_ID before flushing events")
-    if args.count:
-        import yaml
-        config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-        try:
-            sender.count_with_heartbeat(config["sources"][args.source], config, args.model,
-                                        os.getenv("CV_DEVICE", "cpu"))
-        except (OSError, ValueError, KeyError) as error:
-            parser.exit(1, f"CV error: {error}\n")
-    else:
-        print(f"Acknowledged {sender.flush()} queued event(s)")
+    print(f"Acknowledged {sender.flush()} queued event(s)")
 
 
 if __name__ == "__main__":

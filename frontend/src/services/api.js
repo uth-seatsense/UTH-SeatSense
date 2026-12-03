@@ -36,6 +36,14 @@ export async function getRoomOccupancyStatus({ signal, campus } = {}) {
   };
 }
 
+export function getDashboardSummary({ signal, campus } = {}) {
+  const params = new URLSearchParams();
+  if (campus) params.set("campus_code", campus);
+  const queryString = params.toString();
+  const query = queryString ? `?${queryString}` : "";
+  return requestApi(`dashboard/summary${query}`, { signal });
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(
   /\/$/,
   "",

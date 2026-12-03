@@ -1,20 +1,44 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_roles
+from app.api.errors import api_error
 from app.api.v1.endpoints.bookings import _booking_read
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.booking import Booking
 from app.models.user import User
 from app.schemas.booking import BookingRead
+from app.schemas.dashboard import DashboardSummary
+from app.services.dashboard_service import DashboardService, MAX_DASHBOARD_RANGE
 from app.services.booking_service import _utc
 
 router = APIRouter()
+
+
+@router.get("/summary", response_model=DashboardSummary)
+def dashboard_summary(
+    from_time: datetime | None = Query(default=None, alias="from"),
+    to_time: datetime | None = Query(default=None, alias="to"),
+    campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
+    _user: User = Depends(require_roles("librarian", "admin")),
+    db: Session = Depends(get_db),
+) -> DashboardSummary:
+    end = to_time or datetime.now(timezone.utc)
+    start = from_time or end - timedelta(days=7)
+    if start.tzinfo is None or start.utcoffset() is None or end.tzinfo is None or end.utcoffset() is None:
+        raise api_error(422, "validation_error", "from and to must include a timezone")
+    start = start.astimezone(timezone.utc)
+    end = end.astimezone(timezone.utc)
+    if start >= end or end - start > MAX_DASHBOARD_RANGE:
+        raise api_error(422, "invalid_time_range", "The time range must be positive and at most 90 days")
+    return DashboardSummary.model_validate(
+        DashboardService.summary(db, start=start, end=end, campus_code=campus_code)
+    )
 
 
 class BookingNotice(BaseModel):

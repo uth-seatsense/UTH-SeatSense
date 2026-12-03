@@ -1,40 +1,8 @@
 # Hợp đồng dữ liệu CV phiên bản 1.0
 
 Đầu ra do SEAT-17 định nghĩa để Backend triển khai tiếp nhận sau. Hiện xuất
-file cục bộ theo mô tả lịch sử bên dưới. Giao nhận HTTP và heartbeat hiện
-đã IMPLEMENTED theo SEAT-51/89, xem mục Heartbeat bên dưới.
-
-## Heartbeat thiết bị — IMPLEMENTED (SEAT-89)
-
-`PUT /api/v1/cv/devices/{device_id}/status` nhận `room_id` nguyên dương,
-`device_status` (`online`, `camera_lost`, `degraded`) và `reported_at` có múi giờ.
-Backend lưu một dòng mới nhất cho mỗi thiết bị trong `device_statuses`, dùng
-`received_at` do server cấp để tính kết nối, không dùng đồng hồ camera.
-Không tạo CountEvent khi gửi heartbeat. Thiếu/sai `X-API-Key` trả 401 trên
-cả status, events và count-records; khóa chỉ đặt trong môi trường local.
-
-Tạo bảng bằng SQL tại mục triển khai SEAT-89 trong api-contracts.md trước khi
-chạy backend (chưa có file migration riêng trong phạm vi task).
-Chạy từ thư mục `cv`: `python -m app.event_client --count --source webcam --room-id 14`.
-Lệnh này gọi lại bộ đếm hiện có và tự gửi heartbeat mỗi
-`CV_HEARTBEAT_INTERVAL_SECONDS` (mặc định 10 giây), có thể ghi đè bằng
-`--heartbeat-interval 5`. BACKEND_URL và CV_API_KEY phải được đặt trong môi trường.
-Heartbeat chạy riêng với xử lý frame; mất nguồn hình báo `camera_lost`.
-Ngắt backend không làm dừng CV: heartbeat thử lại ở chu kỳ tiếp theo,
-không tích lũy hàng đợi status. Hàng đợi CountEvent vẫn giữ cơ chế SEAT-51.
-
-```sh
-curl -X PUT "$BACKEND_URL/api/v1/cv/devices/camera-01/status" \
-  -H "X-API-Key: $CV_API_KEY" -H "Content-Type: application/json" \
-  -d '{"room_id":14,"device_status":"online","reported_at":"2026-11-30T10:00:00Z"}'
-```
-
-Tích hợp SEAT-85 còn thiếu: occupancy_service.py phải đọc heartbeat mới nhất
-của phòng để camera_lost báo offline, degraded báo stale, dùng received_at
-để tính quá ngưỡng và online trở lại fresh. File đó nằm ngoài 8 file đầu ra
-được phép sửa; hiện các route occupancy chưa phản ánh heartbeat.
-Ca kiểm thử tích hợp trong test_cv_device_status.py giữ nguyên để phát hiện
-phần thiếu này; không xem chỉ riêng PUT 200 là task đã hoàn thành.
+file cục bộ, chưa có endpoint HTTP, xác thực, retry hoặc giao nhận mạng.
+Không diễn giải tài liệu này là API Backend đã triển khai.
 
 ## Bản ghi số đếm
 

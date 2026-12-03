@@ -5,7 +5,6 @@ from app.api.v1.endpoints import (
     admin_audit,
     admin_bookings,
     bookings,
-    chat,
     checkin,
     cv,
     dashboard,
@@ -20,7 +19,6 @@ api_router.include_router(cv.router, prefix="/cv", tags=["cv"])
 api_router.include_router(occupancy.router, prefix="/occupancy", tags=["occupancy"])
 api_router.include_router(rooms.router, prefix="/rooms", tags=["rooms"])
 api_router.include_router(bookings.router, prefix="/bookings", tags=["bookings"])
-api_router.include_router(chat.router, prefix="/chat", tags=["chat"])
 api_router.include_router(
     admin_bookings.router, prefix="/admin/bookings", tags=["admin-bookings"]
 )

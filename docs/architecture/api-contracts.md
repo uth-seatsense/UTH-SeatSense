@@ -31,7 +31,7 @@
 | Auth | `GET /api/v1/auth/me` | `authenticated` | IMPLEMENTED — hồ sơ và role hiện tại |
 | Occupancy | `GET /api/v1/occupancy/current` | Public hoặc user đã đăng nhập; role/scope chờ chốt | IMPLEMENTED — hiện chỉ trả tổng `current_count`, `updated_at`, `location`; chưa có danh sách từng phòng, campus filter hoặc phân trang của contract mục tiêu |
 | Occupancy | `GET /api/v1/occupancy/rooms/{room_id}/latest` | User được xem occupancy; auth chưa có | IMPLEMENTED legacy response — target Sprint 4 trả occupancy tổng hợp từ event, freshness và device status; hiện chưa được triển khai |
-| Occupancy | `GET /api/v1/rooms/{room_id}/occupancy/history` | `librarian`, `admin`; quyền student chờ chốt | PROPOSED — lịch sử mật độ theo khoảng thời gian (SEAT-39) |
+| Occupancy | `GET /api/v1/rooms/{room_id}/occupancy/history` | `librarian`, `admin` | IMPLEMENTED — indexed room history with interval downsampling and pagination |
 | Rooms | `GET /api/v1/rooms` | `authenticated` | IMPLEMENTED — danh sách/phân trang phòng đang hoạt động |
 | Rooms | `GET /api/v1/rooms/{room_id}` | `authenticated` | IMPLEMENTED — chi tiết phòng đang hoạt động |
 | Rooms | `POST /api/v1/rooms` | `admin` | IMPLEMENTED (SEAT-90) — create a room and its audit entry atomically |
@@ -45,7 +45,7 @@
 | Admin bookings | `POST /api/v1/admin/bookings/{booking_id}/cancel` | `librarian`, `admin` | IMPLEMENTED — hủy lượt chưa check-in, lưu lý do vào audit log |
 | Check-in | `POST /api/v1/bookings/{booking_id}/check-in-token` | Chủ booking | IMPLEMENTED — phát QR token opaque dùng một lần |
 | Check-in | `POST /api/v1/check-in` | Chủ booking | IMPLEMENTED — xác minh token và ghi nhận check-in một lần |
-| Dashboard | `GET /api/v1/dashboard/summary` | `librarian`, `admin` | PROPOSED — FR-DASH-01/02 mức Should; chỉ số vận hành và filters cần chốt |
+| Dashboard | `GET /api/v1/dashboard/summary` | `librarian`, `admin` | IMPLEMENTED - FR-DASH-01/02; live density, utilization, booking, check-in, no-show; CS1/CS3 and up to 90-day time filters |
 | Health | `GET /health`, `GET /api/v1/health`, `GET /health/db` | Public/monitoring | IMPLEMENTED — health service và database health |
 | CV | `POST /api/v1/cv/count-records` | CV service với X-API-Key | IMPLEMENTED — CountResult SEAT-34, thiếu/sai key trả 401 |
 | CV events | `POST /api/v1/cv/events` | CV service với X-API-Key | IMPLEMENTED — event_id idempotent (SEAT-51), thiếu/sai key trả 401 |
@@ -104,7 +104,7 @@ Quy ước đọc bảng dưới: body/response là JSON mẫu; `—` nghĩa kh�
 | `GET /api/v1/auth/me` IMPLEMENTED | `authenticated` | Bearer token | `—` | `200 {"id":123,"email":"sv@example.edu.vn","display_name":"Nguyễn An","role":"student"}` | 401 token thiếu/sai/hết hạn |
 | `GET /api/v1/occupancy/current` IMPLEMENTED (SEAT-57 đã bổ sung data_status) | Public hoặc user đã đăng nhập; role/scope chờ chốt | Hiện chưa nhận query | `—` | `200 {"current_count":23,"updated_at":"2026-11-11T10:25:30Z","location":"Thư viện UTH","data_status":"fresh"}`; `data_status` nhận `fresh|stale|disconnected|null` dựa trên `occupancy_stale_seconds` (30s) và `device_offline_seconds` (90s) | OpenAPI hiện khai báo `200`; query campus và pagination chưa implement |
 | `GET /api/v1/occupancy/rooms/{room_id}/latest` IMPLEMENTED legacy / target response PROPOSED | User xem occupancy; role/scope chờ chốt | `room_id`: integer >0 (ID DB) | `—` | `200 {"room_id":14,"room_code":"A101","capacity":40,"estimated_occupancy":23,"available_seats":17,"is_over_capacity":false,"density_level":"medium","device_status":"online","occupancy_status":"fresh","recorded_at":"2026-11-11T08:00:00Z","received_at":"2026-11-11T08:00:01Z"}` | 401/403 theo auth/scope; 404 `room_not_found`; 422 room_id sai; 503 `occupancy_unavailable` khi chưa có baseline/occupancy và `service_unavailable` khi DB/dịch vụ lỗi |
-| `GET /api/v1/rooms/{room_id}/occupancy/history` PROPOSED (SEAT-39) | `librarian`, `admin`; student access chờ chốt | `start_time`, `end_time` ISO 8601 UTC; `limit` 1..500 (default 100); `offset` ≥0 | `—` | `200 {"room_id":14,"room_code":"A101","start_time":"2026-11-11T09:00:00Z","end_time":"2026-11-11T10:00:00Z","records":[{"id":1001,"current_count":20,"available_seats":30,"recorded_at":"2026-11-11T09:00:00Z","source":"cv","device_status":"online"}],"limit":100,"offset":0,"total":1}` | 400 query sai; 401; 403 role/scope; 404 `room_not_found`; 409 không áp dụng; 422 datetime/range/limit/offset sai; 503 DB/service lỗi |
+| `GET /api/v1/rooms/{room_id}/occupancy/history` IMPLEMENTED | `librarian`, `admin` | `room_id` >0; `start_time`, `end_time` timezone-aware ISO 8601; `interval` minutes 1..1440 (default 15); `limit` 1..500; `offset` >=0 | no body | `200 {"room_id":14,"room_code":"A101","start_time":"2026-11-11T09:00:00Z","end_time":"2026-11-11T10:00:00Z","records":[],"limit":100,"offset":0,"total":0}` | 401 missing/invalid token; 403 other roles; 404 `room_not_found`; 422 invalid time range or paging |
 | `GET /api/v1/rooms` IMPLEMENTED | `authenticated` | `limit` 1..100 (default 50), `offset` ≥0 (default 0), tùy chọn `campus_code` (`CS1`/`CS3`), `room_type` (`free_area`/`topic_room`); `room_type=topic_room` trả danh mục phòng có thể đặt | `—` | `200 {"items":[{"id":14,"code":"A101","name":"Phòng A101","room_type":"topic_room","capacity":6,"campus_code":"CS1","building":"Cơ sở 1","location":null,"is_active":true}],"limit":50,"offset":0,"total":1}` | 401 thiếu token; 422 filter/pagination sai |
 | `GET /api/v1/bookings/availability` IMPLEMENTED (SEAT-58) | User đã đăng nhập | `room_id` >0; `date` ISO date | `—` | `200 {"room_id":14,"date":"2026-11-30","slots":[{"starts_at":"2026-11-30T00:00:00Z","ends_at":"2026-11-30T10:00:00Z"}]}`; các slot có độ dài tối thiểu 30 phút và đã trừ buffer 15 phút | 401; 404 `room_not_found`; 422 query sai |
 | `GET /api/v1/rooms/{room_id}/availability` IMPLEMENTED (SEAT-84) | Public (không trả dữ liệu cá nhân) | `room_id` >0; `date=YYYY-MM-DD`, ngày UTC từ hôm nay đến hôm nay + `BOOKING_MAX_ADVANCE_DAYS` (mặc định 7), gồm hai đầu | `—` | `200 {"room_id":14,"date":"2026-12-02","busy_slots":[{"starts_at":"2026-12-02T09:45:00Z","ends_at":"2026-12-02T11:15:00Z"}]}` | 404 `room_not_found`; 422 `room_not_bookable`, `invalid_booking_date`, `booking_advance_limit`, `availability_limit_exceeded`; 422 query sai |
@@ -117,7 +117,7 @@ Quy ước đọc bảng dưới: body/response là JSON mẫu; `—` nghĩa kh�
 | `POST /api/v1/admin/bookings/{booking_id}/cancel` IMPLEMENTED | `librarian`, `admin` | `booking_id` số nguyên dương | `{"reason":"Sinh viên báo hủy sau hạn tự hủy"}` | `200 {"booking_id":456,"status":"cancelled","cancelled_at":"2026-11-30T02:05:00Z","handled_by_user_id":27,"reason":"Sinh viên báo hủy sau hạn tự hủy"}`; audit log ghi actor, thời điểm, trạng thái cũ/mới và lý do | 401; 403 sai role; 404 `booking_not_found`; 409 `booking_already_checked_in`, `booking_already_no_show`, `booking_not_cancellable`; 422 lý do sai |
 | `POST /api/v1/bookings/{booking_id}/check-in-token` IMPLEMENTED | Chủ booking | Bearer token; `booking_id` số nguyên dương | `—` | `201 {"booking_id":456,"qr_token":"<opaque-single-use-token>","valid_from":"2026-11-12T02:00:00Z","expires_at":"2026-11-12T02:10:00Z"}` | 401; 403 không phải chủ booking; 404 booking không tồn tại; 409 booking không hoạt động/cửa sổ đã đóng |
 | `POST /api/v1/check-in` IMPLEMENTED | Chủ booking | Bearer token | `{"booking_id":456,"qr_token":"<opaque-single-use-token>"}` | `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2026-11-12T02:04:00Z"}` | 401 token/OTP sai hoặc QR sai; 403 không phải chủ booking; 404 booking không tồn tại; 409 cửa sổ check-in chưa mở/đã đóng hoặc booking không hoạt động |
-| `GET /api/v1/dashboard/summary` PROPOSED | `librarian`, `admin` | `from`, `to` ISO8601; scope campus/building chờ chốt | `—` | `200 {"occupancy":{"current":12,"capacity":40},"bookings":{"total":8,"checked_in":5,"no_show":1},"generated_at":"2026-11-11T08:00:00Z"}` | 400 malformed query; 401; 403 role/scope; 404 scope không tồn tại (nếu lọc theo scope); 409 range conflict; 422 date/filter sai |
+| `GET /api/v1/dashboard/summary` IMPLEMENTED | `librarian`, `admin` | `from`, `to` optional timezone-aware ISO 8601; `campus_code` optional `CS1`/`CS3` | no body | `200 {"from_time":"2026-12-01T00:00:00Z","to_time":"2026-12-02T00:00:00Z","campus_code":"CS1","current_people":12,"confirmed_capacity":40,"current_utilization_rate":30.0,"booking_count":8,"checkin_count":5,"no_show_count":1,"utilization_rate":12.5}` | 401 missing/invalid token; 403 other roles; 422 invalid filter, timezone, or range |
 | `POST /api/v1/cv/count-records` IMPLEMENTED (SEAT-34; thiếu auth) | CV service | Hiện chỉ có `Content-Type: application/json`; `X-API-Key` là yêu cầu cần tích hợp; body `records` gồm 1..1000 CountResult | `{"records":[{"schema_version":"1.0","session_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","camera_id":"cam-01","room_id":"A101","source_type":"webcam","frame_index":100,"timestamp_ms":10000,"recorded_at":"2026-11-11T08:00:00Z","people_count":3,"tracked_count":2,"line_enabled":true,"in_count":4,"out_count":1,"initial_occupancy":0,"estimated_occupancy":3,"occupancy_underflow":false}]}` | `200 {"status":"accepted","created_count":1,"duplicate_count":0,"records":[{"record_id":8123,"session_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","frame_index":100,"room_code":"A101","room_id":14,"received_at":"2026-11-11T08:00:01Z","duplicate":false}]}` | Hiện có: 400 JSON sai; 409 cùng `(session_id, frame_index)` khác payload; 422 batch/schema sai; 503 DB unavailable. Khi thêm key cần bổ sung 401/403 |
 | `POST /api/v1/cv/events` IMPLEMENTED (SEAT-53) | CV service với API key | `X-API-Key` | `{"event_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","session_id":"0acbaf47-e9f1-4f69-88e7-bab7f5a1cde0","room_id":14,"device_id":"cam-01","direction":"in","event_time":"2026-11-11T08:00:00Z","device_status":"online"}` | `201 {"event_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","room_id":14,"received_at":"2026-11-11T08:00:01Z","duplicate":false}`; retry trả receipt cũ `201`/`duplicate:true` | 400 JSON sai; 401 API key sai/thiếu; 404 `room_not_found`; 409 `event_id_conflict`; 422 schema sai; 503 DB lỗi |
 | `PUT /api/v1/cv/devices/{device_id}/status` PROPOSED (SEAT-51/57) | CV service với API key | `X-API-Key`; `device_id` trong path | `{"room_id":14,"device_status":"online","reported_at":"2026-11-11T08:00:00Z"}` | `200 {"device_id":"cam-01","device_status":"online","last_seen_at":"2026-11-11T08:00:00Z"}` | 401 API key sai/thiếu; 403 scope sai; 404 `room_not_found`; 422 status/time sai; 503 DB/service lỗi |
@@ -144,7 +144,7 @@ Các endpoint đã triển khai dùng phiên Bearer opaque của SEAT-65. Depend
 | `POST /api/v1/check-in` | Chủ booking đã đăng nhập | Không phải chủ trả 403; kiểm tra QR và cửa sổ check-in |
 | `POST /api/v1/check-in/librarian` | `librarian` | Sinh viên và vai trò khác trả 403; ghi người xác minh/thời điểm và áp dụng cùng kiểm tra mã, trạng thái booking, cửa sổ giờ |
 | `POST /api/v1/occupancy/rooms/{room_id}/counting-sessions` | `librarian`, `admin` | `student` và vai trò khác trả 403 |
-| `GET /api/v1/dashboard/summary` | PROPOSED: `librarian`, `admin` | Chưa có handler; không tạo endpoint giả để chứng minh phân quyền |
+| `GET /api/v1/dashboard/summary` | `librarian`, `admin` | A student account is denied with HTTP 403; missing or invalid bearer token returns HTTP 401 |
 
 - Thiếu token, sai scheme, token không hợp lệ, hết hạn hoặc đã logout: `401 unauthorized`.
 - Tài khoản không hoạt động: `403 account_inactive`. Sai vai trò: `403 forbidden`.
@@ -167,7 +167,7 @@ SRS 1.9, FR-OPT-01 xếp dự báo mật độ 1–2 giờ hoặc thông báo ch
 | FR-OCC-01–06, BR-01/02 | Target latest occupancy có số người, chỗ trống, mức đông và trạng thái nguồn; CountEvent có event UUID | API runtime hiện chưa tính occupancy từ event/N0. Target cần phiên đếm, N0/audit, heartbeat, `available_seats`, mức đông và trạng thái tin cậy; không công bố số chính thức khi thiếu baseline. |
 | FR-BOOK-02–06, BR-03/04/18/19 | Booking create/list/get/cancel có khung; request có `participant_count`, response có object `room` để tránh gọi bổ sung từng phòng | Quy tắc 30–120 phút, đặt trước tối đa 7 ngày, buffer 15 phút, 2–6 người, quota một lượt/người/ngày và cutoff hủy 30 phút đã ghi theo SRS 1.9; giá trị tạm nội bộ, cần thư viện xác nhận trước vận hành. |
 | FR-CHK-01–03, BR-05–08 (Should) | Đã đề xuất endpoint phát token QR; token opaque, dùng một lần; đã mô tả cửa sổ check-in và xử lý no-show định kỳ | QR/no-show là Should, không phải điều kiện FR Must. Runtime hiện đặt mặc định 10 phút qua `CHECKIN_GRACE_MINUTES`/`NOSHOW_TIMEOUT_MINUTES`; SRS 1.9 vẫn ghi 15 phút và cần thư viện xác nhận trước vận hành. |
-| FR-DASH-01/02, BR-10 (Should) | Dashboard summary sơ bộ | Mức độ chi tiết theo phòng/campus/khoảng thời gian, utilization, no-show, mẫu số và quyền tổng hợp cần chốt trước khi triển khai. |
+| FR-DASH-01/02, BR-10 (Should) | SEAT-86 dashboard summary implemented | Current density, capacity, booking, check-in, no-show and room-hour utilization; filters CS1/CS3 and an aware time range up to 90 days. |
 | FR-ADMIN-01, BR-09/20 | Chưa có endpoint quản trị | Cần operation quản lý phòng/sức chứa/active state, gán vai trò, cấu hình chính sách và audit log; giới hạn cho tài khoản admin được cấp quyền. |
 | FR-OPT-01 | Đã thêm option subscription thông báo | Could, ngoài MVP; channel/threshold/cooldown cần xác nhận. |
 
@@ -208,7 +208,7 @@ Compose passes `NOSHOW_TIMEOUT_MINUTES` and `CHECKIN_GRACE_MINUTES`; `docker com
 
 ### Dashboard
 
-`GET /dashboard/summary?from=...&to=...` → `200` `{"occupancy":{"current":12,"capacity":40},"bookings":{"total":8,"checked_in":5,"no_show":1},"generated_at":"2026-11-11T08:00:00Z"}`. Định nghĩa metrics, quyền theo campus và phạm vi thời gian chưa chốt.
+`GET /dashboard/summary?from=...&to=...` is implemented as specified in the Librarian dashboard API section below.
 
 ### CV event đề xuất
 
@@ -1341,6 +1341,26 @@ Verified on 2026-11-30:
 - Swagger/OpenAPI security and error schemas are covered by automated tests.
   Swagger/Adminer screenshots have not been collected; no evidence has been
   uploaded to Jira or a pull request.
+
+
+### SEAT-86: Librarian dashboard API (IMPLEMENTED)
+
+`GET /api/v1/dashboard/summary?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z&campus_code=CS1`
+requires a Bearer token for `librarian` or `admin`. `from` and `to` are optional;
+the default window is the preceding seven days through current UTC time. Ranges
+must be timezone-aware, positive, and no longer than 90 days. The response
+contains `current_people`, `confirmed_capacity`, `current_utilization_rate`
+(percent), `booking_count`, `checkin_count`, `no_show_count`, and
+`utilization_rate` (booked room-hours / active room-hours, percent). Empty data
+returns zero counts and null rates when the denominator is zero. Campus filters
+apply to live rooms and bookings.
+
+`GET /api/v1/rooms/{room_id}/occupancy/history?start_time=...&end_time=...&interval=15&limit=100&offset=0`
+requires the same staff roles and aware timestamps with a positive range of at
+most 90 days. The latest observation in each `interval`-minute bucket is returned; points sort by `recorded_at`, then record ID, and include `id`,
+`current_count`, `available_seats`, `recorded_at`, `source`, and `device_status`.
+An empty range returns `records: []` and `total: 0`. Reads filter by
+`(room_id, recorded_at)` to use the occupancy history index.
 
 ### SEAT-98: Read-only Vietnamese chat assistant
 
