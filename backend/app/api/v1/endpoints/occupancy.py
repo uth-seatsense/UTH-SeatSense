@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Path, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -41,6 +41,40 @@ class CountingSessionRead(BaseModel):
     initial_count: int
     started_at: AwareDatetime
     started_by: int
+    ended_at: AwareDatetime | None = None
+    status: Literal["open", "closed"]
+
+    @field_validator("started_at", "ended_at", mode="before")
+    @classmethod
+    def normalize_times(cls, value):
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+
+class CalibrationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    new_count: StrictInt = Field(ge=0, le=MAX_CURRENT_COUNT)
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def nonblank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A calibration reason is required")
+        return value.strip()
+
+
+class CalibrationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: int
+    performed_by: int
+    previous_count: int
+    new_count: int
+    reason: str
+    created_at: AwareDatetime
 
 
 class RoomOccupancyStatus(OccupancyStatusFields):
@@ -115,6 +149,34 @@ def _room_data_status(updated_at: datetime | None) -> RoomDataStatus:
     if data_status == "disconnected":
         return "offline"
     return data_status
+
+
+@router.post("/rooms/{room_id}/counting-sessions/{session_id}/end", response_model=CountingSessionRead)
+def end_counting_session(
+    room_id: int = Path(gt=0, le=MAX_ROOM_ID),
+    session_id: int = Path(gt=0, le=MAX_ROOM_ID),
+    user: User = Depends(require_roles("librarian", "admin")),
+    db: Session = Depends(get_db),
+) -> CountingSessionRead:
+    try:
+        session = OccupancyService.end_counting_session(db, room_id, session_id)
+    except RoomNotFoundError:
+        raise api_error(404, "room_not_found", "Room does not exist") from None
+    return CountingSessionRead.model_validate(session)
+
+
+@router.post("/rooms/{room_id}/calibrations", response_model=CalibrationRead, status_code=201)
+def calibrate_room(
+    payload: CalibrationCreate,
+    room_id: int = Path(gt=0, le=MAX_ROOM_ID),
+    user: User = Depends(require_roles("librarian", "admin")),
+    db: Session = Depends(get_db),
+) -> CalibrationRead:
+    try:
+        record = OccupancyService.calibrate(db, room_id, payload.new_count, payload.reason, user.user_id)
+    except RoomNotFoundError:
+        raise api_error(404, "room_not_found", "Room does not exist") from None
+    return CalibrationRead.model_validate(record)
 
 
 @router.get(

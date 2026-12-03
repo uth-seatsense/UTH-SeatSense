@@ -11,6 +11,8 @@ from app.models.counting_session import CountingSession
 from app.models.cv_count_record import CVCountRecord
 from app.models.occupancy_record import OccupancyRecord
 from app.models.room import Room
+from app.models.calibration import Calibration
+from app.api.errors import api_error
 
 
 class CountEventConflictError(Exception):
@@ -25,6 +27,50 @@ class OccupancyService:
     def __init__(self, occupancy_repo=None, room_repo=None):
         self.occupancy_repo = occupancy_repo
         self.room_repo = room_repo
+
+    @staticmethod
+    def _lock_room(db: Session, room_id: int):
+        if db.scalar(select(Room.id).where(Room.id == room_id).with_for_update()) is None:
+            raise RoomNotFoundError
+
+    @staticmethod
+    def end_counting_session(db: Session, room_id: int, session_id: int) -> CountingSession:
+        OccupancyService._lock_room(db, room_id)
+        session = db.scalar(select(CountingSession).where(
+            CountingSession.id == session_id, CountingSession.room_id == room_id,
+        ).with_for_update())
+        if session is None or session.ended_at is not None:
+            raise api_error(409, "session_not_open", "The counting session is not open")
+        session.ended_at = datetime.now(timezone.utc)
+        db.commit()
+        return session
+
+    @staticmethod
+    def calibrate(db: Session, room_id: int, new_count: int, reason: str, user_id: int) -> Calibration:
+        OccupancyService._lock_room(db, room_id)
+        session = db.scalar(select(CountingSession).where(
+            CountingSession.room_id == room_id, CountingSession.ended_at.is_(None),
+        ).with_for_update())
+        if session is None:
+            raise api_error(409, "session_not_open", "Room has no open counting session")
+        now = datetime.now(timezone.utc)
+        delta = case((CountEvent.direction == "in", 1), (CountEvent.direction == "out", -1), else_=0)
+        boundary = session.calibrated_at or session.started_at
+        after_boundary = (CountEvent.event_time > boundary if session.calibrated_at
+                          else CountEvent.event_time >= boundary)
+        net = db.scalar(select(func.sum(delta)).where(
+            CountEvent.room_id == room_id, after_boundary,
+            CountEvent.event_time <= now, CountEvent.device_status == "online",
+        )) or 0
+        baseline = session.calibrated_count if session.calibrated_count is not None else session.initial_count
+        record = Calibration(session_id=session.id, performed_by=user_id,
+                             previous_count=max(0, baseline + net), new_count=new_count,
+                             reason=reason.strip(), created_at=now)
+        session.calibrated_count = new_count
+        session.calibrated_at = now
+        db.add(record)
+        db.commit()
+        return record
 
     def calculate_occupancy(
         self,
@@ -164,8 +210,9 @@ class OccupancyService:
                 Campus.name.label("campus_name"),
                 Room.capacity,
                 capacity_confirmed.label("capacity_confirmed"),
-                CountingSession.initial_count,
+                func.coalesce(CountingSession.calibrated_count, CountingSession.initial_count).label("initial_count"),
                 CountingSession.started_at,
+                CountingSession.calibrated_at,
                 func.sum(delta).label("net_count"),
                 func.max(CountEvent.event_time).label("last_event_at"),
                 last_cv_seen.label("last_cv_seen_at"),
@@ -184,7 +231,8 @@ class OccupancyService:
                 CountEvent,
                 and_(
                     CountEvent.room_id == Room.id,
-                    CountEvent.event_time >= CountingSession.started_at,
+                    case((CountingSession.calibrated_at.is_not(None), CountEvent.event_time > CountingSession.calibrated_at),
+                         else_=CountEvent.event_time >= CountingSession.started_at),
                     CountEvent.event_time <= now,
                     CountEvent.device_status == "online",
                 ),
@@ -200,6 +248,8 @@ class OccupancyService:
                 capacity_confirmed,
                 CountingSession.initial_count,
                 CountingSession.started_at,
+                CountingSession.calibrated_count,
+                CountingSession.calibrated_at,
             )
             .order_by(Room.id)
         )
@@ -223,6 +273,7 @@ class OccupancyService:
                 observed_at = max(
                     _as_utc(row.last_event_at or row.started_at),
                     _as_utc(row.last_cv_recorded_at or row.started_at),
+                    _as_utc(row.calibrated_at or row.started_at),
                 )
                 updated_at = max(observed_at, _as_utc(row.last_cv_seen_at or row.started_at))
             rooms.append(
@@ -282,8 +333,7 @@ class OccupancyService:
 
     @staticmethod
     def receive_count_event(db: Session, incoming) -> tuple:
-        if db.get(Room, incoming.room_id) is None:
-            raise RoomNotFoundError
+        OccupancyService._lock_room(db, incoming.room_id)
         existing = db.get(CountEvent, incoming.event_id)
         if existing is not None:
             same = (
@@ -297,6 +347,13 @@ class OccupancyService:
             if same:
                 return existing, False
             raise CountEventConflictError
+        latest_session = db.scalar(select(CountingSession).where(
+            CountingSession.room_id == incoming.room_id,
+        ).order_by(CountingSession.started_at.desc()).limit(1))
+        # Late raw events may be retained after a new session opens; the count
+        # query excludes them by occurrence time, so no closed session changes.
+        if latest_session is not None and latest_session.ended_at is not None:
+            raise api_error(409, "session_not_open", "Event is outside the open counting session")
         event = CountEvent(
             event_id=incoming.event_id,
             session_id=incoming.session_id,
