@@ -364,9 +364,24 @@ private fun SeatSenseContent(
         bookings.any { it.status == "booked" } ||
         reminder15m
 
-    val triggerScanQr: () -> Unit = {
-        error = null
-        notice = "Tính năng quét QR camera check-in được tích hợp ở SEAT-81."
+    val triggerScanQr = {
+        onScanQr { raw ->
+            execute {
+                val code = JSONObject(raw)
+                val bookingId = code.optInt("booking_id", 0)
+                val qrToken = code.optString("qr_token", "").trim()
+                if (bookingId <= 0 || qrToken.isEmpty()) {
+                    throw ApiFailure(
+                        statusCode = 400,
+                        code = "invalid_qr_payload",
+                        message = "Mã QR thiếu mã lượt đặt hoặc token check-in.",
+                    )
+                }
+                api.checkIn(bookingId = bookingId, qrToken = qrToken)
+                refreshAll(selectedCampus)
+                notice = "Check-in thành công."
+            }
+        }
     }
 
     Scaffold(
