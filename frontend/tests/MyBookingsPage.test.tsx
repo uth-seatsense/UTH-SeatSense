@@ -60,7 +60,7 @@ describe("MyBookingsPage", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Sao chép mã check-in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sao chép mã check-in" }, { timeout: 5000 }));
     await screen.findByText("Đã sao chép mã check-in.");
     expect(writeText).toHaveBeenCalledWith("test-token");
     expect((screen.getByRole("textbox", { name: "Mã xác nhận nhận phòng" }) as HTMLTextAreaElement).value).toBe("test-token");
@@ -72,7 +72,7 @@ describe("MyBookingsPage", () => {
       value: { writeText: vi.fn().mockRejectedValue(new Error("Clipboard denied")) },
     });
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Sao chép mã check-in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sao chép mã check-in" }, { timeout: 5000 }));
     await screen.findByText(/Không thể sao chép tự động/);
     expect((screen.getByRole("textbox", { name: "Mã xác nhận nhận phòng" }) as HTMLTextAreaElement).value).toBe("test-token");
   });

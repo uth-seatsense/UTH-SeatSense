@@ -10,6 +10,9 @@ import {
 } from "../services/api.js";
 
 vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: vi.fn(() => ({ user: null })) }));
+vi.mock("../components/UpcomingBookings.jsx", () => ({
+  default: () => <div data-testid="personal-upcoming-bookings" />,
+}));
 vi.mock("../services/api.js", () => ({
   isMockEnabled: () => false,
   getCurrentOccupancy: vi.fn(),
@@ -20,8 +23,8 @@ vi.mock("../services/api.js", () => ({
 describe("live dashboard occupancy", () => {
   beforeEach(() => vi.mocked(useAuth).mockReturnValue({ user: null }));
 
-  it("loads operational metrics for librarians from the dashboard API", async () => {
-    vi.mocked(useAuth).mockReturnValue({ user: { role: "librarian" } });
+  it.each(["librarian", "admin"])("loads operational metrics for %s from the dashboard API", async (role) => {
+    vi.mocked(useAuth).mockReturnValue({ user: { role } });
     vi.mocked(getCurrentOccupancy).mockResolvedValue(null);
     vi.mocked(getRoomOccupancyStatus).mockResolvedValue({ rooms: [] });
     vi.mocked(getDashboardSummary).mockResolvedValue({
@@ -35,6 +38,19 @@ describe("live dashboard occupancy", () => {
     expect(getDashboardSummary).toHaveBeenCalledWith(expect.objectContaining({ campus: "CS1" }));
     expect(screen.getByText("Bookings").closest("section").textContent).toContain("8");
     expect(screen.getByText("Check-ins").closest("section").textContent).toContain("5");
+  });
+
+  it("keeps the student overview without requesting staff operational metrics", async () => {
+    vi.mocked(useAuth).mockReturnValue({ user: { role: "student" } });
+    vi.mocked(getCurrentOccupancy).mockResolvedValue(null);
+    vi.mocked(getRoomOccupancyStatus).mockResolvedValue({ rooms: [] });
+
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+
+    expect(screen.getByTestId("personal-upcoming-bookings")).toBeTruthy();
+    await waitFor(() => expect(getRoomOccupancyStatus).toHaveBeenCalled());
+    expect(getDashboardSummary).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("dashboard-operations")).toBeNull();
   });
 
   it("does not turn unknown people counts into zero or free seats", async () => {
