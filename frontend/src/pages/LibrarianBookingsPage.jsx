@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { cancelAdminBooking, getAdminBookings } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
@@ -33,6 +33,30 @@ export default function LibrarianBookingsPage() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    if (!cancelTarget) return;
+    const previousFocus = document.activeElement;
+    dialogRef.current?.querySelector("textarea")?.focus();
+    function handleKey(event) {
+      if (event.key === "Escape" && !busy) setCancelTarget(null);
+      if (event.key !== "Tab") return;
+      const controls = [...dialogRef.current.querySelectorAll("textarea, button:not(:disabled)")];
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault(); last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); first?.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      previousFocus?.focus();
+    };
+  }, [cancelTarget, busy]);
 
   const loadBookings = useCallback(async (signal) => {
     setLoading(true);
@@ -47,7 +71,7 @@ export default function LibrarianBookingsPage() {
         offset,
         signal,
       });
-      setResult(data);
+      if (!signal?.aborted) setResult(data);
     } catch (loadError) {
       if (loadError.name !== "AbortError") setError(loadError.message || "Không tải được danh sách lượt đặt.");
     } finally {
@@ -108,7 +132,12 @@ export default function LibrarianBookingsPage() {
         <p>Xem lượt đặt ở các cơ sở, theo dõi người đặt và xử lý yêu cầu hủy ngoại lệ.</p>
       </header>
 
+      <div className="librarian-workflow" aria-label="Quy trình quản lý">
+        <div><span className="material-symbols-outlined" aria-hidden="true">event_note</span><div><strong>01 / Theo dõi lượt đặt</strong><p>Tra cứu theo cơ sở, ngày và trạng thái.</p></div></div>
+        <Link to="/librarian/checkin"><span className="material-symbols-outlined" aria-hidden="true">how_to_reg</span><div><strong>02 / Tiếp nhận tại thư viện</strong><p>Xác minh check-in và cập nhật phiên đếm.</p></div><span aria-hidden="true">↗</span></Link>
+      </div>
       <section className="feature-panel">
+        <div className="librarian-section-heading"><div><h2>Danh sách lượt đặt</h2><p>Dữ liệu từ hệ thống đặt phòng</p></div><button type="button" className="button button--quiet" disabled={loading} onClick={() => loadBookings()}>Làm mới</button></div>
         <div className="librarian-booking-filters" aria-label="Lọc lượt đặt">
           <label className="form-field">
             <span>Cơ sở</span>
@@ -139,15 +168,16 @@ export default function LibrarianBookingsPage() {
         {error && <p className="feedback feedback--error" role="alert">{error}</p>}
         {notice && <p className="feedback feedback--success" role="status">{notice}</p>}
         <div className="librarian-booking-summary" aria-live="polite">
-          {loading ? "Đang tải danh sách…" : `${result.total} lượt đặt`}
+          {loading ? "Đang tải danh sách…" : error ? "Không thể cập nhật danh sách." : `${result.total} lượt đặt phù hợp`}
         </div>
 
         <div className="librarian-booking-table-wrap">
           <table className="librarian-booking-table">
             <thead><tr><th>Lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
-              {!loading && result.items.length === 0 && <tr><td colSpan="6" className="librarian-booking-empty">Không có lượt đặt phù hợp bộ lọc.</td></tr>}
-              {result.items.map((booking) => (
+              {loading && <tr><td colSpan="6" className="librarian-booking-empty">Đang tải lượt đặt…</td></tr>}
+              {!loading && !error && result.items.length === 0 && <tr><td colSpan="6" className="librarian-booking-empty">Không có lượt đặt phù hợp bộ lọc.</td></tr>}
+              {!loading && !error && result.items.map((booking) => (
                 <tr key={booking.id}>
                   <td>#{booking.id}<small>{booking.campus_code}</small></td>
                   <td><strong>{booking.room_name}</strong><small>{booking.room_code}</small></td>
@@ -174,7 +204,7 @@ export default function LibrarianBookingsPage() {
       </section>
 
       {cancelTarget && <div className="librarian-cancel-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setCancelTarget(null); }}>
-        <section className="feature-panel librarian-cancel-dialog" role="dialog" aria-modal="true" aria-labelledby="librarian-cancel-title">
+        <section ref={dialogRef} className="feature-panel librarian-cancel-dialog" role="dialog" aria-modal="true" aria-labelledby="librarian-cancel-title">
           <h2 id="librarian-cancel-title">Hủy lượt đặt #{cancelTarget.id}</h2>
           <p>{cancelTarget.user_display_name} · {cancelTarget.room_name}</p>
           <form className="feature-form" onSubmit={submitCancellation}>

@@ -123,8 +123,8 @@ export async function createBooking(request: BookingRequest) {
   if (duration < mockData.rules.minimum_duration_minutes || duration > mockData.rules.maximum_duration_minutes) {
     return throwMockError(422, "invalid_booking_duration", `Thời lượng đặt phòng phải từ ${mockData.rules.minimum_duration_minutes} đến ${mockData.rules.maximum_duration_minutes} phút.`);
   }
-  if (request.participantCount < 2 || request.participantCount > Math.min(6, room.capacity)) {
-    return throwMockError(422, "participant_limit_exceeded", "Số thành viên phải từ 2 người đến sức chứa tối đa của phòng.");
+  if (!Number.isInteger(request.participantCount) || request.participantCount < 7 || request.participantCount > room.capacity) {
+    return throwMockError(422, "participant_limit_exceeded", "Số thành viên phải từ 7 người đến sức chứa tối đa của phòng.");
   }
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start <= new Date()) {
     return throwMockError(422, "invalid_booking_time", "Giờ bắt đầu phải nằm trong tương lai.");

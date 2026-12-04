@@ -67,7 +67,7 @@ describe("Real booking API contract", () => {
       roomId: 8,
       startsAt: "2026-12-02T05:30:00Z",
       endsAt: "2026-12-02T07:30:00Z",
-      participantCount: 2,
+      participantCount: 7,
       studentCode: "00123",
       purpose: "group",
     });
@@ -75,7 +75,7 @@ describe("Real booking API contract", () => {
       room_id: 8,
       starts_at: "2026-12-02T05:30:00Z",
       ends_at: "2026-12-02T07:30:00Z",
-      participant_count: 2,
+      participant_count: 7,
       student_code: "00123",
       purpose: "group",
     });

@@ -13,11 +13,16 @@ import CheckinPage from "./pages/CheckinPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import BookingPage from "./pages/BookingPage.tsx";
 import HealthPage from "./pages/HealthPage.jsx";
-import LibrarianCheckinPage from "./pages/LibrarianCheckinPage.jsx";
+import LibrarianCheckinPage from "./pages/LibrarianCheckinPage.tsx";
 import LibrarianBookingsPage from "./pages/LibrarianBookingsPage.jsx";
+import RoomManagementPage from "./pages/RoomManagementPage.jsx";
+import AuditLogsPage from "./pages/AuditLogsPage.jsx";
+import ReportsPage from "./pages/ReportsPage.jsx";
 import { AuthProvider, useAuth } from "./auth/AuthContext.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.tsx";
 import AppTopbar from "./components/AppTopbar.tsx";
+import { PreferencesSync } from "./preferences/preferences";
+import LibrarianLayout from "./components/LibrarianLayout.jsx";
 
 const navigation = [
   ["/dashboard", "T\u1ed5ng quan"],
@@ -28,6 +33,7 @@ const navigation = [
 export default function App() {
   return (
     <AuthProvider>
+      <PreferencesSync />
       <Application />
     </AuthProvider>
   );
@@ -37,8 +43,9 @@ function Application() {
   const { pathname } = useLocation();
   const { user } = useAuth();
   const path = pathname.replace(/\/+$/, "") || "/";
-  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings" || path === "/profile" || path === "/librarian/bookings";
+  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings" || path === "/profile" || path.startsWith("/librarian/") || path === "/admin/rooms";
   const isLibrarian = user?.role === "librarian";
+  const isStaff = isLibrarian || user?.role === "admin";
 
   return (
     <>
@@ -54,8 +61,10 @@ function Application() {
               {label}
             </NavLink>
           ))}
-          {isLibrarian && <NavLink to="/librarian/bookings">Qu\u1ea3n l\u00fd ph\u00f2ng \u0111\u01b0\u1ee3c \u0111\u1eb7t</NavLink>}
-          {isLibrarian && <NavLink to="/librarian/checkin">Check-in thủ thư</NavLink>}
+          {isStaff && <NavLink to="/librarian/bookings">Qu\u1ea3n l\u00fd ph\u00f2ng \u0111\u01b0\u1ee3c \u0111\u1eb7t</NavLink>}
+          {isStaff && <NavLink to="/librarian/checkin">Check-in thủ công</NavLink>}
+          {isStaff && <NavLink to="/librarian/audit-logs">Nhật ký chỉnh sửa</NavLink>}
+          {user?.role === "admin" && <NavLink to="/admin/rooms">Quản lý phòng</NavLink>}
         </div>
         {path === "/login" && (
           <NavLink className="app-navigation-login" to="/login" end>
@@ -93,19 +102,12 @@ function Application() {
             </ProtectedRoute>
           }
         />
+        <Route element={<ProtectedRoute>{isStaff ? <LibrarianLayout /> : <Navigate to="/dashboard" replace />}</ProtectedRoute>}>
         <Route
           path="/librarian/checkin"
           element={
             <ProtectedRoute>
-              {isLibrarian ? <LibrarianCheckinPage /> : <Navigate to="/dashboard" replace />}
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/checkin"
-          element={
-            <ProtectedRoute>
-              <CheckinPage />
+              {isStaff ? <LibrarianCheckinPage /> : <Navigate to="/dashboard" replace />}
             </ProtectedRoute>
           }
         />
@@ -113,10 +115,23 @@ function Application() {
           path="/librarian/bookings"
           element={
             <ProtectedRoute>
-              {isLibrarian ? <LibrarianBookingsPage /> : <Navigate to="/dashboard" replace />}
+              {isStaff ? <LibrarianBookingsPage /> : <Navigate to="/dashboard" replace />}
             </ProtectedRoute>
           }
         />
+        <Route path="/admin/rooms" element={
+          <ProtectedRoute>
+            {user?.role === "admin" ? <RoomManagementPage /> : <Navigate to="/dashboard" replace />}
+          </ProtectedRoute>
+        } />
+        <Route path="/librarian/audit-logs" element={
+          <ProtectedRoute>
+            {isStaff ? <AuditLogsPage /> : <Navigate to="/dashboard" replace />}
+          </ProtectedRoute>
+        } />
+        <Route path="/librarian/reports" element={<ReportsPage />} />
+        </Route>
+        <Route path="/checkin" element={<ProtectedRoute><CheckinPage /></ProtectedRoute>} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route
           path="/booking"

@@ -1203,3 +1203,32 @@
   }
 }
 @media(max-width:640px){.mb-booking-summary{flex:1 1 calc(100% - 41px)}.mb-booking-summary strong{overflow-wrap:anywhere}.mb-account small{overflow-wrap:anywhere}}
+.mb-manual-checkin {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border, #d1d5e1);
+  border-radius: 12px;
+  min-width: 0;
+}
+.mb-manual-checkin label {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+}
+.mb-manual-checkin textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border, #d1d5e1);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.mb-manual-checkin p {
+  font-size: 13px;
+  line-height: 1.6;
+}

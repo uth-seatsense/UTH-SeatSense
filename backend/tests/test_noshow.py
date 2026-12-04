@@ -41,7 +41,7 @@ def sessions(monkeypatch):
     monkeypatch.setattr(noshow_service, "get_session_factory", lambda: factory)
     with factory.begin() as db:
         db.add(User(user_id=1, display_name="Test", email="test@uth.edu.vn"))
-        db.add(Room(id=1, code="T201", name="Test room", capacity=6, room_type="topic_room"))
+        db.add(Room(id=1, code="T201", name="Test room", capacity=12, room_type="topic_room"))
         db.flush()
         db.add(
             Booking(
@@ -140,7 +140,7 @@ def test_no_show_releases_remaining_availability(sessions):
                 room_id=1,
                 starts_at=now + timedelta(minutes=5),
                 ends_at=START + timedelta(hours=2),
-                participant_count=2,
+                participant_count=7,
             ),
             now=now,
         )

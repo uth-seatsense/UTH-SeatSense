@@ -21,12 +21,12 @@ def api(backend_api, monkeypatch):
     return backend_api
 
 
-def _booking(api, *, status="booked", expires=False, used=False):
+def _booking(api, *, status="booked", expires=False, used=False, staff_role="librarian"):
     client, sent_codes = api
     student_token = _login(client, sent_codes, "student@uth.edu.vn")
     with Session(client.app.state.test_engine) as db:
         student = db.scalar(select(User).where(User.email == "student@uth.edu.vn"))
-        librarian = User(display_name="Librarian", email="librarian@uth.edu.vn", role="librarian", is_active=True)
+        librarian = User(display_name="Librarian", email="librarian@uth.edu.vn", role=staff_role, is_active=True)
         db.add(librarian)
         db.flush()
         booking = Booking(user_id=student.user_id, room_id=2,
@@ -53,9 +53,10 @@ def _booking(api, *, status="booked", expires=False, used=False):
     return booking_id, code, {"Authorization": f"Bearer {librarian_token}"}, student_token, librarian_id
 
 
-def test_librarian_manual_checkin_records_verifier(api):
+@pytest.mark.parametrize("staff_role", ["librarian", "admin"])
+def test_librarian_manual_checkin_records_verifier(api, staff_role):
     client, _ = api
-    booking_id, code, headers, _, librarian_id = _booking(api)
+    booking_id, code, headers, _, librarian_id = _booking(api, staff_role=staff_role)
     response = client.post("/api/v1/check-in/librarian", headers=headers,
                            json={"booking_id": booking_id, "manual_code": code})
     assert response.status_code == 200, response.text
@@ -73,9 +74,10 @@ def test_librarian_manual_checkin_records_verifier(api):
     ("used", "checkin_already_used"),
     ("closed", "checkin_window_closed"),
 ])
-def test_librarian_manual_checkin_rejects_invalid_code_or_window(api, case, expected_code):
+@pytest.mark.parametrize("staff_role", ["librarian", "admin"])
+def test_librarian_manual_checkin_rejects_invalid_code_or_window(api, case, expected_code, staff_role):
     client, _ = api
-    booking_id, code, headers, _, _ = _booking(api, expires=case == "expired", used=case == "used")
+    booking_id, code, headers, _, _ = _booking(api, expires=case == "expired", used=case == "used", staff_role=staff_role)
     if case == "closed":
         with Session(client.app.state.test_engine) as db:
             booking = db.get(Booking, booking_id)
@@ -95,3 +97,12 @@ def test_student_cannot_use_librarian_checkin(api):
         headers={"Authorization": f"Bearer {student_token}"},
         json={"booking_id": booking_id, "manual_code": code})
     assert response.status_code == 403
+
+
+def test_anonymous_cannot_use_librarian_checkin(api):
+    client, _ = api
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        json={"booking_id": 1, "manual_code": "not-a-real-code"},
+    )
+    assert response.status_code == 401

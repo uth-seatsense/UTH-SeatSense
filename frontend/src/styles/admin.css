@@ -1,0 +1,106 @@
+.admin-shell {
+  --staff-text: #163451;
+  --staff-muted: #626b79;
+  --staff-soft: #e8f6f3;
+  background: #f1f4fc;
+}
+.admin-shell .feature-page { padding-top: 28px; }
+.admin-shell .feature-heading h1 { color: var(--staff-text); letter-spacing: -.035em; }
+.admin-shell .feature-panel { border-color: #d1d5e1; border-radius: 12px; background: #fff; }
+.admin-shell .librarian-workflow > :is(div,a) { border-color: #d1d5e1; border-radius: 12px; }
+.admin-room-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; gap: 24px; }
+.admin-room-grid.is-editing { grid-template-columns: minmax(0, 1fr) minmax(300px, .85fr); }
+.admin-panel-title { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; color: var(--primary); }
+.admin-panel-title h2 { margin: 0; color: var(--staff-text); }
+.admin-room-count { font-size: 13px; }
+.admin-room-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 20px 0 0; }
+.is-editing .admin-room-list { grid-template-columns: 1fr; }
+.admin-room-card {
+  display: grid;
+  width: 100%;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid #d1d5e1;
+  border-radius: 10px;
+  background: var(--surface-card);
+  color: var(--staff-text);
+  font: inherit;
+  text-align: left;
+}
+.admin-room-card.is-selected { border-color: var(--primary); box-shadow: inset 3px 0 var(--primary); background: var(--staff-soft); }
+.admin-room-card > span { font-size: 13px; }
+.admin-room-code { justify-self: start; padding: 5px 9px; border-radius: 6px; background: var(--staff-soft); color: var(--primary); font-weight: 700; }
+.admin-room-card-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--outline); color: var(--staff-muted); }
+.admin-rooms-page .feature-form { margin-top: 24px; }
+:root[data-theme="dark"] .admin-shell { background: var(--surface); --staff-text: #e1eeea; --staff-muted: #a0b6ae; --staff-soft: #19392f; }
+:root[data-theme="dark"] .admin-shell .feature-panel { background: var(--surface-card); border-color: var(--outline); }
+:root[data-theme="dark"] .admin-shell .librarian-workflow > :is(div,a),
+:root[data-theme="dark"] .admin-room-card { border-color: var(--outline); }
+@media (max-width: 1100px) {
+  .admin-room-grid, .admin-room-grid.is-editing { grid-template-columns: 1fr; }
+  .admin-room-editor { grid-row: 1; }
+}
+.admin-shell { background: radial-gradient(ellipse at top right, var(--staff-soft), transparent 65%), var(--surface); }
+.admin-page-heading, .admin-directory-heading, .admin-editor-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.admin-page-heading .button, .admin-directory-heading .button, .admin-room-card .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.admin-page-heading > .button { flex-shrink: 0; }
+.admin-room-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.admin-room-overview > div { display: flex; align-items: flex-start; gap: 16px; padding: 24px; border: 1px solid var(--outline); border-radius: 14px; background: var(--surface-card); }
+.admin-room-overview .material-symbols-outlined { padding: 10px; border-radius: 10px; color: var(--primary); background: var(--staff-soft); font-size: 24px; }
+.admin-room-overview > div > span:last-child { font-size: 13px; color: var(--staff-muted); }
+.admin-room-overview strong { display: block; margin-top: 12px; color: var(--staff-text); font-size: 32px; font-weight: 600; }
+.admin-room-overview small { font-size: 14px; font-weight: 400; }
+.admin-scope-note { color: var(--staff-muted); font-size: 12px; line-height: 1.7; margin: 12px 0 32px; }
+.admin-directory-heading h2 { margin: 0 0 6px; }
+.admin-directory-heading p { margin: 0; color: var(--staff-muted); font-size: 13px; line-height: 1.6; }
+.admin-directory-heading > .button { flex-shrink: 0; white-space: nowrap; }
+.admin-campus-group { margin-top: 24px; }
+.admin-campus-group > header { display: flex; align-items: center; gap: 12px; }
+.admin-campus-mark { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--outline); border-radius: 12px; color: var(--primary); background: var(--staff-soft); font-weight: 700; font-size: 13px; }
+.admin-campus-group h3 { font-size: 18px; margin: 0 0 4px; }
+.admin-campus-group header p { margin: 0; font-size: 12px; color: var(--staff-muted); }
+.admin-room-card h4 { margin: 8px 0 0; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+.admin-room-card p { margin: 0 0 8px; color: var(--staff-muted); font-size: 12px; line-height: 1.7; }
+.admin-room-card-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.admin-room-state { font-size: 12px; color: var(--staff-muted); }
+.admin-room-state::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px; }
+.admin-room-state.state-active { color: var(--green); }
+.admin-room-state.state-maintenance { color: var(--amber); }
+.admin-room-state.state-closed { color: var(--error); }
+.admin-room-card-footer { align-items: center; }
+.admin-room-card-footer > span { display: inline-flex; align-items: center; gap: 5px; }
+.admin-room-card-footer .button { padding: 6px 10px; font-size: 13px; }
+.admin-room-help { padding: 28px; border: 1px solid var(--outline); border-radius: 16px; background: var(--staff-soft); }
+.admin-room-help > .material-symbols-outlined { font-size: 36px; color: var(--primary); }
+.admin-room-help .eyebrow, .admin-editor-heading .eyebrow { font-size: 12px; color: var(--staff-muted); letter-spacing: .06em; }
+.admin-room-help h2 { font-size: 24px; line-height: 1.5; }
+.admin-room-help ol { counter-reset: steps; list-style: none; padding: 0; display: grid; gap: 24px; margin: 28px 0; }
+.admin-room-help li { position: relative; padding-left: 36px; font-size: 14px; }
+.admin-room-help li::before { counter-increment: steps; content: counter(steps); position: absolute; left: 0; display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--outline); border-radius: 50%; color: var(--primary); font-size: 12px; }
+.admin-room-help li span { display: block; margin-top: 6px; font-size: 13px; line-height: 1.7; color: var(--staff-muted); }
+.admin-help-note { border-top: 1px solid var(--outline); padding-top: 20px; font-size: 12px; line-height: 1.8; color: var(--staff-muted); }
+.admin-help-note .material-symbols-outlined { vertical-align: middle; margin-right: 6px; }
+.admin-editor-fields { display: grid; gap: 20px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.admin-editor-fields small { font-size: 12px; color: var(--staff-muted); line-height: 1.6; }
+.admin-editor-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.admin-room-editor > p { font-size: 13px; }
+.admin-change-review { margin-top: 24px; border-top: 1px solid var(--outline); padding-top: 20px; }
+.admin-change-review h3 { font-size: 18px; }
+.admin-change-review p, .admin-change-review dl { font-size: 13px; line-height: 1.7; }
+.admin-change-review dl > div { padding: 12px; background: var(--staff-soft); border-radius: 8px; margin-bottom: 8px; }
+.admin-change-review dd { margin: 6px 0 0; overflow-wrap: anywhere; }
+.admin-review-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.admin-empty-state { padding: 24px; border: 1px dashed var(--outline); border-radius: 12px; color: var(--staff-muted); font-size: 14px; line-height: 1.7; }
+:root[data-theme="dark"] .admin-shell .admin-room-card { background: var(--surface-card); }
+:root[data-theme="dark"] .admin-shell .admin-room-card.is-selected { background: var(--staff-soft); }
+@media (max-width: 760px) {
+  .admin-shell .uth-sidebar-nav { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; }
+  .admin-page-heading { align-items: flex-start; flex-direction: column; }
+  .admin-room-overview { grid-template-columns: 1fr; gap: 8px; }
+  .admin-room-overview > div { padding: 16px; }
+  .admin-room-overview strong { margin-top: 4px; font-size: 28px; }
+  .admin-room-list { grid-template-columns: 1fr; }
+  .admin-editor-pair { grid-template-columns: 1fr; }
+  .admin-directory-heading { align-items: flex-start; }
+  .admin-room-help { padding: 20px; }
+}

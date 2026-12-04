@@ -19,7 +19,7 @@ describe("application routes", () => {
     expect(markup).not.toContain("skeleton-page");
   });
 
-  it.each(["/booking", "/my-bookings", "/checkin", "/librarian/checkin", "/profile", "/rooms/1"])(
+  it.each(["/booking", "/my-bookings", "/checkin", "/librarian/checkin", "/librarian/bookings", "/librarian/audit-logs", "/librarian/reports", "/admin/rooms", "/profile", "/rooms/1"])(
     "protects authenticated route when signed out: %s",
     (location) => {
       const markup = renderRoute(location);

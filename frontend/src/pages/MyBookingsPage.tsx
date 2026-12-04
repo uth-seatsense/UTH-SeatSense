@@ -58,7 +58,7 @@ export default function MyBookingsPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [filter, setFilter] = useState("all");
-  const [search, setSearch] = useState("");
+  const search = "";
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(location.state?.notice ?? "");
@@ -68,6 +68,7 @@ export default function MyBookingsPage() {
     null,
   );
   const [qrError, setQrError] = useState("");
+  const [copyNotice, setCopyNotice] = useState("");
   const [now, setNow] = useState(Date.now());
   const [reload, setReload] = useState(0);
   const dialogRef = useRef<HTMLElement>(null);
@@ -151,6 +152,7 @@ export default function MyBookingsPage() {
     let active = true;
     setQr(null);
     setQrError("");
+    setCopyNotice("");
     if (!selected || !qrEligible) return;
     const request = mock
       ? Promise.resolve({
@@ -220,7 +222,7 @@ export default function MyBookingsPage() {
     <div className="mb-shell uth-app-shell">
       <AppSidebar />
       <div className="mb-workspace uth-app-workspace">
-        <AppTopbar searchValue={search} onSearchChange={setSearch} />
+        <AppTopbar />
         <main className="mb-content">
           <div className="mb-heading">
             <div>
@@ -352,6 +354,25 @@ export default function MyBookingsPage() {
                             : "Mã cá nhân · Không chia sẻ với người khác"}
                         </small>
                       </div>
+                      {qrValid && !mock && qr && (
+                        <section className="mb-manual-checkin" aria-label="Mã check-in thủ công">
+                          <p>ID lượt đặt: <strong>{selected.id}</strong></p>
+                          <label>
+                            Mã xác nhận nhận phòng
+                            <textarea readOnly rows={3} value={JSON.parse(qr.payload).qr_token} />
+                          </label>
+                          <p>Đưa mã này cho thủ thư. UTH-PASS chỉ là mã vé, không dùng để xác nhận check-in.</p>
+                          <button type="button" className="button button--primary" onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(JSON.parse(qr.payload).qr_token);
+                              setCopyNotice("Đã sao chép mã check-in.");
+                            } catch {
+                              setCopyNotice("Không thể sao chép tự động. Hãy chọn và sao chép mã trong ô phía trên.");
+                            }
+                          }}>Sao chép mã check-in</button>
+                          {copyNotice && <p role="status">{copyNotice}</p>}
+                        </section>
+                      )}
                       <div className="mb-scan-window">
                         <Icon>verified_user</Icon>
                         <span>

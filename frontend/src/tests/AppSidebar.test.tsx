@@ -56,9 +56,22 @@ describe("shared sidebar", () => {
     );
     expect(
       screen
-        .getByRole("link", { name: "Check-in thủ thư" })
+        .getByRole("link", { name: "Check-in thủ công" })
         .getAttribute("href"),
     ).toBe("/librarian/checkin");
+    expect(screen.getByRole("link", { name: "Thống kê & báo cáo" }).getAttribute("href")).toBe("/librarian/reports");
+    expect(screen.queryByRole("link", { name: "Đặt phòng học" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Lịch đặt" })).toBeNull();
+  });
+
+  it("exposes staff APIs and room management to admins only", () => {
+    vi.mocked(useAuth, { partial: true }).mockReturnValue({
+      user: { id: 3, email: "admin@ut.edu.vn", display_name: "Admin", role: "admin" },
+    });
+    render(<MemoryRouter><AppSidebar /></MemoryRouter>);
+    for (const name of ["Phòng & sức chứa", "Lượt đặt phòng", "Lịch sử thay đổi", "Check-in thủ công", "Thống kê & báo cáo"]) {
+      expect(screen.getByRole("link", { name })).toBeTruthy();
+    }
   });
 
   it("signs out and opens login", async () => {

@@ -58,6 +58,21 @@ afterEach(() => {
 });
 
 describe("LoginPage OTP flow", () => {
+  it("presents a shared library login without letting users choose their role", () => {
+    renderLogin();
+    expect(screen.getByRole("heading", { name: "Đăng nhập UTH-SeatSense" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Đăng nhập UTH-SeatSense" })).toBeTruthy();
+    expect(screen.getByText("CỔNG THƯ VIỆN UTH")).toBeTruthy();
+    expect(screen.getByText("Dành cho sinh viên, thủ thư và quản trị viên.")).toBeTruthy();
+    expect(screen.getByText(/Hệ thống tự xác định quyền/)).toBeTruthy();
+    expect(screen.queryByText("Đăng nhập sinh viên")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByLabelText(/Email/).getAttribute("placeholder")).toBe("ten@ut.edu.vn");
+    expect(
+      screen.getByRole("button", { name: /UTH Single Sign-On/ }).hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
   it("shows the mock inbox code and signs in with a valid OTP", async () => {
     mocks.login.mockResolvedValue(undefined);
     renderLogin();

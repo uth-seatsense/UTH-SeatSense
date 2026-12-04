@@ -35,8 +35,8 @@ def test_booking_rules_availability_and_campus_separation():
         db.add_all([cs1, cs3, user])
         db.flush()
         db.add_all([
-            Room(id=1, code="T1", name="Topic 1", room_type="topic_room", capacity=6, campus_id=cs1.campus_id),
-            Room(id=2, code="T3", name="Topic 3", room_type="topic_room", capacity=6, campus_id=cs3.campus_id),
+            Room(id=1, code="T1", name="Topic 1", room_type="topic_room", capacity=12, campus_id=cs1.campus_id),
+            Room(id=2, code="T3", name="Topic 3", room_type="topic_room", capacity=12, campus_id=cs3.campus_id),
             Room(id=3, code="F1", name="Free area", room_type="free_area", capacity=30, campus_id=cs1.campus_id),
         ])
         db.commit()
@@ -56,14 +56,14 @@ def test_booking_rules_availability_and_campus_separation():
         assert [r["campus_code"] for r in rooms_cs3.json()["items"]] == ["CS3"]
         day = (datetime.now(timezone.utc) + timedelta(days=2)).date()
         start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=8)
-        payload = {"room_id": 1, "starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=60)).isoformat(), "participant_count": 2}
+        payload = {"room_id": 1, "starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=60)).isoformat(), "participant_count": 7}
         created = client.post("/api/v1/bookings", json=payload, headers=headers)
         assert created.status_code == 201
         assert client.get(f"/api/v1/bookings/availability?room_id=1&date={day}", headers=headers).status_code == 200
         invalid_requests = (
             ({**payload, "room_id": 3}, "room_not_bookable", "free study areas"),
-            ({**payload, "participant_count": 1}, None, "greater than or equal to 2"),
-            ({**payload, "participant_count": 7}, None, "less than or equal to 6"),
+            ({**payload, "participant_count": 6}, None, "greater than or equal to 7"),
+            ({**payload, "participant_count": 13}, "participant_limit_exceeded", "room capacity"),
             (
                 {**payload, "starts_at": (start + timedelta(days=8)).isoformat(), "ends_at": (start + timedelta(days=8, minutes=60)).isoformat()},
                 "booking_advance_limit",
