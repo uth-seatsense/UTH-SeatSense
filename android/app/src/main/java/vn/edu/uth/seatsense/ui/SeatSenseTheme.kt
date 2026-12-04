@@ -54,6 +54,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -137,6 +138,7 @@ internal data class DensityAppearance(
 internal enum class SlotState {
     Past,
     BookedByUser,
+    Busy,
     Available,
 }
 
@@ -241,6 +243,8 @@ internal object SeatSenseFormatters {
         capacity: Int,
         occupancyStatus: String? = null,
         crowdLevel: String? = null,
+        overCapacity: Boolean? = null,
+        serverAvailableSeats: Int? = null,
     ): DensityAppearance {
         if (occupancyStatus == "offline" || occupancyStatus == "disconnected") {
             return DensityAppearance(
@@ -260,33 +264,47 @@ internal object SeatSenseFormatters {
                 tone = DensityTone.Unavailable,
             )
         }
-        val percent = ((currentCount.toFloat() / capacity.toFloat()) * 100f).toInt().coerceAtLeast(0)
-        val available = (capacity - currentCount).coerceAtLeast(0)
         if (occupancyStatus == "stale") {
             return DensityAppearance(
-                percent = percent,
-                availableSeats = available,
-                pillLabel = "Dữ liệu cũ ($percent%)",
-                summaryLabel = if (available == 0) "Hết chỗ" else "Còn $available chỗ",
+                percent = null,
+                availableSeats = null,
+                pillLabel = "Dữ liệu cũ",
+                summaryLabel = "Số liệu đã cũ",
                 tone = DensityTone.Medium,
             )
         }
+
+        val percent = ((currentCount.toFloat() / capacity.toFloat()) * 100f).toInt().coerceAtLeast(0)
+        val isOverCapacity = overCapacity == true || currentCount > capacity
+        val available = if (isOverCapacity) {
+            0
+        } else {
+            (serverAvailableSeats ?: (capacity - currentCount)).coerceAtLeast(0)
+        }
+        val normalizedCrowd = crowdLevel?.trim()?.lowercase(Locale.US)
         return when {
+            isOverCapacity -> DensityAppearance(
+                percent = percent,
+                availableSeats = 0,
+                pillLabel = "Quá tải ($percent%)",
+                summaryLabel = "0 chỗ (Quá tải)",
+                tone = DensityTone.Full,
+            )
             available == 0 || percent >= 100 -> DensityAppearance(
                 percent = percent,
                 availableSeats = 0,
-                pillLabel = if (currentCount > capacity) "Quá tải ($percent%)" else "Hết chỗ",
+                pillLabel = "Hết chỗ",
                 summaryLabel = "0 chỗ trống",
                 tone = DensityTone.Full,
             )
-            crowdLevel == "high" || (crowdLevel == null && percent >= 70) -> DensityAppearance(
+            normalizedCrowd == "high" || normalizedCrowd == "dong" || (normalizedCrowd == null && percent >= 80) -> DensityAppearance(
                 percent = percent,
                 availableSeats = available,
                 pillLabel = "Khá đông ($percent%)",
                 summaryLabel = "Còn $available chỗ",
                 tone = DensityTone.High,
             )
-            crowdLevel == "medium" || (crowdLevel == null && percent >= 30) -> DensityAppearance(
+            normalizedCrowd == "medium" || normalizedCrowd == "vua" || (normalizedCrowd == null && percent >= 50) -> DensityAppearance(
                 percent = percent,
                 availableSeats = available,
                 pillLabel = "Đông vừa ($percent%)",
@@ -297,10 +315,42 @@ internal object SeatSenseFormatters {
                 percent = percent,
                 availableSeats = available,
                 pillLabel = "$percent% Thoáng đãng",
-                summaryLabel = "Sẵn sàng nhận",
+                summaryLabel = "Còn $available chỗ",
                 tone = DensityTone.Low,
             )
         }
+    }
+
+    /** Returns true when a candidate interval intersects any server busy interval (adjacent boundaries allowed). */
+    fun windowOverlapsBusySlots(
+        startsInstant: Instant,
+        endsInstant: Instant,
+        busySlots: List<AvailabilitySlot>?,
+    ): Boolean {
+        if (busySlots.isNullOrEmpty()) return false
+        return busySlots.any { slot ->
+            val bStart = parseInstantOrNull(slot.startsAt)
+            val bEnd = parseInstantOrNull(slot.endsAt)
+            bStart != null && bEnd != null && startsInstant < bEnd && endsInstant > bStart
+        }
+    }
+
+    /**
+     * Resolves valid UTC dates `[utcToday .. utcToday + maxAdvanceDays]` needed to query busy intervals
+     * for all instants falling within a local calendar [localDate].
+     */
+    fun utcQueryDatesForLocalDate(
+        localDate: LocalDate,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
+        maxAdvanceDays: Long = 7L,
+    ): List<LocalDate> {
+        val startUtc = localDate.atStartOfDay(zoneId).toInstant().atZone(ZoneOffset.UTC).toLocalDate()
+        val endUtc = localDate.atTime(23, 59, 59).atZone(zoneId).toInstant().atZone(ZoneOffset.UTC).toLocalDate()
+        val maxDate = utcToday.plusDays(maxAdvanceDays)
+        return linkedSetOf(startUtc, endUtc)
+            .filter { !it.isBefore(utcToday) && !it.isAfter(maxDate) }
+            .sorted()
     }
 
     fun generatePresetSlots(
@@ -310,6 +360,7 @@ internal object SeatSenseFormatters {
         roomId: Int?,
         zoneId: ZoneId = now.offset,
         availabilityWindows: List<AvailabilitySlot>? = null,
+        busySlots: List<AvailabilitySlot>? = null,
     ): List<BookingSlotOption> {
         val activeRoomBookings = if (roomId == null) {
             emptyList()
@@ -333,12 +384,14 @@ internal object SeatSenseFormatters {
                 val bEnd = parseInstantOrNull(booking.endsAt)
                 bStart != null && bEnd != null && startsInstant < bEnd && endsInstant > bStart
             }
+            val overlapsBusy = windowOverlapsBusySlots(startsInstant, endsInstant, busySlots)
             val blockedByServerAvailability = parsedWindows != null && parsedWindows.none { (wStart, wEnd) ->
                 !startsInstant.isBefore(wStart) && !endsInstant.isAfter(wEnd)
             }
             val state = when {
                 !startZoned.isAfter(now) -> SlotState.Past
-                overlapsOwn || blockedByServerAvailability -> SlotState.BookedByUser
+                overlapsOwn -> SlotState.BookedByUser
+                overlapsBusy || blockedByServerAvailability -> SlotState.Busy
                 else -> SlotState.Available
             }
             BookingSlotOption(

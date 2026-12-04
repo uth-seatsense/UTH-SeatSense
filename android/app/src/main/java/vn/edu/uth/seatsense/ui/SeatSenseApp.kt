@@ -162,6 +162,13 @@ private fun SeatSenseContent(
         extrasDeferred.await()
     }
 
+    fun handleSessionExpired(message: String? = null) {
+        tokenStore.clear()
+        user = null
+        notice = null
+        error = message ?: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+    }
+
     fun execute(action: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -171,10 +178,10 @@ private fun SeatSenseContent(
             try {
                 action()
             } catch (failure: ApiFailure) {
-                error = failure.message
-                if (failure.statusCode == 401 && user != null) {
-                    tokenStore.clear()
-                    user = null
+                if (failure.requiresRelogin && user != null) {
+                    handleSessionExpired(failure.message)
+                } else {
+                    error = failure.message
                 }
             } catch (_: IOException) {
                 error = "Không kết nối được máy chủ (${api.currentBaseUrl()}). Hãy kiểm tra địa chỉ API và mạng."
@@ -198,11 +205,10 @@ private fun SeatSenseContent(
                 refreshAll(selectedCampus)
             }
         } catch (failure: ApiFailure) {
-            if (failure.statusCode == 401) {
+            if (failure.requiresRelogin) {
                 tokenStore.clear()
-            } else {
-                error = failure.message
             }
+            error = failure.message
         } catch (_: IOException) {
             error = "Không kết nối được máy chủ (${api.currentBaseUrl()}). Hãy kiểm tra địa chỉ API và mạng."
         } catch (_: GeneralSecurityException) {
@@ -212,21 +218,20 @@ private fun SeatSenseContent(
         }
     }
 
-    // Auto-refresh occupancy every 10s while on Home tab; sync latest rooms/bookings when switching tabs
+    // Auto-refresh occupancy every 3s while on Home tab; sync latest rooms/bookings when switching tabs
     LaunchedEffect(user?.id, selectedTab, selectedCampus) {
         if (user == null) return@LaunchedEffect
         when (selectedTab) {
             HomeTab.Home -> {
                 while (true) {
-                    delay(10_000)
+                    delay(3_000)
                     try {
                         refreshCampus(selectedCampus)
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (failure: ApiFailure) {
-                        if (failure.statusCode == 401) {
-                            tokenStore.clear()
-                            user = null
+                        if (failure.requiresRelogin) {
+                            handleSessionExpired(failure.message)
                             break
                         }
                     } catch (_: Exception) {
@@ -245,9 +250,8 @@ private fun SeatSenseContent(
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (failure: ApiFailure) {
-                    if (failure.statusCode == 401) {
-                        tokenStore.clear()
-                        user = null
+                    if (failure.requiresRelogin) {
+                        handleSessionExpired(failure.message)
                     }
                 } catch (_: Exception) {
                     // Keep currently cached rooms/bookings if offline.
@@ -268,9 +272,8 @@ private fun SeatSenseContent(
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (failure: ApiFailure) {
-                    if (failure.statusCode == 401) {
-                        tokenStore.clear()
-                        user = null
+                    if (failure.requiresRelogin) {
+                        handleSessionExpired(failure.message)
                     }
                 } catch (_: Exception) {
                     // Keep cached bookings if offline.
@@ -459,6 +462,7 @@ private fun SeatSenseContent(
                     },
                     onOpenMapDialog = showMapDialog,
                     onDismissMapDialog = { showMapDialog = false },
+                    onSessionExpired = { msg -> handleSessionExpired(msg) },
                 )
 
                 HomeTab.Booking -> BookingScreen(
@@ -494,8 +498,9 @@ private fun SeatSenseContent(
                         }
                     },
                     onLoadAvailability = { roomId, date ->
-                        api.bookingAvailability(roomId, date)
+                        api.availability(roomId, date)
                     },
+                    onSessionExpired = { msg -> handleSessionExpired(msg) },
                     showHelpDialog = showBookingHelpDialog,
                     onDismissHelpDialog = { showBookingHelpDialog = false },
                 )

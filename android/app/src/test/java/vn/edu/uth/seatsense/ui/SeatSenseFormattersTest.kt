@@ -14,21 +14,47 @@ import java.time.ZoneOffset
 
 class SeatSenseFormattersTest {
     @Test
-    fun densityAppearance_handlesLowMediumFullAndOfflineStates() {
-        val low = SeatSenseFormatters.densityAppearance(20, 100, "fresh")
+    fun densityAppearance_handlesAllFourStatuses_andOverCapacity() {
+        val low = SeatSenseFormatters.densityAppearance(20, 100, "fresh", "low")
         assertEquals(20, low.percent)
         assertEquals(80, low.availableSeats)
         assertEquals(DensityTone.Low, low.tone)
 
-        val full = SeatSenseFormatters.densityAppearance(15, 12, "fresh")
-        assertEquals(125, full.percent)
-        assertEquals(0, full.availableSeats)
-        assertEquals(DensityTone.Full, full.tone)
+        val legacyMedium = SeatSenseFormatters.densityAppearance(35, 60, "fresh", "vua")
+        assertEquals(25, legacyMedium.availableSeats)
+        assertEquals(DensityTone.Medium, legacyMedium.tone)
+
+        val overCap = SeatSenseFormatters.densityAppearance(
+            currentCount = 15,
+            capacity = 12,
+            occupancyStatus = "fresh",
+            crowdLevel = "high",
+            overCapacity = true,
+            serverAvailableSeats = 0,
+        )
+        assertEquals(125, overCap.percent)
+        assertEquals(0, overCap.availableSeats)
+        assertEquals(DensityTone.Full, overCap.tone)
+        assertTrue(overCap.pillLabel.contains("Quá tải"))
+        assertTrue(overCap.summaryLabel.contains("Quá tải"))
+
+        val stale = SeatSenseFormatters.densityAppearance(25, 60, "stale")
+        assertNull(stale.percent)
+        assertNull(stale.availableSeats)
+        assertEquals("Dữ liệu cũ", stale.pillLabel)
+        assertEquals(DensityTone.Medium, stale.tone)
 
         val offline = SeatSenseFormatters.densityAppearance(10, 50, "offline")
         assertNull(offline.percent)
+        assertNull(offline.availableSeats)
         assertEquals("Mất kết nối", offline.pillLabel)
         assertEquals(DensityTone.Unavailable, offline.tone)
+
+        val insufficient = SeatSenseFormatters.densityAppearance(null, 50, "insufficient")
+        assertNull(insufficient.percent)
+        assertNull(insufficient.availableSeats)
+        assertEquals("Chưa có dữ liệu", insufficient.pillLabel)
+        assertEquals(DensityTone.Unavailable, insufficient.tone)
     }
 
     @Test
@@ -40,7 +66,7 @@ class SeatSenseFormattersTest {
             id = 9,
             roomId = 2,
             roomName = "Phòng Chuyên Đề 1",
-            participantCount = 4,
+            participantCount = 7,
             status = "booked",
             startsAt = OffsetDateTime.of(2026, 12, 1, 13, 30, 0, 0, zone).toString(),
             endsAt = OffsetDateTime.of(2026, 12, 1, 15, 30, 0, 0, zone).toString(),
@@ -75,7 +101,52 @@ class SeatSenseFormattersTest {
             ),
         )
         assertEquals(SlotState.Available, restricted[2].state) // 11:30-13:30 inside server window
-        assertEquals(SlotState.BookedByUser, restricted[3].state) // blocked by server window
+        assertEquals(SlotState.Busy, restricted[3].state) // blocked by server window
+    }
+
+    @Test
+    fun generatePresetSlots_disablesBusySlotsAndResolvesUtcQueryDates() {
+        val zone = ZoneOffset.ofHours(7)
+        val date = LocalDate.of(2026, 12, 5)
+        val now = OffsetDateTime.of(2026, 12, 5, 9, 0, 0, 0, zone)
+        // Booking 12:00-13:00 (+07:00) padded by 15m => busy 11:45-13:15 (+07:00),
+        // which overlaps 11:30-13:30 while touching 13:30 only inside 11:45..13:15 (no overlap on 13:30-15:30).
+        val busy = listOf(
+            AvailabilitySlot(
+                startsAt = OffsetDateTime.of(2026, 12, 5, 11, 45, 0, 0, zone).toInstant().toString(),
+                endsAt = OffsetDateTime.of(2026, 12, 5, 13, 15, 0, 0, zone).toInstant().toString(),
+            ),
+            // Boundary touch at 15:30 should NOT block 15:30-17:30.
+            AvailabilitySlot(
+                startsAt = OffsetDateTime.of(2026, 12, 5, 13, 30, 0, 0, zone).toInstant().toString(),
+                endsAt = OffsetDateTime.of(2026, 12, 5, 15, 30, 0, 0, zone).toInstant().toString(),
+            ),
+        )
+
+        val slots = SeatSenseFormatters.generatePresetSlots(
+            date = date,
+            now = now,
+            existingBookings = emptyList(),
+            roomId = 1,
+            zoneId = zone,
+            busySlots = busy,
+        )
+
+        assertEquals(SlotState.Past, slots[0].state) // 07:30-09:30
+        assertEquals(SlotState.Available, slots[1].state) // 09:30-11:30
+        assertEquals(SlotState.Busy, slots[2].state) // 11:30-13:30 overlaps 11:45-13:15
+        assertEquals(SlotState.Busy, slots[3].state) // 13:30-15:30 overlaps 13:30-15:30
+        assertEquals(SlotState.Available, slots[4].state) // 15:30-17:30 boundary touch allowed
+
+        val utcToday = LocalDate.of(2026, 12, 5)
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 5)),
+            SeatSenseFormatters.utcQueryDatesForLocalDate(LocalDate.of(2026, 12, 5), zone, utcToday),
+        )
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 5), LocalDate.of(2026, 12, 6)),
+            SeatSenseFormatters.utcQueryDatesForLocalDate(LocalDate.of(2026, 12, 6), zone, utcToday),
+        )
     }
 
     @Test

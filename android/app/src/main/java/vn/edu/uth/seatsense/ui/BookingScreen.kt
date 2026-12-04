@@ -50,11 +50,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import org.json.JSONException
 import vn.edu.uth.seatsense.R
+import vn.edu.uth.seatsense.data.ApiFailure
 import vn.edu.uth.seatsense.data.AvailabilitySlot
 import vn.edu.uth.seatsense.data.Booking
 import vn.edu.uth.seatsense.data.MobileMockData
 import vn.edu.uth.seatsense.data.Room
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
@@ -143,6 +146,7 @@ internal fun BookingScreen(
         purpose: String?,
     ) -> Unit,
     onLoadAvailability: suspend (roomId: Int, date: String) -> List<AvailabilitySlot> = { _, _ -> emptyList() },
+    onSessionExpired: (String?) -> Unit = {},
     showHelpDialog: Boolean,
     onDismissHelpDialog: () -> Unit,
 ) {
@@ -161,18 +165,42 @@ internal fun BookingScreen(
     var selectedDateIndex by remember { mutableIntStateOf(0) }
     val selectedDate = advanceDates[selectedDateIndex]
 
-    var serverAvailability by remember { mutableStateOf<List<AvailabilitySlot>?>(null) }
+    var serverBusySlots by remember { mutableStateOf<List<AvailabilitySlot>?>(null) }
+    var loadingAvailability by remember { mutableStateOf(false) }
+    var availabilityError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(selectedRoomId, selectedDate, existingBookings.size) {
         val rId = selectedRoomId
         if (rId == null) {
-            serverAvailability = null
+            serverBusySlots = null
+            loadingAvailability = false
+            availabilityError = null
         } else {
-            serverAvailability = try {
-                onLoadAvailability(rId, selectedDate.toString())
+            loadingAvailability = true
+            availabilityError = null
+            try {
+                val queryDates = SeatSenseFormatters.utcQueryDatesForLocalDate(selectedDate)
+                val collected = mutableListOf<AvailabilitySlot>()
+                for (utcDate in queryDates) {
+                    collected += onLoadAvailability(rId, utcDate.toString())
+                }
+                serverBusySlots = collected.distinctBy { it.startsAt to it.endsAt }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
-                null
+            } catch (failure: ApiFailure) {
+                serverBusySlots = null
+                if (failure.requiresRelogin) {
+                    onSessionExpired(failure.message)
+                } else {
+                    availabilityError = failure.message
+                }
+            } catch (_: IOException) {
+                serverBusySlots = null
+                availabilityError = "Không tải được khung giờ bận từ máy chủ."
+            } catch (_: JSONException) {
+                serverBusySlots = null
+                availabilityError = "Dữ liệu lịch phòng từ máy chủ không hợp lệ."
+            } finally {
+                loadingAvailability = false
             }
         }
     }
@@ -182,7 +210,7 @@ internal fun BookingScreen(
         selectedDate,
         selectedRoomId,
         existingBookings,
-        serverAvailability,
+        serverBusySlots,
         now.hour,
         now.minute,
     ) {
@@ -191,7 +219,7 @@ internal fun BookingScreen(
             now = OffsetDateTime.now(),
             existingBookings = existingBookings,
             roomId = selectedRoomId,
-            availabilityWindows = serverAvailability,
+            busySlots = serverBusySlots,
         )
     }
     var useCustomTime by remember { mutableStateOf(false) }
@@ -218,11 +246,12 @@ internal fun BookingScreen(
     }
     var customDurationMinutes by remember { mutableIntStateOf(60) }
 
+    val minParticipants = 7
     val maxParticipants = remember(selectedRoom) {
-        minOf(6, selectedRoom?.capacity ?: 6).coerceAtLeast(2)
+        (selectedRoom?.capacity ?: minParticipants).coerceAtLeast(minParticipants)
     }
-    var participants by remember(selectedRoomId) {
-        mutableIntStateOf(minOf(4, maxParticipants).coerceAtLeast(2))
+    var participants by remember(selectedRoomId, maxParticipants) {
+        mutableIntStateOf(minParticipants.coerceAtMost(maxParticipants))
     }
     var studentCode by remember(defaultStudentCode) {
         mutableStateOf(defaultStudentCode.filter(Char::isDigit))
@@ -245,6 +274,13 @@ internal fun BookingScreen(
             val end = start.plusMinutes(customDurationMinutes.toLong())
             start to end
         }
+    }
+    val customOverlapsBusy = remember(useCustomTime, computedWindow, serverBusySlots) {
+        useCustomTime && computedWindow != null && SeatSenseFormatters.windowOverlapsBusySlots(
+            startsInstant = computedWindow.first.toInstant(),
+            endsInstant = computedWindow.second.toInstant(),
+            busySlots = serverBusySlots,
+        )
     }
 
     val hmFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.US) }
@@ -385,8 +421,61 @@ internal fun BookingScreen(
                 StepHeader(
                     number = 3,
                     title = "Chọn khung giờ",
-                    trailingText = "Thời lượng: 30–120p",
+                    trailingText = if (loadingAvailability) "Đang kiểm tra..." else "Thời lượng: 30–120p",
                 )
+
+                if (availabilityError != null) {
+                    Surface(
+                        color = SeatSenseColors.WarnBg,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = availabilityError.orEmpty(),
+                            color = SeatSenseColors.WarnText,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                } else {
+                    val busyOnDay = remember(serverBusySlots, selectedDate) {
+                        val dayStart = selectedDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+                        val dayEnd = selectedDate.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+                        serverBusySlots.orEmpty().filter { slot ->
+                            val s = SeatSenseFormatters.parseInstantOrNull(slot.startsAt)
+                            val e = SeatSenseFormatters.parseInstantOrNull(slot.endsAt)
+                            s != null && e != null && s < dayEnd && e > dayStart
+                        }
+                    }
+                    if (busyOnDay.isNotEmpty()) {
+                        Surface(
+                            color = SeatSenseColors.ErrorBg.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, SeatSenseColors.ErrorRed.copy(alpha = 0.25f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = "Khung giờ đã bận (đã gồm 15p đệm):",
+                                    color = SeatSenseColors.ErrorText,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = busyOnDay.joinToString(" • ") {
+                                        SeatSenseFormatters.formatTimeRange(it.startsAt, it.endsAt)
+                                    },
+                                    color = SeatSenseColors.ErrorRed,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
 
                 presetSlots.chunked(2).forEach { pair ->
                     Row(
@@ -507,6 +596,14 @@ internal fun BookingScreen(
                                     }
                                 }
                             }
+                            if (customOverlapsBusy) {
+                                Text(
+                                    text = "Khung giờ đang chọn giao với lịch bận của phòng (gồm 15p đệm). Nếu gửi vẫn có thể bị từ chối (409).",
+                                    color = SeatSenseColors.ErrorRed,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }
@@ -541,7 +638,7 @@ internal fun BookingScreen(
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                text = "Quy định: 2 – $maxParticipants thành viên",
+                                text = "Quy định: $minParticipants – $maxParticipants thành viên",
                                 color = SeatSenseColors.TextSecondary,
                                 fontSize = 11.sp,
                             )
@@ -558,8 +655,8 @@ internal fun BookingScreen(
                                 StepperIconButton(
                                     iconRes = R.drawable.ic_minus,
                                     contentDescription = "Giảm số lượng",
-                                    enabled = participants > 2 && !busy,
-                                    onClick = { if (participants > 2) participants -= 1 },
+                                    enabled = participants > minParticipants && !busy,
+                                    onClick = { if (participants > minParticipants) participants -= 1 },
                                 )
                                 Text(
                                     text = participants.toString(),
@@ -719,6 +816,8 @@ internal fun BookingScreen(
                             onError("Vui lòng chọn khung giờ còn trống.")
                         } else if (!window.first.isAfter(OffsetDateTime.now())) {
                             onError("Giờ bắt đầu phải nằm trong tương lai.")
+                        } else if (participants < minParticipants || participants > maxParticipants) {
+                            onError("Số lượng thành viên phải từ $minParticipants đến $maxParticipants người.")
                         } else {
                             onCreateBooking(
                                 room.id,
@@ -760,7 +859,7 @@ internal fun BookingScreen(
             title = { Text("Quy định Đặt phòng Chuyên đề", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "• Số lượng thành viên: 2 – 6 sinh viên (không vượt sức chứa phòng).\n" +
+                    text = "• Số lượng thành viên: 7 – 12 sinh viên (tối thiểu 7, không vượt sức chứa phòng).\n" +
                         "• Thời lượng mỗi lượt: từ 30 đến 120 phút.\n" +
                         "• Đặt trước tối đa 7 ngày; mỗi tài khoản tối đa 1 lượt/ngày.\n" +
                         "• Khoảng cách tối thiểu giữa các lượt liên tiếp: 15 phút.\n" +
@@ -1035,6 +1134,15 @@ private fun TimeSlotCard(
                                 modifier = Modifier.size(9.dp),
                             )
                             Text("Bạn đã đặt", color = SeatSenseColors.ErrorRed, fontSize = 10.sp)
+                        }
+                        SlotState.Busy -> {
+                            DrawableIcon(
+                                resId = R.drawable.ic_block,
+                                contentDescription = null,
+                                tint = SeatSenseColors.WarnAmber,
+                                modifier = Modifier.size(9.dp),
+                            )
+                            Text("Đã bận", color = SeatSenseColors.WarnAmber, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                         }
                         SlotState.Available -> {
                             if (selected) {
