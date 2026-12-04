@@ -242,7 +242,7 @@ def test_created_room_obeys_booking_type_rule(api, room_type, expected):
     response = client.post(
         "/api/v1/bookings", headers=headers("student"),
         json={
-            "room_id": room["id"], "participant_count": 2,
+            "room_id": room["id"], "participant_count": 7,
             "starts_at": start.isoformat(),
             "ends_at": (start + timedelta(hours=1)).isoformat(),
         },

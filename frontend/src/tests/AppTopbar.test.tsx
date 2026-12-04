@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom";
@@ -9,6 +9,8 @@ import DashboardPage from "../pages/DashboardPage.jsx";
 import BookingPage from "../pages/BookingPage";
 import MyBookingsPage from "../pages/MyBookingsPage";
 import ProfilePage from "../pages/ProfilePage.jsx";
+import LoginPage from "../pages/LoginPage";
+import LibrarianLayout from "../components/LibrarianLayout.jsx";
 
 vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: vi.fn() }));
 
@@ -25,6 +27,20 @@ function renderToolbar(props = {}) {
 }
 
 describe("shared application toolbar", () => {
+  it("uses the student toolbar in the admin layout and retains staff navigation", () => {
+    vi.mocked(useAuth, { partial: true }).mockReturnValue({
+      user: { id: 3, display_name: "Admin", email: "admin@ut.edu.vn", role: "admin" },
+      signOut: vi.fn(),
+    });
+    const admin = renderToStaticMarkup(<StaticRouter location="/admin/rooms"><LibrarianLayout /></StaticRouter>);
+    const student = renderToStaticMarkup(<StaticRouter location="/admin/rooms"><AppTopbar /></StaticRouter>);
+    expect(admin.match(/<header class="uth-topbar"[\s\S]*?<\/header>/)?.[0]).toBe(student);
+    expect(admin).toContain("Phòng &amp; sức chứa");
+    expect(admin).not.toContain("Đặt phòng học");
+    expect(admin).not.toContain("librarian-toolbar");
+    expect(admin).not.toContain("display-preferences-theme");
+  });
+
   it("renders identical toolbars on all four main pages without a profile sidebar item", () => {
     vi.mocked(useAuth, { partial: true }).mockReturnValue({
       user: { id: 1, display_name: "Nguyễn Văn An", email: "an@ut.edu.vn" },
@@ -47,6 +63,9 @@ describe("shared application toolbar", () => {
     );
     expect(headers[0]).toBeTruthy();
     headers.forEach((header) => expect(header).toBe(headers[0]));
+    headers.forEach((header) => expect(header).not.toContain("display-preferences-theme"));
+    markup.slice(0, 3).forEach((html) => expect(html).not.toContain("display-preferences-theme"));
+    expect(markup[3].match(/class="display-preferences-theme"/g)).toHaveLength(1);
     const sidebars = markup.map(
       (html) => html.match(/<aside class="uth-sidebar"[\s\S]*?<\/aside>/)?.[0],
     );
@@ -55,6 +74,15 @@ describe("shared application toolbar", () => {
     expect(markup[3].match(/<aside[\s\S]*?<\/aside>/)?.[0]).not.toContain(
       "Hồ sơ cá nhân",
     );
+  });
+
+  it("does not show an appearance switch on the login page", () => {
+    vi.mocked(useAuth, { partial: true }).mockReturnValue({ user: null });
+    const markup = renderToStaticMarkup(
+      <StaticRouter location="/login"><LoginPage /></StaticRouter>,
+    );
+    expect(markup).toContain("Đăng nhập UTH-SeatSense");
+    expect(markup).not.toContain("display-preferences-theme");
   });
 
   it("shows the same utilities and profile link", () => {
@@ -73,13 +101,10 @@ describe("shared application toolbar", () => {
     ).toBe("/profile");
   });
 
-  it("preserves local search filtering", () => {
-    const onSearchChange = vi.fn();
-    renderToolbar({ searchValue: "", onSearchChange });
-    fireEvent.change(screen.getByRole("searchbox"), {
-      target: { value: "B301" },
-    });
-    expect(onSearchChange).toHaveBeenCalledWith("B301");
+  it("does not render a search bar", () => {
+    renderToolbar();
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
   it("opens reminders and closes them with Escape", () => {
@@ -95,20 +120,4 @@ describe("shared application toolbar", () => {
     expect(document.activeElement).toBe(button);
   });
 
-  it("sends global search to booking with its query", () => {
-    vi.mocked(useAuth, { partial: true }).mockReturnValue({ user: null });
-    render(
-      <MemoryRouter initialEntries={["/profile"]}>
-        <Routes>
-          <Route path="/profile" element={<AppTopbar />} />
-          <Route path="/booking" element={<h1>Đặt phòng</h1>} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    fireEvent.change(screen.getByRole("searchbox"), {
-      target: { value: "B301" },
-    });
-    fireEvent.submit(screen.getByRole("search"));
-    expect(screen.getByRole("heading").textContent).toBe("Đặt phòng");
-  });
 });

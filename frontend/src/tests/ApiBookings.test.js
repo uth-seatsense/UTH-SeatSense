@@ -10,6 +10,7 @@ import {
   getRoomOccupancy,
   getRooms,
   logout,
+  librarianCheckIn,
   requestLoginOtp,
   verifyLoginOtp,
 } from "../services/api.js";
@@ -31,6 +32,34 @@ function response(status, payload) {
 }
 
 describe("shared Backend API", () => {
+  it.each(["invalid_qr_token", "checkin_token_expired"])(
+    "does not expire the staff session for %s",
+    async (code) => {
+      const dispatch = vi.fn();
+      vi.stubGlobal("dispatchEvent", dispatch);
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+        response(401, { error: { code, message: "Invalid check-in code" } }),
+      ));
+
+      await expect(librarianCheckIn({ bookingId: 1, manualCode: "wrong-code" }))
+        .rejects.toMatchObject({ status: 401, code });
+      expect(dispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still expires the session when the bearer token is rejected", async () => {
+    const dispatch = vi.fn();
+    vi.stubGlobal("dispatchEvent", dispatch);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      response(401, { error: { code: "unauthorized", message: "Expired session" } }),
+    ));
+
+    await expect(librarianCheckIn({ bookingId: 1, manualCode: "code" }))
+      .rejects.toMatchObject({ status: 401, code: "unauthorized" });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch.mock.calls[0][0].type).toBe("seatsense:unauthorized");
+  });
+
   it("connects the auth service to the real OTP request, verify, and logout endpoints", async () => {
     vi.stubEnv("VITE_USE_MOCK", "false");
     let currentToken = "old-token";

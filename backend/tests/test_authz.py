@@ -24,7 +24,7 @@ BOOKING_BODY = {
     "room_id": 1,
     "starts_at": "2030-01-01T02:00:00Z",
     "ends_at": "2030-01-01T03:00:00Z",
-    "participant_count": 2,
+    "participant_count": 7,
 }
 PROTECTED = [
     ("GET", "/api/v1/bookings", None),
@@ -53,7 +53,7 @@ def api(monkeypatch):
             "ALTER TABLE rooms ADD COLUMN capacity_confirmed BOOLEAN NOT NULL DEFAULT FALSE"
         ))
         db.add(Room(
-            id=1, code="AUTHZ-1", name="Authz test room", capacity=6,
+            id=1, code="AUTHZ-1", name="Authz test room", capacity=12,
             room_type="group_study_room",
         ))
         for user_id, role in enumerate(

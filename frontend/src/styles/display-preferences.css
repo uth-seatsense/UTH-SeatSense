@@ -1,0 +1,54 @@
+.display-preferences {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--primary);
+}
+.display-preferences-theme {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 9px;
+  border: 1px solid var(--outline);
+  border-radius: 9px;
+  background: var(--surface-card);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.display-preferences-theme {
+  cursor: pointer;
+}
+.display-preferences-theme:hover {
+  background: var(--surface-low);
+}
+.display-preferences-theme[aria-pressed="true"] {
+  border-color: var(--primary);
+}
+.display-preferences button:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+.display-preferences--expanded {
+  gap: 12px;
+  padding-top: 16px;
+}
+.display-preferences--expanded p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .display-preferences {
+    gap: 5px;
+  }
+  .display-preferences-theme {
+    min-height: 36px;
+    padding: 5px 7px;
+  }
+}

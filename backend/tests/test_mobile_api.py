@@ -71,7 +71,7 @@ def api(
                     code="T201",
                     name="Phòng chuyên đề",
                     room_type="group_study_room",
-                    capacity=6,
+                    capacity=12,
                     campus_id=campus.campus_id,
                 ),
             ]
@@ -194,7 +194,7 @@ def test_room_booking_owner_limit_and_room_conflict(
         "room_id": 2,
         "starts_at": starts_at.isoformat(),
         "ends_at": ends_at.isoformat(),
-        "participant_count": 4,
+        "participant_count": 7,
     }
     created = client.post("/api/v1/bookings", json=payload, headers=owner_headers)
     assert created.status_code == 201
@@ -250,7 +250,7 @@ def test_qr_checkin_is_single_use(
             "room_id": 2,
             "starts_at": starts_at.isoformat(),
             "ends_at": ends_at.isoformat(),
-            "participant_count": 2,
+            "participant_count": 7,
         },
         headers=headers,
     )

@@ -44,7 +44,7 @@ describe("live dashboard occupancy", () => {
         {
           room_id: 1,
           room_name: "Phòng một",
-          room_code: "R1",
+          room_code: "B301A-L1",
           capacity: 40,
           current_count: null,
           available_seats: null,
@@ -56,7 +56,7 @@ describe("live dashboard occupancy", () => {
         <DashboardPage />
       </MemoryRouter>,
     );
-    await screen.findByRole("button", { name: /Phòng một/ });
+    await screen.findByRole("button", { name: /Khu tự học tầng dưới/ });
     expect(
       screen.getByText("Đang có mặt").closest("section").textContent,
     ).toContain("—");
@@ -75,11 +75,14 @@ describe("live dashboard occupancy", () => {
         {
           room_id: 1,
           room_name: "Phòng một",
-          room_code: "R1",
+          room_code: "B301A-L1",
           capacity: 40,
           current_count: 0,
           available_seats: 40,
         },
+        ...["B301A-L2", "PCD1", "PCD2"].map((room_code) => ({
+          room_code, capacity: 0, current_count: 0, available_seats: 0,
+        })),
       ],
     });
     render(
@@ -98,5 +101,32 @@ describe("live dashboard occupancy", () => {
     expect(
       screen.getByText("Còn trống").closest("section").textContent,
     ).toContain("40");
+  });
+  it("shows only the four library areas and excludes test rooms from totals", async () => {
+    vi.mocked(getCurrentOccupancy).mockResolvedValue({ count: 108 });
+    vi.mocked(getRoomOccupancyStatus).mockResolvedValue({
+      rooms: [
+        ...["B301A-L1", "B301A-L2", "PCD1", "PCD2"].map((room_code) => ({
+          room_code, room_name: room_code, capacity: 10,
+          current_count: 2, available_seats: 8,
+        })),
+        { room_code: "TEST", room_name: "Phòng test", capacity: 100, current_count: 100 },
+      ],
+    });
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    await waitFor(() => expect(
+      screen.getByText("Đang có mặt").closest("section")
+        .querySelector(".dash-metric-value").textContent,
+    ).toBe("8sinh viên"));
+    expect(screen.queryByRole("button", { name: /Phòng test/ })).toBeNull();
+    for (const name of [
+      "Khu tự học tầng dưới", "Khu tự học tầng trên",
+      "Phòng Chuyên Đề 1", "Phòng Chuyên Đề 2",
+    ]) {
+      expect(screen.getByRole("button", { name: new RegExp(name) })).toBeTruthy();
+    }
+    expect(screen.getByText("4 khu vực")).toBeTruthy();
+    expect(screen.getByText("Sức chứa").closest("section")
+      .querySelector(".dash-metric-value").textContent).toBe("40chỗ");
   });
 });

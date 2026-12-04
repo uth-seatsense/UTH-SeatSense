@@ -1,5 +1,6 @@
 import AppSidebar from "../components/AppSidebar.tsx";
 import AppTopbar from "../components/AppTopbar.tsx";
+import DisplayPreferences from "../components/DisplayPreferences";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
@@ -409,20 +410,7 @@ export default function ProfilePage() {
                 Không thể tải hoặc lưu tùy chọn: {preferencesError}
               </p>
             )}
-            <div className="pf-settings-options">
-              <div>
-                <small>Giao diện hiển thị</small>
-                <span>
-                  <Icon>light_mode</Icon>Chế độ Sáng (Mặc định)
-                </span>
-              </div>
-              <div>
-                <small>Ngôn ngữ</small>
-                <span>
-                  <Icon>language</Icon>Tiếng Việt (UTH)
-                </span>
-              </div>
-            </div>
+            <DisplayPreferences expanded />
           </section>
           <footer className="pf-footer">
             © {new Date().getFullYear()} UTH-SeatSense · Hệ thống Quản trị Chỗ

@@ -289,8 +289,8 @@
 }
 .fp-filter-main {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 100px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
   align-items: start;
 }
 .fp-filter-title {
@@ -467,7 +467,9 @@
 .fp-room-code {
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
+  text-align: center;
   width: 64px;
   min-height: 64px;
   border-radius: 14px;
@@ -488,13 +490,6 @@
   font-size: 17px;
   letter-spacing: 0.5px;
   margin-top: 2px;
-}
-.fp-room-code.blue {
-  background: #e1ebff;
-  color: var(--fp-teal);
-}
-.fp-room-code.blue small {
-  color: #687a8f;
 }
 .fp-room-information {
   display: grid;
@@ -759,6 +754,7 @@
 }
 .fp-selected-controls label {
   display: grid;
+  grid-column: 1 / -1;
   gap: 6px;
   font-size: 10px;
   color: #7e8592;
@@ -774,7 +770,9 @@
   padding: 5px;
   color: #465064;
   background: #fff;
-  font-size: 11px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .fp-selected-controls label:last-child select {
   color: var(--fp-teal);
@@ -851,10 +849,28 @@
   background: none;
   color: var(--fp-navy);
 }
+.fp-number:focus-within {
+  outline: 3px solid #62d9c6;
+  outline-offset: 3px;
+}
+.fp-shell .fp-number input:focus-visible {
+  outline: none;
+}
 .fp-number small {
   font-size: 11px;
   color: #8a8e9a;
   white-space: nowrap;
+}
+.fp-number.fp-number-invalid {
+  border-color: #b42318;
+}
+.fp-field-error {
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.fp-field-error:empty {
+  display: none;
 }
 .fp-policy {
   display: flex;
@@ -1045,7 +1061,7 @@
   }
   .fp-filter-main {
     gap: 30px;
-    grid-template-columns: 1.2fr 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .fp-date-tabs > button {
     font-size: 12px;

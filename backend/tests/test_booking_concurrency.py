@@ -51,7 +51,7 @@ def _request(room_id: int, starts_at: datetime, minutes: int = 60) -> dict:
         "room_id": room_id,
         "starts_at": starts_at.isoformat(),
         "ends_at": (starts_at + timedelta(minutes=minutes)).isoformat(),
-        "participant_count": 2,
+        "participant_count": 7,
     }
 
 

@@ -1,0 +1,527 @@
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e1eeea;
+  background: #0b1916;
+  --surface: #0b1916;
+  --surface-low: #192f29;
+  --surface-card: #122622;
+  --surface-container: #203a32;
+  --primary: #78ddc5;
+  --secondary: #8ebdf6;
+  --muted: #a0b6ae;
+  --outline: #3a574d;
+  --green: #85dfb0;
+  --amber: #f5cf83;
+  --error: #ffaaa4;
+  --dark-text: #e1eeea;
+  --dark-muted: #a0b6ae;
+  --dark-accent: #78ddc5;
+  --dark-info-bg: #1b2f43;
+  --dark-info-text: #a9cdfa;
+  --dark-success-bg: #163a2b;
+  --dark-success-text: #a1e9c0;
+  --dark-warning-bg: #3b301b;
+  --dark-warning-text: #f5cf83;
+  --dark-error-bg: #402827;
+  --dark-error-text: #ffb5ac;
+}
+
+:root[data-theme="dark"] :is(.dashboard-v2, .fp-shell, .pf-shell, .mb-shell) {
+  background: var(--surface);
+  color: var(--dark-text);
+  --d-navy: var(--dark-text);
+  --d-muted: var(--dark-muted);
+  --fp-navy: var(--dark-text);
+  --fp-muted: var(--dark-muted);
+  --fp-line: var(--outline);
+  --pf-ink: var(--dark-text);
+  --pf-border: var(--outline);
+  --mb-ink: var(--dark-text);
+  --mb-muted: var(--dark-muted);
+  --mb-line: var(--outline);
+  --mb-bg: var(--surface);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .uth-app-shell > .uth-sidebar,
+    .uth-topbar,
+    .uth-topbar-popover,
+    .app-navigation,
+    .dash-metric,
+    .dash-panel,
+    .fp-filters,
+    .fp-room-card,
+    .fp-reservation,
+    .fp-footer,
+    .pf-card,
+    .mb-ticket,
+    .mb-panel,
+    .mb-modal,
+    .lp-card,
+    .lp-footer,
+    .form-field input,
+    .form-field select,
+    .form-field textarea,
+    .fp-field > input,
+    .fp-field > select,
+    .fp-number,
+    .fp-selected-controls select,
+    .fp-campus select option,
+    .pf-actions button,
+    .mb-refresh,
+    .mb-cancel,
+    .mb-modal > div > button,
+    .fp-state button,
+    .fp-error button,
+    .mb-error button
+  ) {
+  background: var(--surface-card);
+  border-color: var(--outline);
+  color: var(--dark-text);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .uth-topbar-search,
+    .dash-campus-switch,
+    .dash-compare,
+    .dash-progress,
+    .dash-room-name > span,
+    .dash-notice,
+    .fp-date-tabs,
+    .fp-equipment > span,
+    .fp-selected-room,
+    .fp-field > input[readonly],
+    .fp-state,
+    .mb-session,
+    .mb-ticket-status,
+    .mb-ticket-footer,
+    .mb-policy-grid article,
+    .mb-booking-icon,
+    .mb-badge,
+    .mb-booking-item.selected,
+    .pf-history th,
+    .pf-status,
+    .lp-input-row,
+    .lp-sso-btn,
+    .lp-note,
+    .lp-divider span
+  ) {
+  background: var(--surface-low);
+  border-color: var(--outline);
+  color: var(--dark-text);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .dash-heading h1,
+    .dash-panel-heading h2,
+    .dash-room-name strong,
+    .dash-metric-value,
+    .dash-room-count,
+    .dash-compare strong,
+    .dash-booking-empty strong,
+    .dash-notice strong,
+    .uth-topbar-search input,
+    .uth-topbar-links a,
+    .account-profile-link,
+    .mb-booking-item,
+    .lp-title,
+    .lp-label,
+    .lp-input,
+    .lp-checkbox-label
+  ) {
+  color: var(--dark-text);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .uth-sidebar-brand small,
+    .account-profile-link__details small,
+    .uth-sidebar .uth-sidebar-nav a,
+    .uth-sidebar .uth-sidebar-bottom a,
+    .uth-topbar-bell,
+    .uth-topbar-popover p,
+    .dash-metric-head,
+    .dash-metric-value small,
+    .dash-metric > p,
+    .dash-campus-switch button:not(.selected),
+    .dash-panel-heading > span,
+    .dash-panel-intro,
+    .dash-room-name small,
+    .dash-no-results,
+    .dash-compare p,
+    .dash-booking-empty p,
+    .dash-notice p,
+    .dash-footer,
+    .dash-upcoming-list p,
+    .fp-heading > p,
+    .fp-filter-title,
+    .fp-date-tabs > button,
+    .fp-date-custom,
+    .fp-room-capacity,
+    .fp-room-location,
+    .fp-room-capacity .material-symbols-outlined,
+    .fp-room-location .material-symbols-outlined,
+    .fp-slot-heading,
+    .fp-selected-room .fp-selected-eyebrow,
+    .fp-selected-controls label,
+    .fp-field > span > small,
+    .fp-number small,
+    .fp-no-slots,
+    .fp-form-note,
+    .fp-footer,
+    .pf-heading p,
+    .pf-details p,
+    .pf-details p > .material-symbols-outlined,
+    .pf-stat-label,
+    .pf-number > span,
+    .pf-stat-meta,
+    .pf-history td small,
+    .pf-empty,
+    .pf-setting small,
+    .pf-settings-note,
+    .pf-footer,
+    .mb-eyebrow,
+    .mb-location,
+    .mb-session small,
+    .mb-session span,
+    .mb-qr-panel > small,
+    .mb-qr-unavailable,
+    .mb-ticket-actions > p,
+    .mb-scan-window small,
+    .mb-booking-summary > span,
+    .mb-booking-summary small,
+    .mb-list-footer,
+    .mb-policy-grid p,
+    .mb-bottom-note,
+    .mb-site-footer,
+    .mb-empty,
+    .mb-modal p,
+    .mb-tabs button,
+    .helper-text,
+    .data-unavailable,
+    .feature-toolbar,
+    .room-card p,
+    .booking-card p,
+    .lp-subtitle,
+    .lp-hint,
+    .lp-helper,
+    .lp-otp-ttl,
+    .lp-divider,
+    .lp-note,
+    .lp-note p,
+    .lp-footer,
+    .lp-footer-links a
+  ) {
+  color: var(--dark-muted);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .uth-topbar-search input,
+    .fp-field input,
+    .form-field input,
+    .lp-input
+  )::placeholder {
+  color: var(--dark-muted);
+  opacity: 1;
+}
+
+:root[data-theme="dark"]
+  :is(
+    .uth-topbar-links a,
+    .uth-topbar-account,
+    .uth-sidebar-bottom,
+    .dash-heading,
+    .dash-panel-heading,
+    .dash-room-row,
+    .dash-secondary-link,
+    .dash-upcoming-list article,
+    .fp-slot-heading,
+    .fp-selected-room > p.fp-date-summary,
+    .pf-setting,
+    .pf-footer,
+    .mb-ticket-perforation span,
+    .mb-ticket-perforation::before,
+    .mb-ticket-perforation::after
+  ) {
+  border-color: var(--outline);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .uth-sidebar-brand,
+    .uth-topbar-login,
+    .uth-topbar-links .material-symbols-outlined,
+    .uth-topbar-popover a,
+    .account-profile-link:hover,
+    .dash-refresh,
+    .dash-room-name:hover strong,
+    .dash-upcoming-list a,
+    .fp-heading h1,
+    .fp-room-title > strong,
+    .fp-equipment .material-symbols-outlined,
+    .fp-slot-heading > span,
+    .fp-selected-room > strong,
+    .fp-selected-controls label:last-child select,
+    .fp-date-summary strong,
+    .fp-form-note a,
+    .fp-custom-date,
+    .pf-heading b,
+    .pf-heading h1,
+    .pf-details h2,
+    .pf-details a,
+    .pf-number,
+    .pf-history header > a,
+    .pf-history td:first-child a,
+    .pf-history h2 .material-symbols-outlined,
+    .pf-settings h2 .material-symbols-outlined,
+    .mb-refresh,
+    .mb-ticket-footer .material-symbols-outlined,
+    .mb-list-footer a,
+    .mb-help a,
+    .mb-empty a,
+    .mb-policy-grid article > .material-symbols-outlined
+  ) {
+  color: var(--dark-accent);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .uth-sidebar .uth-sidebar-nav a[aria-current="page"],
+    .uth-sidebar .uth-sidebar-bottom a[aria-current="page"],
+    .uth-sidebar-nav a:hover,
+    .uth-sidebar-bottom a:hover,
+    .uth-sidebar-bottom button:hover,
+    .uth-topbar-links a:hover,
+    .uth-topbar-bell:hover,
+    .uth-topbar-bell[aria-expanded="true"],
+    .account-profile-link__avatar,
+    .dash-selected-room,
+    .dash-refresh:hover,
+    .fp-date-tabs > button.active,
+    .fp-date-custom.active,
+    .fp-room-title code,
+    .fp-slots > button:not(:disabled):not(.selected):hover,
+    .pf-actions button:hover,
+    .pf-stat-label .material-symbols-outlined,
+    .mb-policy-grid article.mb-help
+  ) {
+  background: var(--surface-container);
+  border-color: var(--dark-accent);
+  color: var(--dark-accent);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .dash-metric-head .material-symbols-outlined,
+    .dash-metric-head .blue,
+    .dash-metric-value.blue,
+    .dash-panel-heading .material-symbols-outlined,
+    .dash-secondary-link,
+    .dash-compare button,
+    .dash-booking-empty > .material-symbols-outlined
+  ) {
+  color: var(--dark-info-text);
+}
+
+:root[data-theme="dark"] .dash-compare > .material-symbols-outlined {
+  background: var(--dark-info-bg);
+  color: var(--dark-info-text);
+  border-color: var(--outline);
+}
+
+:root[data-theme="dark"]
+  :is(.dash-metric-head .green, .dash-metric-value.green) {
+  color: var(--dark-success-text);
+}
+:root[data-theme="dark"] .dash-confirmed {
+  color: var(--dark-success-text) !important;
+}
+
+:root[data-theme="dark"]
+  :is(
+    .dash-update,
+    .dash-density-pill,
+    .dash-room-status,
+    .dash-confirmed,
+    .fp-room-count,
+    .fp-room-status,
+    .fp-open-count,
+    .fp-success,
+    .pf-pill,
+    .pf-notice,
+    .pf-status-completed,
+    .pf-status-checked_in,
+    .mb-live,
+    .mb-scan-window,
+    .mb-notice,
+    .mb-badge.mb-status-booked,
+    .mb-badge.mb-status-checked_in,
+    .feedback--success,
+    .lp-mock-inbox
+  ) {
+  background: var(--dark-success-bg);
+  border-color: #37674e;
+  color: var(--dark-success-text);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .dash-alert.dash-warning,
+    .dash-room-status.busy,
+    .fp-policy,
+    .mb-demo,
+    .mb-policy-icon,
+    .mb-badge.mb-status-no_show,
+    .feedback--warning,
+    .stale-warning--stale
+  ) {
+  background: var(--dark-warning-bg);
+  border-color: #796337;
+  color: var(--dark-warning-text);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .dash-update.error,
+    .dash-alert,
+    .fp-error,
+    .mb-error,
+    .lp-alert,
+    .pf-status-no_show,
+    .feedback--error,
+    .stale-warning--disconnected
+  ) {
+  background: var(--dark-error-bg);
+  border-color: #84534d;
+  color: var(--dark-error-text);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .fp-field-error,
+    .uth-sidebar .uth-sidebar-bottom .uth-sidebar-logout,
+    .mb-cancel,
+    .lp-alert-body strong
+  ) {
+  color: var(--dark-error-text);
+}
+
+:root[data-theme="dark"] .fp-number.fp-number-invalid {
+  border-color: var(--dark-error-text);
+}
+:root[data-theme="dark"]
+  :is(.fp-room-card.selected, .lp-input-row:focus-within) {
+  border-color: var(--dark-accent);
+}
+
+:root[data-theme="dark"]
+  :is(
+    .dash-room-status.unknown,
+    .mb-badge.mb-status-cancelled,
+    .stale-warning--insufficient
+  ) {
+  background: var(--surface-low);
+  border-color: var(--outline);
+  color: var(--dark-muted);
+}
+
+:root[data-theme="dark"] .fp-slots > button {
+  background: var(--surface-low);
+  border-color: var(--outline);
+  color: var(--dark-text);
+}
+:root[data-theme="dark"] .fp-slots > button small {
+  color: var(--dark-accent);
+}
+:root[data-theme="dark"] .fp-slots > button.selected {
+  background: #006b5d;
+  border-color: var(--dark-accent);
+  color: white;
+}
+:root[data-theme="dark"] .fp-slots > button.selected small {
+  color: #b2eee3;
+}
+:root[data-theme="dark"]
+  :is(
+    .fp-slots > button:disabled,
+    .fp-slots > button:disabled small,
+    .form-field input:disabled,
+    .form-field select:disabled
+  ) {
+  background: #192620;
+  border-color: #2d4037;
+  color: #9aafa4;
+}
+
+/* Keep white text on filled controls, and QR pixels untouched for scanning. */
+:root[data-theme="dark"] :is(.button--primary, .lp-cta-btn) {
+  background: #006b5d;
+  color: white;
+}
+:root[data-theme="dark"]
+  :is(.button--primary, .lp-cta-btn):hover:not(:disabled) {
+  background: #005548;
+}
+:root[data-theme="dark"] .button--secondary {
+  background: var(--dark-info-bg);
+  border-color: var(--outline);
+}
+:root[data-theme="dark"] .mb-booking-item {
+  background: var(--surface-card);
+  border-color: var(--outline);
+}
+:root[data-theme="dark"] .mb-booking-item.selected {
+  background: var(--surface-container);
+  border-color: var(--dark-accent);
+}
+:root[data-theme="dark"] .mb-tabs button.active {
+  background: #006b5d;
+  color: white;
+}
+:root[data-theme="dark"] .mb-modal-backdrop {
+  background: #000a;
+}
+:root[data-theme="dark"] .mb-content {
+  background: radial-gradient(ellipse at 95% 0, #234d3e44, transparent 55%);
+}
+:root[data-theme="dark"] .pf-avatar {
+  background: radial-gradient(circle at 25% 20%, #1b3029, #2e6653);
+  color: var(--dark-accent);
+}
+:root[data-theme="dark"] .lp-bg {
+  background-image:
+    linear-gradient(#071411bb, #071411bb), url("/login-background.jpg");
+  background-color: var(--surface);
+}
+:root[data-theme="dark"] .lp-card {
+  box-shadow: 0 18px 60px #0005;
+}
+:root[data-theme="dark"] .lp-sso-btn {
+  border-color: var(--outline);
+}
+:root[data-theme="dark"] .lp-divider::before {
+  background: var(--outline);
+}
+:root[data-theme="dark"] .lp-eyebrow {
+  background: var(--surface-container);
+  color: var(--dark-accent);
+}
+:root[data-theme="dark"] .occupancy-badge--empty {
+  background-color: var(--dark-success-bg) !important;
+  color: var(--dark-success-text) !important;
+  border-color: #37674e !important;
+}
+:root[data-theme="dark"] .occupancy-badge--moderate {
+  background-color: var(--dark-warning-bg) !important;
+  color: var(--dark-warning-text) !important;
+  border-color: #796337 !important;
+}
+:root[data-theme="dark"] .occupancy-badge--crowded {
+  background-color: var(--dark-error-bg) !important;
+  color: var(--dark-error-text) !important;
+  border-color: #84534d !important;
+}

@@ -10,7 +10,7 @@ class BookingCreate(BaseModel):
     room_id: int = Field(gt=0)
     starts_at: AwareDatetime
     ends_at: AwareDatetime
-    participant_count: int = Field(ge=2, le=6)
+    participant_count: int = Field(ge=7, strict=True)
     student_code: str | None = Field(default=None, pattern=r"^[0-9]+$")
     purpose: Literal["group", "research", "discussion"] | None = None
 

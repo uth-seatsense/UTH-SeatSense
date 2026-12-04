@@ -53,7 +53,7 @@ def web(monkeypatch):
         db.add(campus)
         db.flush()
         db.add(Room(id=1, code="PCD1", name="Topic room", room_type="topic_room",
-                    capacity=6, campus_id=campus.campus_id))
+                    capacity=12, campus_id=campus.campus_id))
         db.commit()
     client = TestClient(app)
 
@@ -97,7 +97,7 @@ def test_full_student_journey(web, monkeypatch):
     response = client.post("/api/v1/bookings", headers=headers, json={
         "room_id": 1, "starts_at": start.isoformat(),
         "ends_at": (start + timedelta(hours=1)).isoformat(),
-        "participant_count": 3, "student_code": "2151010245", "purpose": "group",
+        "participant_count": 7, "student_code": "2151010245", "purpose": "group",
     })
     assert response.status_code == 201, response.text
     booking_id = response.json()["id"]

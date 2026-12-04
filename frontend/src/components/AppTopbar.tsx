@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
 import AccountProfileLink from "./AccountProfileLink.jsx";
 import "../styles/app-topbar.css";
 import { getPersonalDashboard } from "../services/profileApi.js";
 
-type Props = { searchValue?: string; onSearchChange?: (value: string) => void };
-
-export default function AppTopbar({ searchValue, onSearchChange }: Props) {
+export default function AppTopbar() {
   const { user } = useAuth();
   const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [notices, setNotices] = useState<
     { id: string; title: string; message: string }[] | null
@@ -79,29 +75,6 @@ export default function AppTopbar({ searchValue, onSearchChange }: Props) {
 
   return (
     <header className="uth-topbar" aria-label="Thanh công cụ chung">
-      <form
-        className="uth-topbar-search"
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!onSearchChange)
-            navigate(`/booking?q=${encodeURIComponent(query.trim())}`);
-        }}
-      >
-        <span className="material-symbols-outlined" aria-hidden="true">
-          search
-        </span>
-        <input
-          type="search"
-          aria-label="Tìm phòng"
-          placeholder="Tìm phòng học, không gian học tập..."
-          value={searchValue ?? query}
-          onChange={(event) => {
-            if (onSearchChange) onSearchChange(event.target.value);
-            else setQuery(event.target.value);
-          }}
-        />
-      </form>
       <nav className="uth-topbar-links" aria-label="Tiện ích chung">
         <Link
           to="/dashboard#dash-areas"

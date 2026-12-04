@@ -20,7 +20,7 @@ class Booking(Base):
     __tablename__ = "bookings"
     __table_args__ = (
         CheckConstraint(
-            "participant_count IS NULL OR participant_count BETWEEN 2 AND 6",
+            "participant_count IS NULL OR participant_count >= 2",
             name="ck_bookings_participant_count",
         ),
         CheckConstraint(
@@ -51,7 +51,7 @@ class Booking(Base):
     )
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # Existing rows remain nullable until migrated data is reviewed; new booking
-    # requests must supply a value and the API validates the SRS range 2..6.
+    # requests require at least 7 people; retain smaller historical groups.
     participant_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Self-reported booking metadata; ownership always comes from user_id.
     student_code: Mapped[str | None] = mapped_column(Text, nullable=True)

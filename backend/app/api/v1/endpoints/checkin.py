@@ -42,7 +42,7 @@ def check_in(
 @router.post("/librarian", response_model=CheckInRead)
 def librarian_check_in(
     payload: LibrarianCheckInCreate,
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles("librarian", "admin")),
     db: Session = Depends(get_db),
 ) -> CheckInRead:
     """Verify a student's one-time check-in code at the library desk."""
