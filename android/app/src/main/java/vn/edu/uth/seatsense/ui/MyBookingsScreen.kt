@@ -1,5 +1,7 @@
 package vn.edu.uth.seatsense.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -30,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,7 +74,6 @@ import org.json.JSONObject
 import vn.edu.uth.seatsense.R
 import vn.edu.uth.seatsense.data.Booking
 import vn.edu.uth.seatsense.data.CheckInToken
-import vn.edu.uth.seatsense.data.MobileMockData
 import vn.edu.uth.seatsense.data.UserProfile
 import java.io.File
 import java.io.FileOutputStream
@@ -338,6 +340,15 @@ internal fun MyBookingsScreen(
                         nowInstant = nowInstant,
                         busy = busy,
                         onGenerateQr = { onGenerateQr(booking.id) },
+                        onCopyToken = { code ->
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("UTH SeatSense Check-in Code", code))
+                                onFeedbackNotice("Đã sao chép mã check-in.")
+                            } else {
+                                onFeedbackError("Không thể sao chép tự động. Hãy chạm giữ mã để sao chép.")
+                            }
+                        },
                         onSaveQr = { bitmap ->
                             scope.launch {
                                 val savedPath = saveQrBitmapToDevice(context, bitmap, booking.id)
@@ -402,6 +413,7 @@ private fun BoardingPassTicketCard(
     nowInstant: Instant,
     busy: Boolean,
     onGenerateQr: () -> Unit,
+    onCopyToken: (String) -> Unit,
     onSaveQr: (Bitmap) -> Unit,
     onScanQr: () -> Unit,
     onRequestCancel: () -> Unit,
@@ -421,8 +433,15 @@ private fun BoardingPassTicketCard(
         startsAtIso = booking.startsAt,
         nowInstant = nowInstant,
     )
-    val (winStart, winEnd) = remember(booking.startsAt) {
+    val (winStart, winEndDefault) = remember(booking.startsAt) {
         SeatSenseFormatters.checkInWindowRange(booking.startsAt)
+    }
+    val winEnd = remember(token, winEndDefault) {
+        token?.expiresAt
+            ?.takeIf { it.isNotBlank() }
+            ?.let { SeatSenseFormatters.formatLocalTimeHm(it) }
+            ?.takeIf { it != "--:--" }
+            ?: winEndDefault
     }
     val cancelDeadline = remember(booking.startsAt) {
         SeatSenseFormatters.cancelDeadlineHm(booking.startsAt)
@@ -727,7 +746,7 @@ private fun BoardingPassTicketCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Mã lượt đặt:",
+                                text = "ID lượt đặt:",
                                 color = SeatSenseColors.TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
@@ -737,7 +756,7 @@ private fun BoardingPassTicketCard(
                                 shape = RoundedCornerShape(4.dp),
                             ) {
                                 Text(
-                                    text = "BK-${booking.id}",
+                                    text = booking.id.toString(),
                                     color = SeatSenseColors.BrandTeal,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
@@ -745,39 +764,71 @@ private fun BoardingPassTicketCard(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
+                            Text(
+                                text = "(Mã vé #UTH-BK${booking.id})",
+                                color = SeatSenseColors.TextMuted,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
                         }
 
                         if (booking.status == "booked") {
-                            val mockPin = remember(booking.id) {
-                                MobileMockData.backupPinSample(booking.id)
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "PIN dự phòng:",
-                                    color = SeatSenseColors.TextMuted,
-                                    fontSize = 10.5.sp,
-                                )
-                                Surface(
-                                    color = SeatSenseColors.BgSoft,
-                                    shape = RoundedCornerShape(4.dp),
-                                    border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
+                            if (token != null) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = mockPin,
-                                        color = SeatSenseColors.TextNavy,
+                                        text = "Mã xác nhận nhận phòng",
+                                        color = SeatSenseColors.TextPrimary,
                                         fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        fontWeight = FontWeight.SemiBold,
                                     )
+                                    Surface(
+                                        color = SeatSenseColors.BgSoft,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        SelectionContainer {
+                                            Text(
+                                                text = token.token,
+                                                color = SeatSenseColors.TextNavy,
+                                                fontSize = 10.5.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                lineHeight = 14.sp,
+                                                modifier = Modifier.padding(10.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "Đưa ID lượt đặt (${booking.id}) và mã này cho thủ thư. Mã vé #UTH-BK${booking.id} không dùng để check-in.",
+                                        color = SeatSenseColors.TextMuted,
+                                        fontSize = 10.sp,
+                                        lineHeight = 14.sp,
+                                    )
+                                    OutlinedButton(
+                                        onClick = { onCopyToken(token.token) },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, SeatSenseColors.BrandTeal),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "Sao chép mã check-in",
+                                            color = SeatSenseColors.BrandTeal,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
+                            } else {
                                 Text(
-                                    text = "(dữ liệu mẫu)",
+                                    text = "Bấm \"Cấp mã QR\" ở trên để nhận mã QR và mã xác nhận nhận phòng thật từ máy chủ (dùng khi quét hoặc đưa cho thủ thư).",
                                     color = SeatSenseColors.TextMuted,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
                         }

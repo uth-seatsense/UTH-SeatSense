@@ -122,7 +122,7 @@ android/app/build/outputs/apk/debug/app-debug.apk
    - Chọn phòng chuyên đề (`PCD1` hoặc `PCD2`), thấy số lượng thành viên tối thiểu **7** (`7 – sức chứa phòng`), kiểm tra khung giờ bận từ `GET /api/v1/rooms/{id}/availability` hiển thị rõ và bị vô hiệu hóa (`Đã bận` / `Bạn đã đặt`).
    - Đặt phòng thành công (`201`) → mở lại phòng/ngày đó thấy khung giờ vừa đặt (+15 phút đệm trước/sau) chuyển sang **Đã bận** / **Bạn đã đặt**.
    - Thử đặt trùng khung giờ bằng tài khoản khác hoặc gửi payload trùng → hiển thị thông báo tiếng Việt từ HTTP `409`/`422`.
-4. **Luồng QR Check-in trên điện thoại thật (SEAT-81, SEAT-92):**
-   - Tại tab **Lịch đặt**, mở chi tiết lượt đặt trong khung giờ check-in → bấm **Cấp mã QR** (`POST /api/v1/bookings/{id}/check-in-token`) → mã QR hiển thị trên màn hình.
+4. **Luồng QR & Mã check-in thủ công (SEAT-81, SEAT-82, SEAT-92):**
+   - Tại tab **Lịch đặt**, bấm **Cấp mã QR** (`POST /api/v1/bookings/{id}/check-in-token`) → màn hình hiển thị cả **mã QR** lẫn **ID lượt đặt** + **Mã xác nhận nhận phòng** thật (`v1...`) kèm nút **Sao chép mã check-in** (dùng để gửi thủ thư xác minh tại `/librarian/checkin`, thay thế PIN mẫu cũ).
    - Dùng **Quét QR** (`POST /api/v1/check-in`) quét từ màn hình khác / ảnh QR đã lưu → xác nhận trạng thái chuyển sang **Đã check-in**.
    - Kiểm tra đủ 3 ca lỗi: quét **mã QR sai** (`401 invalid_qr_token`), **mã đã hết hạn** (`401 checkin_token_expired`), và **quét lại mã đã dùng** (`409 checkin_already_used`) đều hiển thị thông báo tiếng Việt rõ ràng mà không văng khỏi phiên đăng nhập.
