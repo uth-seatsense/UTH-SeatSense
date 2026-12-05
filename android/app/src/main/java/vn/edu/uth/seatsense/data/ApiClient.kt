@@ -77,6 +77,8 @@ data class RoomOccupancy(
     val receivedAt: String? = null,
     val occupancyStatus: String? = null,
     val crowdLevel: String? = null,
+    val currentCount: Int? = estimatedOccupancy,
+    val dataStatus: String? = occupancyStatus,
 )
 
 data class CampusOccupancySummary(
@@ -104,6 +106,7 @@ data class RoomOccupancyStatusItem(
     val occupancyStatus: String,
     val crowdLevel: String? = null,
     val recordedAt: String? = null,
+    val dataStatus: String? = occupancyStatus,
 )
 
 data class RoomOccupancyStatusOverview(
@@ -149,7 +152,15 @@ class ApiFailure(
     val statusCode: Int,
     val code: String,
     override val message: String,
-) : Exception(message)
+) : Exception(message) {
+    /** True when the caller should clear local auth state and return to Login. */
+    val requiresRelogin: Boolean
+        get() = statusCode == 401 && code !in NON_SESSION_401_CODES
+
+    private companion object {
+        val NON_SESSION_401_CODES = setOf("invalid_qr_token", "checkin_token_expired", "invalid_otp")
+    }
+}
 
 /**
  * Helpers for normalizing and validating the configured API base URL.
@@ -353,6 +364,15 @@ class ApiClient(
         val items = body.getJSONArray("rooms")
         val rooms = (0 until items.length()).map { index ->
             val item = items.getJSONObject(index)
+            val currentCount = item.optionalInt("current_count")
+            val isStale = item.optBoolean("is_stale", false)
+            val resolvedStatus = item.optionalString("data_status")
+                ?: item.optionalString("occupancy_status")
+                ?: when {
+                    isStale -> "stale"
+                    currentCount != null -> "fresh"
+                    else -> "insufficient"
+                }
             RoomOccupancyStatusItem(
                 roomId = item.getInt("room_id"),
                 roomCode = item.getString("room_code"),
@@ -361,15 +381,17 @@ class ApiClient(
                 campusName = item.optionalString("campus_name"),
                 capacity = item.getInt("capacity"),
                 capacityConfirmed = item.optBoolean("capacity_confirmed", true),
-                currentCount = item.optionalInt("current_count"),
+                currentCount = currentCount,
                 availableSeats = item.optionalInt("available_seats"),
-                overCapacity = item.optionalBoolean("over_capacity"),
+                overCapacity = item.optionalBoolean("over_capacity")
+                    ?: item.optionalBoolean("is_over_capacity"),
                 updatedAt = item.optionalString("updated_at"),
-                isStale = item.optBoolean("is_stale", false),
-                occupancyStatus = item.optionalString("data_status")
-                    ?: item.optString("occupancy_status", "insufficient"),
-                crowdLevel = item.optionalString("crowd_level"),
+                isStale = isStale,
+                occupancyStatus = resolvedStatus,
+                crowdLevel = item.optionalString("crowd_level")
+                    ?: item.optionalString("density_level"),
                 recordedAt = item.optionalString("recorded_at"),
+                dataStatus = resolvedStatus,
             )
         }
         return RoomOccupancyStatusOverview(
@@ -383,20 +405,37 @@ class ApiClient(
 
     suspend fun occupancy(roomId: Int): RoomOccupancy {
         val body = request("GET", "occupancy/rooms/$roomId/latest")
+        val count = body.optionalInt("current_count")
+            ?: body.optionalInt("estimated_occupancy")
+            ?: body.optionalInt("people_count")
+            ?: body.optionalInt("tracked_count")
+        val legacyIsStale = body.optBoolean("is_stale", false)
+        val deviceStatus = body.optionalString("device_status")
+        val resolvedStatus = body.optionalString("data_status")
+            ?: body.optionalString("occupancy_status")
+            ?: when {
+                deviceStatus == "offline" || deviceStatus == "error" -> "offline"
+                count == null -> "insufficient"
+                legacyIsStale -> "stale"
+                else -> "fresh"
+            }
         return RoomOccupancy(
-            estimatedOccupancy = body.optionalInt("estimated_occupancy"),
-            isStale = body.optBoolean("is_stale", false),
+            estimatedOccupancy = count,
+            isStale = legacyIsStale,
             roomCode = body.optionalString("room_code"),
             cameraId = body.optionalString("camera_id"),
             peopleCount = body.optionalInt("people_count"),
             trackedCount = body.optionalInt("tracked_count"),
             availableSeats = body.optionalInt("available_seats"),
-            overCapacity = body.optionalBoolean("over_capacity"),
+            overCapacity = body.optionalBoolean("over_capacity")
+                ?: body.optionalBoolean("is_over_capacity"),
             recordedAt = body.optionalString("recorded_at"),
             receivedAt = body.optionalString("received_at"),
-            occupancyStatus = body.optionalString("data_status")
-                ?: body.optionalString("occupancy_status"),
-            crowdLevel = body.optionalString("crowd_level"),
+            occupancyStatus = resolvedStatus,
+            crowdLevel = body.optionalString("crowd_level")
+                ?: body.optionalString("density_level"),
+            currentCount = count,
+            dataStatus = resolvedStatus,
         )
     }
 
@@ -430,7 +469,10 @@ class ApiClient(
         }
     }
 
-    suspend fun roomAvailability(roomId: Int, date: String): List<AvailabilitySlot> {
+    /**
+     * Fetches occupied intervals (with server 15-minute gap buffer) for a topic room on a UTC date.
+     */
+    suspend fun availability(roomId: Int, date: String): List<AvailabilitySlot> {
         val encodedDate = URLEncoder.encode(date, Charsets.UTF_8.name())
         val busy = request("GET", "rooms/$roomId/availability?date=$encodedDate", authenticated = false)
             .getJSONArray("busy_slots")
@@ -442,6 +484,10 @@ class ApiClient(
             )
         }
     }
+
+    /** Backwards-compatible alias for [availability]. */
+    suspend fun roomAvailability(roomId: Int, date: String): List<AvailabilitySlot> =
+        availability(roomId, date)
 
     suspend fun createBooking(
         roomId: Int,
@@ -538,15 +584,61 @@ class ApiClient(
 
     private fun parseApiFailure(statusCode: Int, response: JSONObject): ApiFailure {
         val payload = response.optJSONObject("error") ?: response.optJSONObject("detail")
-        val code = payload?.optString("code").orEmpty().ifBlank { "request_failed" }
+        val rawDetailList = response.optJSONArray("detail")
+        val details = payload?.optJSONArray("details") ?: rawDetailList
+        val code = payload?.optString("code").orEmpty().ifBlank {
+            when {
+                rawDetailList != null -> "validation_error"
+                statusCode == 401 -> "unauthorized"
+                statusCode == 422 -> "validation_error"
+                else -> "request_failed"
+            }
+        }
         val serverMessage = payload?.optString("message").orEmpty()
-        val message = ERROR_MESSAGES[code]
-            ?: serverMessage.ifBlank { "Yêu cầu thất bại (HTTP $statusCode)." }
+        val detailMessage = formatValidationDetails(details)
+        val message = when {
+            code == "validation_error" && detailMessage != null -> detailMessage
+            ERROR_MESSAGES.containsKey(code) -> ERROR_MESSAGES.getValue(code)
+            detailMessage != null && statusCode == 422 -> detailMessage
+            statusCode == 401 -> ERROR_MESSAGES.getValue("unauthorized")
+            statusCode == 409 -> serverMessage.ifBlank { "Thao tác xung đột với dữ liệu hoặc trạng thái hiện tại." }
+            statusCode == 422 -> ERROR_MESSAGES.getValue("validation_error")
+            else -> serverMessage.ifBlank { "Yêu cầu thất bại (HTTP $statusCode)." }
+        }
         return ApiFailure(
             statusCode = statusCode,
             code = code,
             message = message,
         )
+    }
+
+    private fun formatValidationDetails(details: JSONArray?): String? {
+        if (details == null || details.length() == 0) return null
+        val first = details.optJSONObject(0) ?: return null
+        val rawField = first.optionalString("field")
+            ?: first.optJSONArray("loc")?.let { loc ->
+                (0 until loc.length()).mapNotNull { idx ->
+                    loc.opt(idx)?.toString()?.takeIf { it != "body" && it != "query" && it != "path" }
+                }.joinToString(".")
+            }.orEmpty()
+        val issue = first.optionalString("issue") ?: first.optionalString("msg").orEmpty()
+        val normalizedField = rawField.substringAfterLast('.').lowercase()
+        return when (normalizedField) {
+            "participant_count" -> if (issue.contains("7")) {
+                "Số lượng thành viên tối thiểu là 7 sinh viên."
+            } else {
+                "Số lượng thành viên chưa hợp lệ (tối thiểu 7, tối đa theo sức chứa phòng)."
+            }
+            "student_code" -> "Mã số sinh viên chỉ được gồm chữ số."
+            "email" -> "Địa chỉ email không hợp lệ."
+            "otp" -> "Mã OTP phải gồm 6 chữ số hợp lệ."
+            "date" -> "Ngày kiểm tra lịch không hợp lệ (định dạng YYYY-MM-DD)."
+            "starts_at", "ends_at" -> "Thời gian bắt đầu hoặc kết thúc chưa hợp lệ."
+            "purpose" -> "Mục đích sử dụng phòng chưa hợp lệ."
+            "room_id" -> "Mã phòng không hợp lệ."
+            "booking_id", "qr_token" -> "Thông tin check-in QR không hợp lệ."
+            else -> if (issue.isNotBlank()) "Dữ liệu nhập chưa hợp lệ ($issue)." else null
+        }
     }
 
     private fun parseUserProfile(item: JSONObject): UserProfile = UserProfile(
@@ -621,7 +713,7 @@ class ApiClient(
             "booking_conflict" to "Phòng đã có lượt đặt trùng thời gian này.",
             "daily_limit_exceeded" to "Bạn đã đạt giới hạn đặt phòng trong ngày.",
             "room_not_bookable" to "Không thể đặt loại không gian này.",
-            "participant_limit_exceeded" to "Số thành viên vượt sức chứa của phòng.",
+            "participant_limit_exceeded" to "Số thành viên không hợp lệ (tối thiểu 7, tối đa theo sức chứa phòng).",
             "invalid_booking_time" to "Giờ bắt đầu phải nằm trong tương lai.",
             "invalid_booking_duration" to "Thời lượng đặt phòng phải từ 30 đến 120 phút.",
             "booking_advance_limit" to "Thời gian đặt vượt quá giới hạn đặt trước (tối đa 7 ngày).",
@@ -634,6 +726,9 @@ class ApiClient(
             "invalid_qr_token" to "Mã QR không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
             "checkin_token_expired" to "Mã check-in đã hết hạn.",
             "checkin_already_used" to "Mã check-in đã được sử dụng.",
+            "checkin_signing_unavailable" to "Dịch vụ ký mã QR check-in chưa sẵn sàng trên máy chủ.",
+            "occupancy_unavailable" to "Chưa có dữ liệu chỗ trống cho phòng này.",
+            "service_unavailable" to "Hệ thống máy chủ hoặc cơ sở dữ liệu tạm thời gián đoạn.",
         )
     }
 }

@@ -705,4 +705,244 @@ class ApiClientTest {
         assertEquals(1, pagedBookings[1].participantCount)
         assertEquals("Bảo trì máy lạnh", pagedBookings[1].cancellationReason)
     }
+
+    @Test
+    fun availability_parsesBusySlotsWithoutAuth_andHandlesEmptyList() = runBlocking {
+        var authHeaderSeen: String? = "unexpected"
+        server.route("/api/v1/rooms/1/availability") { req ->
+            authHeaderSeen = req.headers["Authorization"]
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 1,
+                  "date": "2026-12-05",
+                  "busy_slots": [
+                    {"starts_at": "2026-12-05T02:15:00Z", "ends_at": "2026-12-05T04:45:00Z"},
+                    {"starts_at": "2026-12-05T06:45:00Z", "ends_at": "2026-12-05T09:15:00Z"}
+                  ]
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/rooms/7/availability") {
+            TestHttpResponse(
+                200,
+                """{"room_id":7,"date":"2026-12-05","busy_slots":[]}""".toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+        val busy = client.availability(roomId = 1, date = "2026-12-05")
+        assertNull(authHeaderSeen)
+        assertEquals(2, busy.size)
+        assertEquals("2026-12-05T02:15:00Z", busy[0].startsAt)
+        assertEquals("2026-12-05T09:15:00Z", busy[1].endsAt)
+
+        val empty = client.availability(roomId = 7, date = "2026-12-05")
+        assertTrue(empty.isEmpty())
+    }
+
+    @Test
+    fun occupancy_readsAllFourDataStatuses_overCapacity_andLegacyFallback() = runBlocking {
+        server.route("/api/v1/occupancy/rooms/1/latest") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 1,
+                  "room_code": "PCD1",
+                  "estimated_occupancy": 15,
+                  "available_seats": 0,
+                  "over_capacity": true,
+                  "recorded_at": "2026-12-05T03:00:00Z",
+                  "is_stale": false,
+                  "data_status": "fresh",
+                  "crowd_level": "high"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/occupancy/rooms/2/latest") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 2,
+                  "room_code": "B301A-L1",
+                  "estimated_occupancy": 42,
+                  "available_seats": 18,
+                  "over_capacity": false,
+                  "recorded_at": "2026-12-05T02:58:00Z",
+                  "is_stale": true,
+                  "data_status": "stale",
+                  "crowd_level": "medium"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/occupancy/rooms/3/latest") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 3,
+                  "room_code": "CS3-TK1",
+                  "estimated_occupancy": 30,
+                  "available_seats": 70,
+                  "over_capacity": false,
+                  "recorded_at": "2026-12-05T02:40:00Z",
+                  "is_stale": true,
+                  "data_status": "offline",
+                  "crowd_level": "low"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/occupancy/rooms/7/latest") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 7,
+                  "room_code": "PCD2",
+                  "estimated_occupancy": null,
+                  "available_seats": null,
+                  "over_capacity": null,
+                  "recorded_at": null,
+                  "is_stale": false,
+                  "data_status": "insufficient",
+                  "crowd_level": null
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/occupancy/rooms/9/latest") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 9,
+                  "room_code": "B301A-L2",
+                  "people_count": 24,
+                  "is_stale": true,
+                  "density_level": "vua",
+                  "is_over_capacity": false
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+
+        val fresh = client.occupancy(1)
+        assertEquals("fresh", fresh.dataStatus)
+        assertEquals("high", fresh.crowdLevel)
+        assertEquals(0, fresh.availableSeats)
+        assertEquals(true, fresh.overCapacity)
+        assertEquals(15, fresh.currentCount)
+
+        val stale = client.occupancy(2)
+        assertEquals("stale", stale.dataStatus)
+        assertEquals("medium", stale.crowdLevel)
+        assertEquals(18, stale.availableSeats)
+        assertTrue(stale.isStale)
+
+        val offline = client.occupancy(3)
+        assertEquals("offline", offline.dataStatus)
+        assertEquals("offline", offline.occupancyStatus)
+        assertTrue(offline.isStale)
+
+        val insufficient = client.occupancy(7)
+        assertEquals("insufficient", insufficient.dataStatus)
+        assertNull(insufficient.currentCount)
+        assertNull(insufficient.availableSeats)
+        assertNull(insufficient.overCapacity)
+
+        val legacy = client.occupancy(9)
+        assertEquals(24, legacy.currentCount)
+        assertEquals("stale", legacy.dataStatus)
+        assertEquals("vua", legacy.crowdLevel)
+        assertEquals(false, legacy.overCapacity)
+    }
+
+    @Test
+    fun errorHandling_maps409Conflict_422ValidationDetails_and401RequiresRelogin() = runBlocking {
+        server.route("/api/v1/bookings") { req ->
+            val count = JSONObject(req.body).getInt("participant_count")
+            if (count < 7) {
+                TestHttpResponse(
+                    422,
+                    """
+                    {
+                      "error": {
+                        "code": "validation_error",
+                        "message": "Request validation failed",
+                        "details": [
+                          {"field": "participant_count", "issue": "Input should be greater than or equal to 7"}
+                        ]
+                      }
+                    }
+                    """.trimIndent().toByteArray(Charsets.UTF_8),
+                )
+            } else {
+                TestHttpResponse(
+                    409,
+                    """{"error":{"code":"booking_conflict","message":"Conflict"}}""".toByteArray(Charsets.UTF_8),
+                )
+            }
+        }
+        server.route("/api/v1/auth/me") {
+            TestHttpResponse(
+                401,
+                """{"error":{"code":"unauthorized","message":"Invalid token"}}""".toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/check-in") {
+            TestHttpResponse(
+                401,
+                """{"error":{"code":"invalid_qr_token","message":"Invalid QR"}}""".toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+        val start = OffsetDateTime.of(2026, 12, 5, 4, 0, 0, 0, ZoneOffset.UTC)
+        val end = start.plusHours(2)
+
+        try {
+            client.createBooking(roomId = 1, startsAt = start, endsAt = end, participantCount = 4)
+            fail("Expected 422")
+        } catch (failure: ApiFailure) {
+            assertEquals(422, failure.statusCode)
+            assertEquals("Số lượng thành viên tối thiểu là 7 sinh viên.", failure.message)
+            assertFalse(failure.requiresRelogin)
+        }
+
+        try {
+            client.createBooking(roomId = 1, startsAt = start, endsAt = end, participantCount = 8)
+            fail("Expected 409")
+        } catch (failure: ApiFailure) {
+            assertEquals(409, failure.statusCode)
+            assertEquals("Phòng đã có lượt đặt trùng thời gian này.", failure.message)
+            assertFalse(failure.requiresRelogin)
+        }
+
+        try {
+            client.me()
+            fail("Expected 401")
+        } catch (failure: ApiFailure) {
+            assertEquals(401, failure.statusCode)
+            assertEquals("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", failure.message)
+            assertTrue(failure.requiresRelogin)
+        }
+
+        try {
+            client.checkIn(bookingId = 1, qrToken = "bad-qr")
+            fail("Expected 401 invalid_qr_token")
+        } catch (failure: ApiFailure) {
+            assertEquals(401, failure.statusCode)
+            assertEquals("invalid_qr_token", failure.code)
+            assertFalse(failure.requiresRelogin)
+        }
+    }
 }

@@ -84,6 +84,7 @@ private data class HomeRoomUiItem(
     val isStale: Boolean,
     val occupancyStatus: String,
     val crowdLevel: String? = null,
+    val recordedAt: String? = null,
 )
 
 @Composable
@@ -213,6 +214,7 @@ internal fun HomeScreen(
     onBookRoom: (Room) -> Unit,
     onOpenMapDialog: Boolean,
     onDismissMapDialog: () -> Unit,
+    onSessionExpired: (String?) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     var inspectingRoom by remember { mutableStateOf<HomeRoomUiItem?>(null) }
@@ -226,6 +228,7 @@ internal fun HomeScreen(
         }
         val mapped = baseRooms.map { room ->
             val st = statusById[room.id]
+            val resolvedStatus = st?.dataStatus ?: st?.occupancyStatus ?: "insufficient"
             HomeRoomUiItem(
                 id = room.id,
                 code = room.code,
@@ -238,16 +241,18 @@ internal fun HomeScreen(
                 currentCount = st?.currentCount,
                 availableSeats = st?.availableSeats,
                 overCapacity = st?.overCapacity,
-                updatedAt = st?.updatedAt,
+                updatedAt = st?.updatedAt ?: st?.recordedAt,
                 isStale = st?.isStale ?: false,
-                occupancyStatus = st?.occupancyStatus ?: "insufficient",
+                occupancyStatus = resolvedStatus,
                 crowdLevel = st?.crowdLevel,
+                recordedAt = st?.recordedAt,
             )
         }
         if (mapped.isNotEmpty()) {
             mapped
         } else {
             campusStatusOverview?.rooms.orEmpty().map { st ->
+                val resolvedStatus = st.dataStatus ?: st.occupancyStatus
                 HomeRoomUiItem(
                     id = st.roomId,
                     code = st.roomCode,
@@ -260,43 +265,66 @@ internal fun HomeScreen(
                     currentCount = st.currentCount,
                     availableSeats = st.availableSeats,
                     overCapacity = st.overCapacity,
-                    updatedAt = st.updatedAt,
+                    updatedAt = st.updatedAt ?: st.recordedAt,
                     isStale = st.isStale,
-                    occupancyStatus = st.occupancyStatus,
+                    occupancyStatus = resolvedStatus,
                     crowdLevel = st.crowdLevel,
+                    recordedAt = st.recordedAt,
                 )
             }
         }
     }
 
     val totalCapacity = remember(roomsForCampus) { roomsForCampus.sumOf { it.capacity } }
-    val allRoomsHaveCount = remember(roomsForCampus) {
-        roomsForCampus.isNotEmpty() && roomsForCampus.all { it.currentCount != null }
-    }
-    val totalPresent = remember(campusSummary, roomsForCampus, allRoomsHaveCount) {
-        campusSummary?.currentCount
-            ?: if (allRoomsHaveCount) roomsForCampus.sumOf { it.currentCount ?: 0 } else null
-    }
-    val totalAvailable = remember(roomsForCampus, totalPresent, totalCapacity) {
-        if (roomsForCampus.any { it.availableSeats != null }) {
-            roomsForCampus.sumOf {
-                it.availableSeats ?: ((it.capacity - (it.currentCount ?: 0)).coerceAtLeast(0))
+    val sensorStatus = remember(campusSummary, campusStatusOverview, roomsForCampus) {
+        when {
+            roomsForCampus.any { it.occupancyStatus == "offline" || it.occupancyStatus == "disconnected" } -> "offline"
+            roomsForCampus.any { it.occupancyStatus == "stale" } -> "stale"
+            roomsForCampus.isNotEmpty() && roomsForCampus.all { it.occupancyStatus == "fresh" } -> "fresh"
+            roomsForCampus.any { it.occupancyStatus == "fresh" } -> when (campusSummary?.dataStatus) {
+                "disconnected" -> "offline"
+                "stale" -> "stale"
+                else -> "insufficient"
             }
+            else -> when (campusSummary?.dataStatus) {
+                "disconnected" -> "offline"
+                else -> campusSummary?.dataStatus ?: "insufficient"
+            }
+        }
+    }
+    val allRoomsFresh = remember(roomsForCampus) {
+        roomsForCampus.isNotEmpty() && roomsForCampus.all {
+            it.occupancyStatus == "fresh" && it.currentCount != null
+        }
+    }
+    val totalPresent = remember(campusSummary, roomsForCampus, allRoomsFresh, sensorStatus) {
+        if (sensorStatus != "fresh" || !allRoomsFresh) {
+            null
+        } else {
+            campusSummary?.currentCount
+                ?: roomsForCampus.sumOf { it.currentCount ?: 0 }
+        }
+    }
+    val totalAvailable = remember(roomsForCampus, totalPresent, totalCapacity, allRoomsFresh, sensorStatus) {
+        if (sensorStatus != "fresh" || !allRoomsFresh) {
+            null
+        } else if (roomsForCampus.all { it.availableSeats != null }) {
+            roomsForCampus.sumOf { it.availableSeats ?: 0 }
         } else if (totalPresent != null) {
             (totalCapacity - totalPresent).coerceAtLeast(0)
         } else {
             null
         }
     }
-    val sensorStatus = remember(campusSummary, campusStatusOverview, roomsForCampus) {
-        campusSummary?.dataStatus ?: when {
-            roomsForCampus.any { it.occupancyStatus == "offline" } -> "disconnected"
-            roomsForCampus.any { it.occupancyStatus == "stale" } -> "stale"
-            roomsForCampus.any { it.occupancyStatus == "fresh" } -> "fresh"
-            else -> "insufficient"
-        }
+    val campusOverCapacity = remember(roomsForCampus, totalPresent, totalCapacity, sensorStatus) {
+        sensorStatus == "fresh" && (
+            roomsForCampus.any { it.overCapacity == true } ||
+                (totalPresent != null && totalPresent > totalCapacity)
+            )
     }
-    val latestUpdatedAt = campusSummary?.updatedAt ?: campusStatusOverview?.updatedAt
+    val latestUpdatedAt = campusSummary?.updatedAt
+        ?: roomsForCampus.mapNotNull { it.recordedAt ?: it.updatedAt }.maxOrNull()
+        ?: campusStatusOverview?.updatedAt
 
     LazyColumn(
         modifier = Modifier
@@ -348,6 +376,7 @@ internal fun HomeScreen(
                 totalPresent = totalPresent,
                 totalAvailable = totalAvailable,
                 sensorStatus = sensorStatus,
+                overCapacity = campusOverCapacity,
             )
         }
 
@@ -441,6 +470,7 @@ internal fun HomeScreen(
         RoomDetailPollingDialog(
             room = target,
             api = api,
+            onSessionExpired = onSessionExpired,
             onDismiss = { inspectingRoom = null },
         )
     }
@@ -841,12 +871,16 @@ private fun CampusOverviewBentoCard(
     totalPresent: Int?,
     totalAvailable: Int?,
     sensorStatus: String,
+    overCapacity: Boolean = false,
 ) {
     val appearance = SeatSenseFormatters.densityAppearance(
         currentCount = totalPresent,
         capacity = totalCapacity,
         occupancyStatus = sensorStatus,
+        overCapacity = overCapacity,
+        serverAvailableSeats = totalAvailable,
     )
+    val isLiveOfficial = sensorStatus == "fresh" && appearance.percent != null
     val pillBg = pillBackgroundColor(appearance.tone)
     val pillText = pillTextColor(appearance.tone)
     val progressColor = progressBarColor(appearance.tone)
@@ -925,11 +959,11 @@ private fun CampusOverviewBentoCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                     )
-                    val presentStr = totalPresent?.toString() ?: "—"
+                    val presentStr = if (isLiveOfficial) totalPresent?.toString() ?: "—" else "—"
                     val capStr = if (totalCapacity > 0) totalCapacity.toString() else "—"
                     Text(
                         text = "$presentStr / $capStr Chỗ",
-                        color = SeatSenseColors.BrandTeal,
+                        color = if (overCapacity) SeatSenseColors.ErrorRed else SeatSenseColors.BrandTeal,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -979,18 +1013,36 @@ private fun CampusOverviewBentoCard(
                 )
                 MetricTile(
                     label = "Đang sử dụng",
-                    value = totalPresent?.toString() ?: "—",
-                    subLabel = appearance.percent?.let { "$it% sinh viên" } ?: "Chờ dữ liệu",
-                    valueColor = SeatSenseColors.BrandTeal,
+                    value = if (isLiveOfficial) totalPresent?.toString() ?: "—" else "—",
+                    subLabel = when {
+                        isLiveOfficial -> "${appearance.percent}% sinh viên"
+                        sensorStatus == "stale" -> "Số liệu đã cũ"
+                        sensorStatus == "offline" || sensorStatus == "disconnected" -> "Mất kết nối"
+                        else -> "Chờ dữ liệu"
+                    },
+                    valueColor = when {
+                        overCapacity -> SeatSenseColors.ErrorRed
+                        isLiveOfficial -> SeatSenseColors.BrandTeal
+                        else -> SeatSenseColors.TextMuted
+                    },
                     highlighted = false,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
                     label = "Chỗ trống",
-                    value = totalAvailable?.toString() ?: "—",
-                    subLabel = if (totalAvailable == 0) "Tạm hết chỗ" else "Khả dụng",
-                    valueColor = if (totalAvailable == 0) SeatSenseColors.ErrorRed else SeatSenseColors.BrandTeal,
-                    highlighted = true,
+                    value = appearance.availableSeats?.toString() ?: "—",
+                    subLabel = when {
+                        !isLiveOfficial -> if (sensorStatus == "stale") "Tạm ẩn số cũ" else "Chưa xác định"
+                        overCapacity -> "Quá tải"
+                        appearance.availableSeats == 0 -> "Tạm hết chỗ"
+                        else -> "Khả dụng"
+                    },
+                    valueColor = when {
+                        !isLiveOfficial -> SeatSenseColors.TextMuted
+                        overCapacity || appearance.availableSeats == 0 -> SeatSenseColors.ErrorRed
+                        else -> SeatSenseColors.BrandTeal
+                    },
+                    highlighted = isLiveOfficial,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1091,11 +1143,17 @@ private fun RoomOccupancyCard(
     onBookNow: () -> Unit,
 ) {
     val isTopic = item.roomType == "topic_room"
+    val isLiveOfficial = item.occupancyStatus == "fresh" && item.currentCount != null
+    val isOverCapacity = isLiveOfficial && (
+        item.overCapacity == true || (item.currentCount ?: 0) > item.capacity
+        )
     val appearance = SeatSenseFormatters.densityAppearance(
         currentCount = item.currentCount,
         capacity = item.capacity,
         occupancyStatus = item.occupancyStatus,
         crowdLevel = item.crowdLevel,
+        overCapacity = item.overCapacity,
+        serverAvailableSeats = item.availableSeats,
     )
     val pillBg = pillBackgroundColor(appearance.tone)
     val pillText = pillTextColor(appearance.tone)
@@ -1176,9 +1234,10 @@ private fun RoomOccupancyCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     val rightLabel = appearance.summaryLabel
-                    val rightColor = when (appearance.tone) {
-                        DensityTone.Full -> SeatSenseColors.ErrorRed
-                        DensityTone.Unavailable -> SeatSenseColors.TextMuted
+                    val rightColor = when {
+                        appearance.tone == DensityTone.Full || isOverCapacity -> SeatSenseColors.ErrorRed
+                        item.occupancyStatus == "stale" -> SeatSenseColors.WarnAmber
+                        appearance.tone == DensityTone.Unavailable -> SeatSenseColors.TextMuted
                         else -> SeatSenseColors.BrandTeal
                     }
                     Text(
@@ -1188,9 +1247,14 @@ private fun RoomOccupancyCard(
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.End,
                     )
+                    val officialCountText = if (isLiveOfficial) {
+                        "${item.currentCount} / ${item.capacity} chỗ"
+                    } else {
+                        "— / ${item.capacity} chỗ"
+                    }
                     Text(
-                        text = "${item.currentCount?.toString() ?: "—"} / ${item.capacity} chỗ",
-                        color = SeatSenseColors.TextMuted,
+                        text = officialCountText,
+                        color = if (isOverCapacity) SeatSenseColors.ErrorRed else SeatSenseColors.TextMuted,
                         fontSize = 10.sp,
                     )
                 }
@@ -1340,19 +1404,41 @@ private fun RoomOccupancyCard(
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                         )
-                        if (item.isStale) {
-                            Text(
-                                text = "Dữ liệu cũ",
-                                color = SeatSenseColors.WarnAmber,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        } else if (item.updatedAt != null) {
-                            Text(
-                                text = "Cập nhật ${SeatSenseFormatters.formatLocalTimeHm(item.updatedAt)}",
-                                color = SeatSenseColors.TextMuted,
-                                fontSize = 11.sp,
-                            )
+                        val displayTime = item.recordedAt ?: item.updatedAt
+                        when (item.occupancyStatus) {
+                            "offline", "disconnected" -> {
+                                Text(
+                                    text = "Camera mất kết nối",
+                                    color = SeatSenseColors.ErrorRed,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            "stale" -> {
+                                val staleTime = displayTime?.let {
+                                    " • ${SeatSenseFormatters.formatLocalTimeHm(it)}"
+                                }.orEmpty()
+                                Text(
+                                    text = "Dữ liệu cũ$staleTime",
+                                    color = SeatSenseColors.WarnAmber,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            "insufficient" -> {
+                                Text(
+                                    text = "Chưa có dữ liệu",
+                                    color = SeatSenseColors.TextMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            else -> if (displayTime != null) {
+                                Text(
+                                    text = "Cập nhật ${SeatSenseFormatters.formatLocalTimeHm(displayTime)}",
+                                    color = SeatSenseColors.TextMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
                         }
                     }
                     Surface(
@@ -1627,6 +1713,7 @@ private fun LibraryServiceHoursCard() {
 private fun RoomDetailPollingDialog(
     room: HomeRoomUiItem,
     api: ApiClient,
+    onSessionExpired: (String?) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var detail by remember(room.id) { mutableStateOf<RoomOccupancy?>(null) }
@@ -1641,8 +1728,18 @@ private fun RoomDetailPollingDialog(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: ApiFailure) {
-                if (failure.code == "occupancy_not_found") {
-                    detail = RoomOccupancy(estimatedOccupancy = null, isStale = false, occupancyStatus = "insufficient")
+                if (failure.requiresRelogin) {
+                    onSessionExpired(failure.message)
+                    onDismiss()
+                    return@LaunchedEffect
+                }
+                if (failure.code == "occupancy_not_found" || failure.code == "occupancy_unavailable") {
+                    detail = RoomOccupancy(
+                        estimatedOccupancy = null,
+                        isStale = false,
+                        occupancyStatus = "insufficient",
+                        dataStatus = "insufficient",
+                    )
                     pollError = null
                 } else {
                     pollError = failure.message
@@ -1652,14 +1749,25 @@ private fun RoomDetailPollingDialog(
             } finally {
                 loading = false
             }
-            delay(5_000)
+            delay(3_000)
         }
     }
 
-    val count = detail?.estimatedOccupancy ?: room.currentCount
-    val status = detail?.occupancyStatus ?: room.occupancyStatus
+    val status = detail?.dataStatus ?: detail?.occupancyStatus ?: room.occupancyStatus
+    val count = detail?.currentCount ?: detail?.estimatedOccupancy ?: room.currentCount
     val crowd = detail?.crowdLevel ?: room.crowdLevel
-    val appearance = SeatSenseFormatters.densityAppearance(count, room.capacity, status, crowd)
+    val overCap = detail?.overCapacity ?: room.overCapacity
+    val avail = detail?.availableSeats ?: room.availableSeats
+    val isLiveOfficial = status == "fresh" && count != null
+    val isOverCapacity = isLiveOfficial && (overCap == true || count!! > room.capacity)
+    val appearance = SeatSenseFormatters.densityAppearance(
+        currentCount = count,
+        capacity = room.capacity,
+        occupancyStatus = status,
+        crowdLevel = crowd,
+        overCapacity = overCap,
+        serverAvailableSeats = avail,
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1676,7 +1784,7 @@ private fun RoomDetailPollingDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (loading) "Đang tải số liệu cảm biến..." else "Tự động cập nhật mỗi 5 giây",
+                    text = if (loading) "Đang tải số liệu cảm biến..." else "Tự động cập nhật mỗi 3 giây",
                     color = SeatSenseColors.BrandTeal,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -1684,23 +1792,37 @@ private fun RoomDetailPollingDialog(
                 if (pollError != null) {
                     Text(pollError.orEmpty(), color = SeatSenseColors.ErrorRed, fontSize = 12.sp)
                 }
-                if (status == "stale" || detail?.isStale == true) {
-                    Surface(color = SeatSenseColors.WarnBg, shape = RoundedCornerShape(8.dp)) {
-                        Text(
-                            text = "Cảnh báo: Dữ liệu mật độ đã cũ hơn ngưỡng làm mới.",
-                            color = SeatSenseColors.WarnText,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.padding(10.dp),
-                        )
+                when (status) {
+                    "offline", "disconnected" -> {
+                        Surface(color = SeatSenseColors.ErrorBg, shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                text = "Camera đếm người hiện đang mất kết nối. Số liệu trực tiếp tạm ngưng.",
+                                color = SeatSenseColors.ErrorText,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
                     }
-                } else if (status == "offline") {
-                    Surface(color = SeatSenseColors.ErrorBg, shape = RoundedCornerShape(8.dp)) {
-                        Text(
-                            text = "Camera đếm người hiện đang ngoại tuyến.",
-                            color = SeatSenseColors.ErrorText,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.padding(10.dp),
-                        )
+                    "stale" -> {
+                        Surface(color = SeatSenseColors.WarnBg, shape = RoundedCornerShape(8.dp)) {
+                            val refNote = count?.let { " (Ghi nhận tham khảo cuối: $it người)" }.orEmpty()
+                            Text(
+                                text = "Cảnh báo: Dữ liệu mật độ đã cũ hơn ngưỡng làm mới, không tính là số liệu trực tiếp.$refNote",
+                                color = SeatSenseColors.WarnText,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+                    "insufficient" -> {
+                        Surface(color = SeatSenseColors.BgSoft, shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                text = "Chưa có đủ dữ liệu cảm biến cho khu vực này.",
+                                color = SeatSenseColors.TextSecondary,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
                     }
                 }
 
@@ -1710,9 +1832,9 @@ private fun RoomDetailPollingDialog(
                 ) {
                     MetricTile(
                         label = "Đang có",
-                        value = count?.toString() ?: "—",
-                        subLabel = "Người",
-                        valueColor = SeatSenseColors.TextPrimary,
+                        value = if (isLiveOfficial) count?.toString() ?: "—" else "—",
+                        subLabel = if (isLiveOfficial) "Người" else appearance.pillLabel,
+                        valueColor = if (isOverCapacity) SeatSenseColors.ErrorRed else SeatSenseColors.TextPrimary,
                         highlighted = false,
                         modifier = Modifier.weight(1f),
                     )
@@ -1727,22 +1849,26 @@ private fun RoomDetailPollingDialog(
                     MetricTile(
                         label = "Còn trống",
                         value = appearance.availableSeats?.toString() ?: "—",
-                        subLabel = appearance.pillLabel,
-                        valueColor = SeatSenseColors.BrandTeal,
-                        highlighted = true,
+                        subLabel = if (isOverCapacity) "Quá tải" else appearance.pillLabel,
+                        valueColor = when {
+                            !isLiveOfficial -> SeatSenseColors.TextMuted
+                            isOverCapacity || appearance.availableSeats == 0 -> SeatSenseColors.ErrorRed
+                            else -> SeatSenseColors.BrandTeal
+                        },
+                        highlighted = isLiveOfficial,
                         modifier = Modifier.weight(1f),
                     )
                 }
 
-                if (detail?.overCapacity == true) {
+                if (isOverCapacity) {
                     Text(
-                        text = "Cảnh báo: Số người vượt quá sức chứa thiết kế.",
+                        text = "Cảnh báo quá tải: Đang có $count / ${room.capacity} người. Chỗ trống hiển thị là 0.",
                         color = SeatSenseColors.ErrorRed,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                val timestamp = detail?.receivedAt ?: detail?.recordedAt ?: room.updatedAt
+                val timestamp = detail?.recordedAt ?: detail?.receivedAt ?: room.recordedAt ?: room.updatedAt
                 Text(
                     text = "Cập nhật gần nhất: ${SeatSenseFormatters.formatLocalDateTime(timestamp)}",
                     color = SeatSenseColors.TextMuted,
@@ -1805,9 +1931,16 @@ private fun CampusMapDialog(
                                 )
                                 campusRooms.forEach { r ->
                                     val st = statusById[r.id]
-                                    val countText = st?.currentCount?.toString() ?: "—"
+                                    val stStatus = st?.dataStatus ?: st?.occupancyStatus
+                                    val liveCount = st?.currentCount
+                                    val statusText = when {
+                                        stStatus == "fresh" && liveCount != null -> "$liveCount/${r.capacity} chỗ"
+                                        stStatus == "stale" -> "Dữ liệu cũ"
+                                        stStatus == "offline" || stStatus == "disconnected" -> "Mất kết nối"
+                                        else -> "—/${r.capacity} chỗ"
+                                    }
                                     Text(
-                                        text = "• ${r.name} (${r.location ?: r.code}): $countText/${r.capacity} chỗ",
+                                        text = "• ${r.name} (${r.location ?: r.code}): $statusText",
                                         color = SeatSenseColors.TextSecondary,
                                         fontSize = 11.5.sp,
                                     )
