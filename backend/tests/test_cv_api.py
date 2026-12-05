@@ -12,6 +12,10 @@ from pydantic import SecretStr
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.db.base import Base
+from app.models.counting_session import CountingSession
+from app.models.user import User
+from sqlalchemy import text
 from app.models.cv_count_record import CVCountRecord
 from app.models.room import Room
 from main import app
@@ -24,8 +28,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    Room.__table__.create(engine)
-    CVCountRecord.__table__.create(engine)
+    Base.metadata.create_all(engine)
     session_factory = sessionmaker(
         bind=engine, autoflush=False, expire_on_commit=False
     )
@@ -53,9 +56,15 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]
                 ),
             ]
         )
+        db.flush()
+        db.execute(text("ALTER TABLE rooms ADD COLUMN capacity_confirmed BOOLEAN NOT NULL DEFAULT TRUE"))
+        db.add(User(user_id=1, email="staff@example.test", display_name="Staff", role="librarian"))
+        db.flush()
+        db.add(CountingSession(room_id=14, initial_count=0, started_by=1,
+            started_at=datetime.now(timezone.utc) - timedelta(minutes=2)))
         db.commit()
 
-    app.dependency_overrides[get_db] = override_get_db
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
     app.state.cv_test_session_factory = session_factory
     monkeypatch.setattr(settings, "cv_ingest_api_key", SecretStr("test-ingest-key"))
     try:
@@ -64,7 +73,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]
         ) as test_client:
             yield test_client
     finally:
-        app.dependency_overrides.clear()
         del app.state.cv_test_session_factory
         engine.dispose()
 
@@ -78,7 +86,7 @@ def cv_record(**changes: object) -> dict[str, object]:
         "source_type": "webcam",
         "frame_index": 100,
         "timestamp_ms": 10000.0,
-        "recorded_at": "2026-10-30T00:00:00Z",
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
         "people_count": 3,
         "tracked_count": 2,
         "line_enabled": True,
@@ -220,7 +228,9 @@ def test_latest_live_occupancy_filters_webcam_and_preserves_zero(
             select(CVCountRecord).where(CVCountRecord.frame_index == 101)
         )
         assert record is not None
-        record.received_at = datetime.now(timezone.utc) - timedelta(seconds=31)
+        record.recorded_at = datetime.now(timezone.utc) - timedelta(seconds=31)
+        # A recent delivery must not make an old observation fresh.
+        record.received_at = datetime.now(timezone.utc)
         db.commit()
 
     stale = client.get("/api/v1/occupancy/rooms/14/latest")
@@ -234,8 +244,10 @@ def test_latest_distinguishes_missing_data_and_unknown_room(
     no_data = client.get("/api/v1/occupancy/rooms/15/latest")
     unknown_room = client.get("/api/v1/occupancy/rooms/999/latest")
 
-    assert no_data.status_code == 404
-    assert no_data.json()["error"]["code"] == "occupancy_not_found"
+    assert no_data.status_code == 200
+    assert no_data.json()["data_status"] == "insufficient"
+    assert no_data.json()["estimated_occupancy"] is None
+    assert no_data.json()["available_seats"] is None
     assert unknown_room.status_code == 404
     assert unknown_room.json()["error"]["code"] == "room_not_found"
 

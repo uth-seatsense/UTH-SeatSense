@@ -24,6 +24,7 @@ from main import app
 def api(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[tuple[TestClient, list[tuple[str, str]]], None, None]:
+    monkeypatch.setenv("CHECKIN_QR_SECRET", "test-only-checkin-signing-secret-at-least-32-bytes")
     engine = create_engine(
         "sqlite+pysqlite://",
         connect_args={"check_same_thread": False},
@@ -43,8 +44,8 @@ def api(
         smtp_from_email="noreply@uth.edu.vn",
     )
     sent_codes: list[tuple[str, str]] = []
-    app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[auth.get_settings] = lambda: settings
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+    monkeypatch.setitem(app.dependency_overrides, auth.get_settings, lambda: settings)
     app.state.test_engine = engine
     monkeypatch.setattr(
         auth,
@@ -82,7 +83,6 @@ def api(
         with TestClient(app) as client:
             yield client, sent_codes
     finally:
-        app.dependency_overrides.clear()
         del app.state.test_engine
         engine.dispose()
 
