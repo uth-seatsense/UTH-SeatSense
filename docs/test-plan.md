@@ -35,21 +35,22 @@ hoạch” nghĩa là chưa có bằng chứng chạy đạt.
 | --- | --- | --- | --- | --- | --- | --- |
 | TC-01 | Danh sách phòng: trả về và hiển thị đúng phòng hoạt động, loại phòng, cơ sở và trạng thái; không lẫn dữ liệu giữa CS1/CS3. | FR-SITE-01, FR-OCC-04, FR-BOOK-01; BR-17 | API, tích hợp, UI | Backend (Nguyễn Bình Khiêm, Nguyễn Lương Thắng); Frontend (Đỗ Lê Thùy Trâm, Lê Thị Ngọc Thi) | Must | Lên kế hoạch |
 | TC-02 | Tính chỗ trống: tính theo sức chứa và số người ước tính, không âm; thiếu sức chứa đã xác nhận hoặc số ban đầu thì báo chưa đủ dữ liệu, không công bố số chính thức. | FR-OCC-03, FR-OCC-06; BR-01, BR-21, BR-24 | Đơn vị, API, UI | Backend; Frontend; người vận hành | Must | Lên kế hoạch |
-| TC-03 | Mất kết nối/dữ liệu cũ: cảnh báo trạng thái nguồn và thời điểm cập nhật cuối; không trình bày dữ liệu cũ như dữ liệu mới. | FR-OCC-05; BR-02 | API, tích hợp, UI | Backend; Frontend | Must | Lên kế hoạch |
+| TC-03 | Mất kết nối/dữ liệu cũ: cảnh báo trạng thái nguồn và thời điểm cập nhật cuối; không trình bày dữ liệu cũ như dữ liệu mới. | FR-OCC-05; BR-02 | API, tích hợp, UI | Backend; Frontend | Must | SEAT-74: Pass cảnh báo trang chi tiết; Fail trạng thái cũ/offline trên tổng quan (WEB-01); xem §9 |
 | TC-04 | Đếm qua đường ảo: chạy video thử để xác nhận phát hiện người, theo dõi, hướng vào/ra và hạn chế đếm lặp; kiểm tra sự kiện nhận được/cập nhật đúng một lần. | FR-OCC-01–02, FR-CV-01–04; BR-21 | Đơn vị, tích hợp, thực nghiệm | CV/AI (Lê Văn Trí); Backend | Must | Lên kế hoạch; cần video thử và ground truth được phép sử dụng |
-| TC-05 | Đặt phòng hợp lệ: tạo và xác nhận lượt đặt khi phòng, thời gian, số thành viên và giới hạn tạm đều hợp lệ; từ chối đầu vào ngoài giới hạn mà không tạo booking. | FR-BOOK-02–03, FR-BOOK-05; BR-03, BR-18 | API, tích hợp, UI | Backend; Frontend | Must | Backend API tests đạt cho booking hợp lệ, giới hạn/ngày và xung đột; Docker/UI còn chờ |
-| TC-06 | Đặt trùng giờ: từ chối lượt chồng lấn trên cùng phòng và trả lỗi phù hợp; dữ liệu hiện có không bị thay đổi sai. | FR-BOOK-04; BR-04 | API, tích hợp | Backend | Must | Lên kế hoạch |
-| TC-07 | Đặt đồng thời: gửi các yêu cầu xung đột đồng thời; chỉ tối đa một lượt hợp lệ được lưu cho cùng phòng/khung giờ. | FR-BOOK-04; BR-04 | Tích hợp, hệ thống | Backend; Docker/tích hợp (Nguyễn Bình Khiêm) | Must | Lên kế hoạch |
-| TC-08 | QR hợp lệ/không hợp lệ: chỉ mã gắn với booking hợp lệ trong cửa sổ thời gian được chấp nhận; mã sai, hết hạn, đã dùng hoặc booking không hợp lệ bị từ chối. | FR-CHK-01–03; BR-05–08 | API, tích hợp, UI | Backend; Frontend; nhóm Android khi sẵn sàng | Should | Backend API test đạt cho check-in và từ chối dùng lại QR; QR sai/hết hạn và UI/runtime còn chờ |
-| TC-09 | No-show: booking chưa check-in được đánh dấu no-show và giải phóng phần thời gian còn lại sau ngưỡng tạm; booking đã check-in không bị đánh dấu. | FR-BOOK-07; BR-06–08 | Tích hợp, hệ thống | Backend; Docker/tích hợp | Should | Lên kế hoạch; ngưỡng 15 phút chỉ là giá trị tạm nội bộ |
+| TC-05 | Đặt phòng hợp lệ: tạo và xác nhận lượt đặt khi phòng, thời gian, số thành viên và giới hạn tạm đều hợp lệ; từ chối đầu vào ngoài giới hạn mà không tạo booking. | FR-BOOK-02–03, FR-BOOK-05; BR-03, BR-18 | API, tích hợp, UI | Backend; Frontend | Must | SEAT-74: Pass API và đặt phòng web 360/1440 px; Android đặt booking #39 thành công; xem §9 |
+| TC-06 | Đặt trùng giờ: từ chối lượt chồng lấn trên cùng phòng và trả lỗi phù hợp; dữ liệu hiện có không bị thay đổi sai. | FR-BOOK-04; BR-04 | API, tích hợp | Backend | Must | SEAT-74: Pass live API/PostgreSQL, đặt trùng trả 409; xem §9 |
+| TC-07 | Đặt đồng thời: gửi các yêu cầu xung đột đồng thời; chỉ tối đa một lượt hợp lệ được lưu cho cùng phòng/khung giờ. | FR-BOOK-04; BR-04 | Tích hợp, hệ thống | Backend; Docker/tích hợp (Nguyễn Bình Khiêm) | Must | SEAT-74: Pass, hai yêu cầu đồng thời chỉ một 201 và một booking được lưu; xem §9 |
+| TC-08 | QR hợp lệ/không hợp lệ: chỉ mã gắn với booking hợp lệ trong cửa sổ thời gian được chấp nhận; mã sai, hết hạn, đã dùng hoặc booking không hợp lệ bị từ chối. | FR-CHK-01–03; BR-05–08 | API, tích hợp, UI | Backend; Frontend; nhóm Android khi sẵn sàng | Should | SEAT-74: Pass API QR đúng/sai/hết hạn/dùng lại/ngoài giờ; web hiển thị QR; camera Android check-in #40 đạt; xem §9 |
+| TC-09 | No-show: booking chưa check-in được đánh dấu no-show và giải phóng phần thời gian còn lại sau ngưỡng tạm; booking đã check-in không bị đánh dấu. | FR-BOOK-07; BR-06–08 | Tích hợp, hệ thống | Backend; Docker/tích hợp | Should | SEAT-74: Pass PostgreSQL tại biên 15 phút, giải phóng giờ và worker nền; xem §9 |
 | TC-10 | Dashboard/phân quyền: số liệu và bộ lọc đúng; người không đủ quyền bị chặn; thay đổi cấu hình phòng được ghi tác giả, thời điểm và nội dung. | FR-AUTH-03, FR-DASH-01–02, FR-ADMIN-01; BR-09–10, BR-20 | API, tích hợp, UI | Backend; Frontend; thủ thư/người quản trị thử nghiệm | Must (phân quyền); Should (dashboard/quản lý) | Lên kế hoạch |
 | TC-11 | Responsive: luồng chính dùng được trên desktop/tablet/mobile, không tràn ngang trên viewport điện thoại; kiểm tra lỗi, empty/stale và thao tác bàn phím/touch theo ma trận thiết bị. | NFR-USA-01–02; TC-11 trong SRS | UI, hệ thống | Frontend (Đỗ Lê Thùy Trâm, Lê Thị Ngọc Thi) | Must | Lên kế hoạch; chiến lược và ma trận ở §7, case cụ thể tại [ui-test-plan.md](ui-test-plan.md) |
-| TC-12 | Docker Compose: khởi chạy dịch vụ theo README; kiểm tra trạng thái sẵn sàng và dữ liệu PostgreSQL vẫn còn sau khi khởi động lại container. | FR-OPS-01–02 | Tích hợp, hệ thống | Docker/tích hợp (Nguyễn Bình Khiêm); Backend | Must | 2 Compose tests đạt trên project/volume cô lập; gồm bootstrap migration, Backend/DB health, restart và persistence |
+| TC-12 | Docker Compose: khởi chạy dịch vụ theo README; kiểm tra trạng thái sẵn sàng và dữ liệu PostgreSQL vẫn còn sau khi khởi động lại container. | FR-OPS-01–02 | Tích hợp, hệ thống | Docker/tích hợp (Nguyễn Bình Khiêm); Backend | Must | SEAT-74: retest Pass toàn bộ Compose trên project/volume mới và persistence sau down/up; chưa kiểm thử trên máy/VM mới; xem §9 |
 | TC-13 | Đối chiếu đếm tay: lưu bảng đếm tay/camera, môi trường và công thức; báo sai số theo AT-01, ghi rõ giới hạn; đưa kết quả kiểm thử vào báo cáo thực nghiệm và phần đánh giá/kế hoạch kinh doanh. | FR-EXP-01, FR-EXP-03; NFR-ACC-01 | Thực nghiệm, rà soát báo cáo | CV/AI (Lê Văn Trí); trưởng nhóm (Vũ Nguyễn Nhã Uyên) | Must | Lên kế hoạch; mục tiêu sai số ≤10% đang chờ xác nhận theo SRS |
 | TC-14 | SUS: thu phiếu theo cùng quy trình, tính điểm và báo cỡ mẫu/kết quả; không dùng SUS thay cho kiểm thử chức năng hoặc responsive. | FR-EXP-02; NFR-USA-03; AT-04 | Thực nghiệm, khả dụng | Frontend/UI-UX; trưởng nhóm; người tham gia thử nghiệm | Should | Lên kế hoạch; thực hiện khi có người tham gia |
-| TC-15 | Đăng nhập OTP: email được phép nhận mã; xác minh thành công/tạo hồ sơ lần đầu; mã sai, hết hạn, dùng lại, quá số lần sai hoặc gửi lại quá sớm bị từ chối theo cấu hình tạm. | FR-AUTH-01–02, FR-AUTH-04; BR-15 | Đơn vị, API, tích hợp, UI | Backend; Frontend | Must | Backend API tests đạt cho OTP/session/domain/rate-limit; email SMTP thật và UI còn chờ; ngưỡng OTP là giá trị tạm |
-| TC-16 | Loại không gian: yêu cầu đặt cho `free_area` bị từ chối ở API và giao diện không có thao tác đặt chỗ; `topic_room` vẫn cho phép luồng đặt hợp lệ. | FR-ROOM-01; BR-14 | API, tích hợp, UI | Backend; Frontend | Must | Backend API test xác nhận `free_area` bị từ chối và `topic_room` được đặt; UI còn chờ |
-| TC-17 | Ứng dụng Android native: cài APK, đăng nhập OTP, xem chỗ trống, đặt phòng và check-in QR qua API dùng chung; iOS ngoài phạm vi. | FR-APP-01, FR-CHK-01–03; BR-05 | Native UI, tích hợp, hệ thống | Nhóm Android được phân công; Backend hỗ trợ API | Should | Mã Kotlin/Compose và API Backend đã có; debug APK build đạt với SDK 35. API 26 là giả định tạm; chờ xác nhận thiết bị/API tối thiểu và kiểm thử runtime |
+| TC-15 | Đăng nhập OTP: email được phép nhận mã; xác minh thành công/tạo hồ sơ lần đầu; mã sai, hết hạn, dùng lại, quá số lần sai hoặc gửi lại quá sớm bị từ chối theo cấu hình tạm. | FR-AUTH-01–02, FR-AUTH-04; BR-15 | Đơn vị, API, tích hợp, UI | Backend; Frontend | Must | SEAT-74: Pass SMTP sink thật, OTP/session/domain/giới hạn và login web 360/1440; email trường bên ngoài chưa kiểm tra; xem §9 |
+| TC-16 | Loại không gian: yêu cầu đặt cho `free_area` bị từ chối ở API và giao diện không có thao tác đặt chỗ; `topic_room` vẫn cho phép luồng đặt hợp lệ. | FR-ROOM-01; BR-14 | API, tích hợp, UI | Backend; Frontend | Must | SEAT-74: Pass API cấm free_area; catalog web là phòng chuyên đề; Android CS3 không có nút đặt free_area; xem §9 |
+| TC-17 | Ứng dụng Android native: cài APK, đăng nhập OTP, xem chỗ trống, đặt phòng và check-in QR qua API dùng chung; iOS ngoài phạm vi. | FR-APP-01, FR-CHK-01–03; BR-05 | Native UI, tích hợp, hệ thống | Nhóm Android được phân công; Backend hỗ trợ API | Should | SEAT-74: APK đã chạy OTP/CS1-CS3/booking/cấp QR/hủy; camera QR check-in #40 đạt; xem §9 |
+| TC-18 | Tách dữ liệu CS1/CS3: bộ lọc trả đúng cơ sở, không lẫn ID phòng. | FR-SITE-01; BR-17 | API, tích hợp, UI | Backend; Frontend; Android | Must | SEAT-74: Pass API trên PostgreSQL; Android quan sát CS1/CS3, chưa đối chiếu toàn bộ ID; xem §9 |
 | TC-25 | Portal/SSO (ca bổ sung, không thuộc danh mục TC hiện tại của SRS): chỉ kiểm thử sau khi có văn bản đồng ý, đầu mối kỹ thuật, giao thức và luồng tích hợp chính thức; không thu thập/lưu mật khẩu Portal. | FR-AUTH-05; BR-16 | API, tích hợp, rà soát luồng xác thực | Backend; đầu mối CNTT nhà trường khi được chỉ định | Could | Chờ đặc tả và chấp thuận của nhà trường; mặc định dùng OTP email |
 
 ### Đối chiếu FR Must
@@ -113,8 +114,8 @@ ghi nhận riêng kết quả từng phần để không coi việc chưa có da
 - Có video/ground truth được phép dùng cho kiểm thử CV; kiểm thử tại thư viện
   hoặc thu dữ liệu người tham gia chỉ bắt đầu sau khi có chấp thuận cần thiết.
 - Với TC-17 cần chốt thiết bị, OS và API tối thiểu; API 26 hiện chỉ là giả định.
-  Debug APK đã build được nhưng chưa có runtime evidence vì chưa kết nối
-  thiết bị/emulator. Với TC-25 cần đặc tả Portal và chấp thuận nhà trường.
+  Debug APK đã build và chạy OTP/booking/cấp QR/hủy trên BlueStacks Android 9;
+  đã quét QR camera thành công #40. Với TC-25 cần đặc tả Portal và chấp thuận nhà trường.
 
 ### Điều kiện kết thúc
 
@@ -220,8 +221,8 @@ không phải một route độc lập.
   thử; SUS không thay thế Pass/Fail của các ca chức năng hoặc responsive.
 - Câu trả lời Q-17 trong SRS chọn Android native/Kotlin nhưng chưa chốt thiết
   bị và phiên bản Android tối thiểu. Mã Kotlin/Compose đã được thêm; API 26 là
-  giả định tạm, chưa được phê duyệt. Debug APK build đạt nhưng TC-17 vẫn
-  Blocked cho tới khi chốt thiết bị/API level và có bằng chứng runtime.
+  giả định tạm, chưa được phê duyệt. APK đã chạy trên BlueStacks Android 9;
+  TC-17 đã quét QR camera thành công #40; còn chốt ma trận thiết bị/API level.
 - Không dùng dữ liệu/màn hình chứa OTP, secret, email hoặc hình ảnh nhận diện
   cá nhân trong ảnh bằng chứng.
 
@@ -231,3 +232,58 @@ Ghi ngày, commit, lệnh chạy, kết quả và giới hạn trong
 [test-report.md](test-report.md). Mục responsive và ma trận viewport ở §7;
 test case chi tiết ở [ui-test-plan.md](ui-test-plan.md); tiêu chí SEAT-30 tại
 [acceptance-criteria-sprint-4.md](acceptance-criteria-sprint-4.md).
+
+## 9. Kết quả tích hợp SEAT-74 — 05/12/2026
+
+Báo cáo chi tiết, ca đã chạy, giới hạn và danh mục minh chứng nằm tại
+[sprint5-test-report.md](test-reports/sprint5-test-report.md). Mã ứng dụng
+`702ae98`, project Compose/database thử nghiệm riêng `seat74`, không dùng
+dữ liệu vận hành.
+
+- Hai file `tests/test_otp_booking_flow.py` và
+  `tests/test_checkin_noshow_flow.py`: **23 passed in 23.03s** trên HTTP backend
+  thật, PostgreSQL 16.6 và SMTP Mailpit; không mock xác thực/database.
+- TC-05/06/07/08/09/15/16/18: đạt phần API đã mô tả trong báo cáo. TC-08 đã
+  quét camera Android thành công #40; TC-15 chưa kiểm chứng email trường bên ngoài.
+- Web đã chạy OTP, đặt phòng và hiển thị QR ở 360/1440 px, hủy ở 360 px.
+  Đã bổ sung video theo bước: OTP/booking/QR/hủy, check-in thành công/dùng
+  lại, no-show; không suy ra mọi ca UI hoặc camera Android đều đạt.
+- Sprint 4/TC-03: trang chi tiết có cảnh báo stale/offline; hai mẫu CV → web
+  **2.758 s và 1.582 s**, tổng quan một mẫu **4.001 s**. Mẫu nhỏ, chưa có p95.
+  **WEB-01: được người phụ trách chấp nhận trong phạm vi hiện tại**; tổng quan từng hiển thị số/nhãn mật độ phòng offline khi
+  tổng cơ sở insufficient. Đã mở [SEAT-102](https://nhauyen70205.atlassian.net/browse/SEAT-102),
+  giao Lê Thị Ngọc Thi; đã đính kèm ảnh/JSON/video và liên kết SEAT-74.
+- TC-12: **Retest Pass** khi build/khởi động toàn bộ Compose và project/volume
+  mới `seat74clean`; dữ liệu giữ nguyên sau `down` → `up`. Lỗi hash tải CV
+  lần đầu không lặp lại, không đổi source hoặc tắt kiểm tra hash. Hai file
+  test chạy lại **23 passed in 12.77s** trên môi trường mới. Chưa thử trên
+  máy/VM sạch hoàn toàn.
+- TC-17: APK build đạt, đã cài BlueStacks Android 9; OTP, xem CS1/CS3,
+  booking #39, cấp QR và hủy đã chạy đạt. Có ảnh/slideshow và đối chiếu DB;
+  camera QR/check-in #40 đã đạt; **các ca lỗi APK/ma trận thiết bị chưa chạy**.
+- TC-22 bổ sung: 5 kiểm tra live đạt cho duplicate, UUID xung đột, giờ không
+  múi giờ, direction sai và API key thiếu. Chưa kiểm thử độ chính xác YOLO.
+
+Minh chứng cục bộ: `C:\Users\haru\Downloads\SEAT-74-evidence`, gồm log/XML,
+ảnh web hai viewport, JSON độ trễ, hai video CV/web và log Compose/persistence.
+Bug đã có bằng chứng trên Jira; báo cáo cuối đang được bổ sung. Chưa có PR,
+kết luận theo phạm vi chốt ngày 07/12/2026: các luồng đã chạy đạt, không có lỗi
+cần xử lý trong SEAT-74. Các ca chưa chạy vẫn giữ trạng thái chờ, không tính Pass.
+
+Bộ kết quả gọn cập nhật: `C:\Users\haru\Downloads\SEAT-74-KET-QUA`; gồm
+báo cáo, log pytest ban đầu và chạy lại trên project mới, 6 video (gồm slideshow Android), ảnh hai
+viewport, log/health/persistence Compose, APK + checksum và thông tin bug Jira.
+
+### Cập nhật camera Android sau khi quét thực tế
+
+Ngày 05/12/2026: camera BlueStacks đọc QR booking #40 và app báo check-in
+thành công. PostgreSQL xác nhận một check-in `method=qr`. Luồng thành công
+của TC-08/TC-17 đã có bằng chứng; ghi chú camera chưa chạy ở phía trên là
+lịch sử, được thay thế bởi kết quả này. Chưa chạy toàn bộ ca lỗi trên APK
+hoặc ma trận thiết bị/OS. Xem ảnh/JSON trong bộ Downloads `06-android`.
+
+### Phạm vi chốt ngày 07/12/2026
+
+Người phụ trách chấp nhận phần dữ liệu mẫu dashboard và loại build CV Docker
+khỏi danh sách lỗi hiện tại. Không có lỗi cần xử lý theo phạm vi đã chốt;
+không suy ra các ca chưa chạy đều Pass. SEAT-102 chưa được đổi trạng thái Jira.
