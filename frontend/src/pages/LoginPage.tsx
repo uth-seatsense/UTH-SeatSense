@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 import { requestLoginOtp } from "../services/authApi.ts";
 
 const EMAIL_HINT = "ten@ut.edu.vn";
@@ -32,7 +33,7 @@ function formatCountdown(secs: number) {
 export default function LoginPage() {
   const { user, login } = useAuth() as {
     user: unknown;
-    login: (email: string, otp: string) => Promise<void>;
+    login: (email: string, otp: string) => Promise<{ role?: string }>;
   };
   const location = useLocation();
   const navigate = useNavigate();
@@ -101,10 +102,13 @@ export default function LoginPage() {
       if (otpTtl <= 0) {
         throw Object.assign(new Error("Mã OTP đã hết hạn. Hãy gửi lại mã mới."), { code: "otp_expired" });
       }
-      await login(email.trim().toLowerCase(), otp);
+      const profile = await login(email.trim().toLowerCase(), otp);
+      const roleDestination = isStaffRole(profile.role)
+        ? "/librarian/bookings"
+        : "/booking";
       const destination =
         (location.state as { from?: { pathname: string } })?.from?.pathname ??
-        "/dashboard";
+        roleDestination;
       navigate(destination, { replace: true });
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;

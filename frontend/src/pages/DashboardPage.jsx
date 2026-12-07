@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getCurrentOccupancy, getDashboardSummary, getRoomOccupancyStatus, isMockEnabled } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 
 
 const REFRESH_INTERVAL = 30_000;
@@ -73,8 +74,8 @@ function RoomRow({ room, onSelect }) {
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const isLibrarian = user?.role === "librarian";
-  const isStaff = user?.role === "librarian" || user?.role === "admin";
+  const isStaff = isStaffRole(user?.role);
+  const isLibrarian = isStaff;
   const [campus, setCampus] = useState("cs1");
   const [occupancy, setOccupancy] = useState(null);
   const [roomStatus, setRoomStatus] = useState(null);

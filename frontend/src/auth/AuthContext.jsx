@@ -23,7 +23,7 @@ import { updateProfile } from "../services/profileApi.js";
  * @typedef {{ id: number|string, email: string, display_name: string, role?: string, student_code?: string|null }} AuthUser
  * @typedef {{
  *   user: AuthUser|null, status: string, authError: string,
- *   login: (email: string, otp: string) => Promise<void>,
+ *   login: (email: string, otp: string) => Promise<AuthUser>,
  *   signOut: () => Promise<void>,
  *   saveProfile: (changes: {display_name: string, student_code: string|null}) => Promise<AuthUser>
  * }} AuthContextValue
@@ -104,6 +104,7 @@ export function AuthProvider({ children }) {
     setUser(profile);
     setAuthError("");
     setStatus("authenticated");
+    return profile;
   }, []);
 
   const signOut = useCallback(async () => {

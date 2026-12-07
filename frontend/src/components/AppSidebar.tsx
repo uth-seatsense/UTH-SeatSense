@@ -1,12 +1,14 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 import "../styles/app-sidebar.css";
 
 export default function AppSidebar() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const isStaff = isStaffRole(user?.role);
 
   return (
     <aside className="uth-sidebar" aria-label="Menu UTH-SeatSense">
@@ -28,7 +30,7 @@ export default function AppSidebar() {
           </span>
           Tổng quan
         </NavLink>
-        {user?.role !== "librarian" && user?.role !== "admin" && <><NavLink to="/booking" end>
+        {!isStaff && <><NavLink to="/booking" end>
           <span className="material-symbols-outlined" aria-hidden="true">
             meeting_room
           </span>
@@ -40,13 +42,13 @@ export default function AppSidebar() {
           </span>
           Lịch đặt
         </NavLink></>}
-        {(user?.role === "librarian" || user?.role === "admin") && (
+        {isStaff && (
           <>
             <NavLink to="/librarian/bookings">
               <span className="material-symbols-outlined" aria-hidden="true">
                 event_note
               </span>
-              {user?.role === "admin" ? "Lượt đặt phòng" : "Quản lý phòng được đặt"}
+              Lượt đặt phòng
             </NavLink>
             <NavLink to="/librarian/checkin">
               <span className="material-symbols-outlined" aria-hidden="true">
@@ -56,7 +58,7 @@ export default function AppSidebar() {
             </NavLink>
             <NavLink to="/librarian/audit-logs">
               <span className="material-symbols-outlined" aria-hidden="true">history</span>
-              {user?.role === "admin" ? "Lịch sử thay đổi" : "Nhật ký chỉnh sửa"}
+              Lịch sử thay đổi
             </NavLink>
             <NavLink to="/librarian/reports">
               <span className="material-symbols-outlined" aria-hidden="true">bar_chart</span>
@@ -64,7 +66,7 @@ export default function AppSidebar() {
             </NavLink>
           </>
         )}
-        {user?.role === "admin" && (
+        {isStaff && (
           <NavLink to="/admin/rooms">
             <span className="material-symbols-outlined" aria-hidden="true">meeting_room</span>
             Phòng & sức chứa

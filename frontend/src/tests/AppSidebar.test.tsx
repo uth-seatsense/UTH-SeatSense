@@ -40,13 +40,13 @@ describe("shared sidebar", () => {
     ).toBe("/profile#account-settings");
   });
 
-  it("keeps librarian check-in available for librarians", () => {
+  it.each(["librarian", "admin"])("shows the shared staff menu for %s", (role) => {
     vi.mocked(useAuth, { partial: true }).mockReturnValue({
       user: {
         id: 2,
         email: "staff@ut.edu.vn",
         display_name: "Staff",
-        role: "librarian",
+        role,
       },
     });
     render(
@@ -60,18 +60,9 @@ describe("shared sidebar", () => {
         .getAttribute("href"),
     ).toBe("/librarian/checkin");
     expect(screen.getByRole("link", { name: "Thống kê & báo cáo" }).getAttribute("href")).toBe("/librarian/reports");
+    expect(screen.getByRole("link", { name: "Phòng & sức chứa" }).getAttribute("href")).toBe("/admin/rooms");
     expect(screen.queryByRole("link", { name: "Đặt phòng học" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Lịch đặt" })).toBeNull();
-  });
-
-  it("exposes staff APIs and room management to admins only", () => {
-    vi.mocked(useAuth, { partial: true }).mockReturnValue({
-      user: { id: 3, email: "admin@ut.edu.vn", display_name: "Admin", role: "admin" },
-    });
-    render(<MemoryRouter><AppSidebar /></MemoryRouter>);
-    for (const name of ["Phòng & sức chứa", "Lượt đặt phòng", "Lịch sử thay đổi", "Check-in thủ công", "Thống kê & báo cáo"]) {
-      expect(screen.getByRole("link", { name })).toBeTruthy();
-    }
   });
 
   it("signs out and opens login", async () => {

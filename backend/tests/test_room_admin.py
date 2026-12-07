@@ -164,12 +164,20 @@ def test_disallowed_roles(api, method, path, body, token):
     assert_no_changes(factory)
 
 
-@pytest.mark.parametrize("method,path,body", PROTECTED[:2])
-def test_librarian_cannot_write(api, method, path, body):
+@pytest.mark.parametrize("token", ["admin", "librarian"])
+@pytest.mark.parametrize(
+    "method,path,body,status",
+    [
+        ("POST", ROOMS, PAYLOAD, 201),
+        ("PATCH", f"{ROOMS}/1", {"capacity": 20}, 200),
+    ],
+)
+def test_staff_roles_can_manage_rooms(api, token, method, path, body, status):
     client, factory = api
-    response = client.request(method, path, json=body, headers=headers("librarian"))
-    assert response.status_code == 403, response.text
-    assert_no_changes(factory)
+    response = client.request(method, path, json=body, headers=headers(token))
+    assert response.status_code == status, response.text
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(AuditLog)) == 1
 
 
 @pytest.mark.parametrize("room_type", ["free_area", "topic_room"])

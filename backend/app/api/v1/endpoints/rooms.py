@@ -80,11 +80,11 @@ def occupancy_history(
     "",
     response_model=RoomAdminRead,
     status_code=201,
-    summary="Create a room (admin only)",
+    summary="Create a room (staff only)",
     responses={
         400: {"model": ErrorEnvelope, "description": "Malformed JSON"},
         401: {"model": ErrorEnvelope, "description": "Invalid bearer token"},
-        403: {"model": ErrorEnvelope, "description": "Admin role required"},
+        403: {"model": ErrorEnvelope, "description": "Staff role required"},
         409: {"model": ErrorEnvelope, "description": "Room code already exists"},
         422: {"model": ErrorEnvelope, "description": "Invalid room or campus"},
         503: {"model": ErrorEnvelope, "description": "Database unavailable"},
@@ -101,11 +101,11 @@ def create_room(
 @router.patch(
     "/{room_id}",
     response_model=RoomAdminRead,
-    summary="Update or deactivate a room (admin only)",
+    summary="Update or deactivate a room (staff only)",
     responses={
         400: {"model": ErrorEnvelope, "description": "Malformed JSON"},
         401: {"model": ErrorEnvelope, "description": "Invalid bearer token"},
-        403: {"model": ErrorEnvelope, "description": "Admin role required"},
+        403: {"model": ErrorEnvelope, "description": "Staff role required"},
         404: {"model": ErrorEnvelope, "description": "Room not found"},
         422: {"model": ErrorEnvelope, "description": "Invalid room update"},
         503: {"model": ErrorEnvelope, "description": "Database unavailable"},
