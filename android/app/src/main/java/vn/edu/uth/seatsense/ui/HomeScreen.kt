@@ -460,6 +460,7 @@ internal fun HomeScreen(
                 }
             }
 
+            item { Cs3AiHourlyForecastCard(slots = MobileMockData.cs3HourlyAiForecast) }
             item { Cs3FreeRulesCard() }
             item { LibraryServiceHoursCard() }
         }
@@ -1486,6 +1487,109 @@ private fun EmptyRoomsCard() {
             fontSize = 12.5.sp,
             modifier = Modifier.padding(16.dp),
         )
+    }
+}
+
+@Composable
+private fun Cs3AiHourlyForecastCard(slots: List<MobileMockData.HourlyForecastSlot>) {
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    DrawableIcon(
+                        resId = R.drawable.ic_tune,
+                        contentDescription = null,
+                        tint = SeatSenseColors.BrandTeal,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "Mật độ theo giờ (Hôm nay)",
+                        color = SeatSenseColors.TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Surface(
+                    color = SeatSenseColors.BgSoft,
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Text(
+                        text = "Dữ liệu mẫu",
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            slots.forEach { slot ->
+                val tone = when {
+                    slot.percent >= 80 -> DensityTone.High
+                    slot.percent >= 55 -> DensityTone.Medium
+                    else -> DensityTone.Low
+                }
+                val barColor = progressBarColor(tone)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = slot.timeRange,
+                            color = SeatSenseColors.TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            text = "${slot.percent}% · ${slot.densityLabel}",
+                            color = pillTextColor(tone),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(SeatSenseColors.BgTrack),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth((slot.percent / 100f).coerceIn(0f, 1f))
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(barColor),
+                        )
+                    }
+                    Text(
+                        text = slot.hint,
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+        }
     }
 }
 
