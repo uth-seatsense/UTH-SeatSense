@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.check_in import CheckIn
 from app.models.checkin_token import CheckInToken
@@ -21,12 +22,12 @@ def api(backend_api, monkeypatch):
     return backend_api
 
 
-def _booking(api, *, status="booked", expires=False, used=False, staff_role="librarian"):
+def _booking(api, *, status="booked", expires=False, used=False):
     client, sent_codes = api
     student_token = _login(client, sent_codes, "student@uth.edu.vn")
     with Session(client.app.state.test_engine) as db:
         student = db.scalar(select(User).where(User.email == "student@uth.edu.vn"))
-        librarian = User(display_name="Librarian", email="librarian@uth.edu.vn", role=staff_role, is_active=True)
+        librarian = User(display_name="Librarian", email="librarian@uth.edu.vn", role="librarian", is_active=True)
         db.add(librarian)
         db.flush()
         booking = Booking(user_id=student.user_id, room_id=2,
@@ -53,19 +54,45 @@ def _booking(api, *, status="booked", expires=False, used=False, staff_role="lib
     return booking_id, code, {"Authorization": f"Bearer {librarian_token}"}, student_token, librarian_id
 
 
-@pytest.mark.parametrize("staff_role", ["librarian", "admin"])
-def test_librarian_manual_checkin_records_verifier(api, staff_role):
+def test_librarian_manual_checkin_records_verifier(api):
     client, _ = api
-    booking_id, code, headers, _, librarian_id = _booking(api, staff_role=staff_role)
+    booking_id, code, headers, _, librarian_id = _booking(api)
     response = client.post("/api/v1/check-in/librarian", headers=headers,
                            json={"booking_id": booking_id, "manual_code": code})
     assert response.status_code == 200, response.text
     assert response.json()["verified_by_user_id"] == librarian_id
+    audit_response = client.get(
+        "/api/v1/admin/audit-logs",
+        headers=headers,
+        params={"room_id": 2},
+    )
+    assert audit_response.status_code == 200, audit_response.text
+    visible_audits = [
+        item for item in audit_response.json()["items"]
+        if item["entity_type"] == "booking" and item["entity_id"] == booking_id
+    ]
+    assert len(visible_audits) == 1
+    assert visible_audits[0]["action"] == "manual_checkin"
+    assert visible_audits[0]["changes"] == {
+        "status": {"old": "booked", "new": "checked_in"}
+    }
     with Session(client.app.state.test_engine) as db:
         record = db.scalar(select(CheckIn).where(CheckIn.booking_id == booking_id))
         assert record.method == "manual"
         assert record.verified_by_user_id == librarian_id
         assert record.checkin_time is not None
+        audit_logs = db.scalars(
+            select(AuditLog).where(
+                AuditLog.entity_type == "booking",
+                AuditLog.entity_id == booking_id,
+            )
+        ).all()
+        assert len(audit_logs) == 1
+        assert audit_logs[0].actor_id == librarian_id
+        assert audit_logs[0].action == "manual_checkin"
+        assert audit_logs[0].changes == {
+            "status": {"old": "booked", "new": "checked_in"}
+        }
 
 
 @pytest.mark.parametrize(("case", "expected_code"), [
@@ -74,10 +101,9 @@ def test_librarian_manual_checkin_records_verifier(api, staff_role):
     ("used", "checkin_already_used"),
     ("closed", "checkin_window_closed"),
 ])
-@pytest.mark.parametrize("staff_role", ["librarian", "admin"])
-def test_librarian_manual_checkin_rejects_invalid_code_or_window(api, case, expected_code, staff_role):
+def test_librarian_manual_checkin_rejects_invalid_code_or_window(api, case, expected_code):
     client, _ = api
-    booking_id, code, headers, _, _ = _booking(api, expires=case == "expired", used=case == "used", staff_role=staff_role)
+    booking_id, code, headers, _, _ = _booking(api, expires=case == "expired", used=case == "used")
     if case == "closed":
         with Session(client.app.state.test_engine) as db:
             booking = db.get(Booking, booking_id)
@@ -88,6 +114,13 @@ def test_librarian_manual_checkin_rejects_invalid_code_or_window(api, case, expe
                            json={"booking_id": booking_id, "manual_code": submitted})
     assert response.status_code in (401, 409)
     assert response.json()["error"]["code"] == expected_code
+    with Session(client.app.state.test_engine) as db:
+        assert db.scalars(
+            select(AuditLog).where(
+                AuditLog.entity_type == "booking",
+                AuditLog.entity_id == booking_id,
+            )
+        ).all() == []
 
 
 def test_student_cannot_use_librarian_checkin(api):

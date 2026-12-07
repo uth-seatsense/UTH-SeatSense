@@ -6,9 +6,8 @@
 - Page tests: `frontend/tests/LibrarianCheckinPage.test.tsx`.
 - Route: `/librarian/checkin`.
 - API: `POST /api/v1/check-in/librarian`.
-- Allowed roles: `admin` and `librarian`, per the product-owner clarification
-  that the librarian uses an admin account. Students and anonymous users cannot
-  verify check-ins. Backend role checks remain mandatory.
+- Allowed role: `librarian` (shared staff role). Students and anonymous users
+  cannot verify check-ins. Backend role checks remain mandatory.
 - Payload: `{ "booking_id": 42, "manual_code": "<actual check-in token>" }`.
 - Students copy the real token from My Bookings; `UTH-PASS-42` is only a display
   ticket reference, not proof of authorization.

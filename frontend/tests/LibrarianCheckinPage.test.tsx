@@ -26,8 +26,8 @@ function submit(code = "v1.valid-code") {
 }
 
 describe("manual check-in", () => {
-  it.each(["librarian", "admin"])("allows %s to verify and displays success", async (role) => {
-    vi.mocked(useAuth, { partial: true }).mockReturnValue({ user: { role } });
+  it("allows librarians to verify and displays success", async () => {
+    vi.mocked(useAuth, { partial: true }).mockReturnValue({ user: { role: "librarian" } });
     vi.mocked(librarianCheckIn).mockResolvedValue({
       booking_id: 42, checked_in_at: "2026-12-04T03:00:00Z",
     });

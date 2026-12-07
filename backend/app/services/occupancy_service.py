@@ -350,10 +350,22 @@ class OccupancyService:
         latest_session = db.scalar(select(CountingSession).where(
             CountingSession.room_id == incoming.room_id,
         ).order_by(CountingSession.started_at.desc()).limit(1))
-        # Late raw events may be retained after a new session opens; the count
-        # query excludes them by occurrence time, so no closed session changes.
         if latest_session is not None and latest_session.ended_at is not None:
-            raise api_error(409, "session_not_open", "Event is outside the open counting session")
+            if (
+                incoming.device_status != "online"
+                or incoming.event_time <= _as_utc(latest_session.ended_at)
+            ):
+                raise api_error(
+                    409, "session_not_open", "Event is outside the open counting session"
+                )
+            latest_session = None
+        if latest_session is None and incoming.device_status == "online":
+            db.add(CountingSession(
+                room_id=incoming.room_id,
+                initial_count=0,
+                started_at=incoming.event_time,
+                started_by=None,
+            ))
         event = CountEvent(
             event_id=incoming.event_id,
             session_id=incoming.session_id,

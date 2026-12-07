@@ -33,8 +33,8 @@ class CountingSession(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     calibrated_count: Mapped[int | None] = mapped_column(Integer)
     calibrated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    started_by: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
+    started_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=True
     )
 
     @property

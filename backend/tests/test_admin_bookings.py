@@ -45,13 +45,7 @@ def admin_booking_context():
             role="librarian",
             is_active=True,
         )
-        admin = User(
-            email="admin@example.edu.vn",
-            display_name="Admin One",
-            role="admin",
-            is_active=True,
-        )
-        db.add_all([cs1, cs3, student, librarian, admin])
+        db.add_all([cs1, cs3, student, librarian])
         db.flush()
         room1 = Room(
             id=101,
@@ -127,7 +121,6 @@ def admin_booking_context():
         ids = {
             "student": student.user_id,
             "librarian": librarian.user_id,
-            "admin": admin.user_id,
             "day": day.isoformat(),
             "cutoff_day": cutoff_start.date().isoformat(),
         }
@@ -213,9 +206,9 @@ def test_librarian_can_filter_and_page_all_bookings(admin_booking_context):
     assert next_page.json()["total"] == 2
 
 
-def test_admin_can_list_and_student_is_forbidden(admin_booking_context):
+def test_librarian_can_list_and_student_is_forbidden(admin_booking_context):
     client, factory, ids, current_actor = admin_booking_context
-    current_actor["user"] = actor(factory, ids["admin"], "admin")
+    current_actor["user"] = actor(factory, ids["librarian"], "librarian")
     assert client.get("/api/v1/admin/bookings").status_code == 200
 
     current_actor["user"] = actor(factory, ids["student"], "student")
@@ -227,17 +220,17 @@ def test_admin_can_list_and_student_is_forbidden(admin_booking_context):
     assert denied.status_code == 403
 
 
-def test_admin_can_cancel_a_booking(admin_booking_context):
+def test_librarian_can_cancel_a_booking(admin_booking_context):
     client, factory, ids, current_actor = admin_booking_context
-    current_actor["user"] = actor(factory, ids["admin"], "admin")
+    current_actor["user"] = actor(factory, ids["librarian"], "librarian")
 
     response = client.post(
         "/api/v1/admin/bookings/502/cancel",
-        json={"reason": "Administrative exception"},
+        json={"reason": "Staff exception"},
     )
 
     assert response.status_code == 200
-    assert response.json()["handled_by_user_id"] == ids["admin"]
+    assert response.json()["handled_by_user_id"] == ids["librarian"]
 
 
 def test_librarian_cancels_after_student_cutoff_and_audits_reason(admin_booking_context):

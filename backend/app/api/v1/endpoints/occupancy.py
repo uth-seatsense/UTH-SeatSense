@@ -40,7 +40,7 @@ class CountingSessionRead(BaseModel):
     room_id: int
     initial_count: int
     started_at: AwareDatetime
-    started_by: int
+    started_by: int | None
     ended_at: AwareDatetime | None = None
     status: Literal["open", "closed"]
 
@@ -124,13 +124,13 @@ class CurrentSessionOccupancy(CurrentOccupancyResponse):
     "/rooms/{room_id}/counting-sessions",
     response_model=CountingSessionRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Start a counting session with a manual headcount",
+    summary="Manually start or reset a counting session with a headcount",
 )
 #seat 73
 def start_counting_session(
     payload: CountingSessionStart,
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian", "admin")),
+    user: User = Depends(require_roles("librarian")),
     db: Session = Depends(get_db),
 ) -> CountingSessionRead:
     try:
@@ -155,7 +155,7 @@ def _room_data_status(updated_at: datetime | None) -> RoomDataStatus:
 def end_counting_session(
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
     session_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian", "admin")),
+    user: User = Depends(require_roles("librarian")),
     db: Session = Depends(get_db),
 ) -> CountingSessionRead:
     try:
@@ -169,7 +169,7 @@ def end_counting_session(
 def calibrate_room(
     payload: CalibrationCreate,
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian", "admin")),
+    user: User = Depends(require_roles("librarian")),
     db: Session = Depends(get_db),
 ) -> CalibrationRead:
     try:

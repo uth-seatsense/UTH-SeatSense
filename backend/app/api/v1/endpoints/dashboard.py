@@ -25,7 +25,7 @@ def dashboard_summary(
     from_time: datetime | None = Query(default=None, alias="from"),
     to_time: datetime | None = Query(default=None, alias="to"),
     campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
-    _user: User = Depends(require_roles("librarian", "admin")),
+    _user: User = Depends(require_roles("librarian")),
     db: Session = Depends(get_db),
 ) -> DashboardSummary:
     end = to_time or datetime.now(timezone.utc)

@@ -35,3 +35,4 @@ logs/
 *.temp
 *.bak
 .local/
+backup.sql

@@ -27,7 +27,7 @@ router = APIRouter()
 @router.get(
     "",
     response_model=AdminBookingListResponse,
-    summary="List bookings for librarians and admins",
+    summary="List bookings for librarians",
 )
 def list_all_bookings(
     campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
@@ -38,7 +38,7 @@ def list_all_bookings(
     ] | None = Query(default=None, alias="status"),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    _user: User = Depends(require_roles("librarian", "admin")),
+    _user: User = Depends(require_roles("librarian")),
     db: Session = Depends(get_db),
 ) -> AdminBookingListResponse:
     rows, total = BookingService(settings).list_for_admin(
@@ -105,7 +105,7 @@ def list_all_bookings(
 def cancel_booking_as_staff(
     payload: AdminBookingCancelRequest,
     booking_id: int = Path(gt=0),
-    user: User = Depends(require_roles("librarian", "admin")),
+    user: User = Depends(require_roles("librarian")),
     db: Session = Depends(get_db),
 ) -> AdminBookingCancelRead:
     try:

@@ -178,7 +178,6 @@ export default function ProfilePage() {
                   {{
                     student: "Sinh viên",
                     librarian: "Thủ thư",
-                    admin: "Quản trị viên",
                   }[user?.role] || "Tài khoản UTH"}
                 </span>
               </p>

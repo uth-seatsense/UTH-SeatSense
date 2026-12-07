@@ -83,7 +83,7 @@ def test_full_student_journey(web, monkeypatch):
     assert updated.json()["display_name"] == "Nguyen Van An"
     assert updated.json()["student_code"] == "2151010245"
     assert client.patch("/api/v1/auth/me", headers=headers, json={
-        "display_name": "An", "role": "admin",
+        "display_name": "An", "role": "librarian",
     }).status_code == 422
     assert client.patch("/api/v1/auth/me", headers=headers, json={
         "display_name": "   ",

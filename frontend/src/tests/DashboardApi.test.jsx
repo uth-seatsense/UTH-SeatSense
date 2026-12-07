@@ -23,8 +23,8 @@ vi.mock("../services/api.js", () => ({
 describe("live dashboard occupancy", () => {
   beforeEach(() => vi.mocked(useAuth).mockReturnValue({ user: null }));
 
-  it.each(["librarian", "admin"])("loads operational metrics for %s from the dashboard API", async (role) => {
-    vi.mocked(useAuth).mockReturnValue({ user: { role } });
+  it("loads operational metrics for librarians from the dashboard API", async () => {
+    vi.mocked(useAuth).mockReturnValue({ user: { role: "librarian" } });
     vi.mocked(getCurrentOccupancy).mockResolvedValue(null);
     vi.mocked(getRoomOccupancyStatus).mockResolvedValue({ rooms: [] });
     vi.mocked(getDashboardSummary).mockResolvedValue({

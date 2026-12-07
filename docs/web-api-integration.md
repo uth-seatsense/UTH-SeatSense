@@ -19,20 +19,18 @@ Không tự chuyển sang dữ liệu mẫu khi API lỗi. Trang đăng nhập g
 | Check-in sinh viên/thủ thư | `POST /check-in`, `POST /check-in/librarian` |
 | Thủ thư khởi tạo số đếm thực tế | `POST /occupancy/rooms/{id}/counting-sessions` |
 | Lịch bận phòng trong trang chi tiết (ngày UTC) | `GET /rooms/{id}/availability` |
-| Thủ thư/admin xem, lọc, phân trang lượt đặt | `GET /admin/bookings` |
-| Thủ thư/admin hủy ngoại lệ, có lý do | `POST /admin/bookings/{id}/cancel` |
-| Admin tạo/sửa sức chứa, đóng/bảo trì phòng | `POST /rooms`, `PATCH /rooms/{id}` |
-| Thủ thư/admin xem và lọc nhật ký chỉnh sửa | `GET /admin/audit-logs` |
+| Thủ thư xem, lọc, phân trang lượt đặt | `GET /admin/bookings` |
+| Thủ thư hủy ngoại lệ, có lý do | `POST /admin/bookings/{id}/cancel` |
+| Thủ thư tạo/sửa sức chứa, đóng/bảo trì phòng | `POST /rooms`, `PATCH /rooms/{id}` |
+| Thủ thư xem và lọc nhật ký chỉnh sửa | `GET /admin/audit-logs` |
 
 Các đường dẫn trong bảng có tiền tố `/api/v1`. Token chỉ gửi trong header
 `Authorization: Bearer ...`; API xác định người sở hữu từ phiên đăng nhập,
 không tin ID người dùng do trình duyệt cung cấp.
 
-Các trang `/librarian/bookings`, `/librarian/checkin` và
-Các trang quản lý và thao tác nghiệp vụ cho phép cả tài khoản thủ thư lẫn
-admin với cùng quyền, bao gồm `/admin/rooms` và check-in thủ công. Hai nhãn
-vai trò hiện có được gom vào nhóm quyền nhân viên thư viện; backend vẫn kiểm
-tra quyền ở từng request.
+Các trang `/librarian/bookings`, `/librarian/checkin`, `/librarian/reports` và
+`/admin/rooms` dành cho tài khoản nhân viên có role `librarian`, bao gồm thao
+tác check-in thủ công. Backend kiểm tra quyền ở từng request.
 API danh sách phòng hiện chỉ trả phòng đang hoạt động; giao diện không giả
 lập một danh sách đầy đủ các phòng đóng/bảo trì. Phòng vừa chỉnh vẫn được giữ
 trong phiên trang quản lý để có thể mở lại.
@@ -93,9 +91,11 @@ không gửi email thật và không tạo lượt đặt thử trong database �
 Kiểm tra thủ công bằng tài khoản UTH của bạn để xác nhận SMTP gửi OTP thật.
 Không dùng OTP cố định cho sinh viên hoặc bật mock để che lỗi kết nối.
 
-Camera/CV cần gửi sự kiện thật và phòng phải có phiên đếm, sức chứa đã xác nhận.
-Chưa đủ điều kiện thì hiển thị chưa có dữ liệu, không tự đặt số người là 0.
-Thủ thư có thể bắt đầu phiên đếm từ trang xác minh check-in.
+Khi chưa có phiên đang hoạt động, sự kiện CV online đầu tiên tự tạo phiên N0=0
+và được tính vào occupancy. Cách này giả định phòng trống lúc bắt đầu; nếu phòng
+đã có người hoặc số đếm bị lệch, thủ thư có thể hiệu chỉnh tại trang check-in.
+Sức chứa chưa xác nhận hoặc baseline chưa đáng tin cậy thì không công bố số chỗ
+trống/mức đông chính thức.
 
 ## Kiểm tra đồng bộ ngày 02/12/2026
 

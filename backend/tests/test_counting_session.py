@@ -107,6 +107,26 @@ def send_event(client, event):
     return response.json()
 
 
+def test_first_online_cv_event_starts_zero_baseline_automatically(api):
+    client, factory = api
+    event = crossing()
+
+    receipt = send_event(client, event)
+
+    assert receipt["duplicate"] is False
+    assert send_event(client, event)["duplicate"] is True
+    assert latest(client)["estimated_occupancy"] == 1
+    with factory() as db:
+        session = db.scalar(select(CountingSession))
+        assert session.initial_count == 0
+        assert session.started_by is None
+        started_at = session.started_at
+        if started_at.tzinfo is None:
+            started_at = started_at.replace(tzinfo=timezone.utc)
+        assert started_at == datetime.fromisoformat(event["event_time"])
+        assert len(db.scalars(select(CountingSession)).all()) == 1
+
+
 def test_initial_count_and_unique_crossings_reach_all_read_endpoints(api):
     client, factory = api
     with factory.begin() as db:

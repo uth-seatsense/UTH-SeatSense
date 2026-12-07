@@ -103,12 +103,30 @@ describe("staff pages", () => {
 
   it("loads filtered audit logs and paginates", async () => {
     vi.mocked(getAuditLogs).mockResolvedValue({ items: [{
-      log_id: 1, action: "update_room", actor_id: 2,
-      entity_type: "room", entity_id: 1, changes: { capacity: 60 },
+      log_id: 2, action: "manual_checkin", actor_id: 2,
+      actor_name: "Librarian Test", entity_type: "booking", entity_id: 1,
+      changes: {
+        status: { old: "booked", new: "checked_in" },
+      },
       created_at: "2026-12-02T04:00:00Z",
-    }], total: 21 });
+    }, {
+      log_id: 1, action: "staff_cancel_booking", actor_id: 2,
+      actor_name: "Librarian Test", entity_type: "booking", entity_id: 2,
+      changes: {
+        status: { old: "booked", new: "cancelled" },
+        reason: "Không tốt",
+      },
+      created_at: "2026-12-02T03:00:00Z",
+    }], total: 22 });
     render(<AuditLogsPage />);
-    await screen.findByText("update_room");
+    await screen.findByText("Check-in thủ công");
+    await screen.findByText("Nhân viên hủy lượt đặt");
+    expect(screen.getAllByText("Librarian Test")).toHaveLength(2);
+    fireEvent.click(screen.getAllByText("Xem thay đổi")[0]);
+    expect(screen.getByText("Trạng thái: Đã đặt → Đã check-in")).toBeTruthy();
+    fireEvent.click(screen.getAllByText("Xem thay đổi")[1]);
+    expect(screen.getByText("Trạng thái: Đã đặt → Đã hủy")).toBeTruthy();
+    expect(screen.getByText("Lý do: Không tốt")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sau" }));
     await waitFor(() => expect(getAuditLogs).toHaveBeenLastCalledWith(
       expect.objectContaining({ offset: 20 }),

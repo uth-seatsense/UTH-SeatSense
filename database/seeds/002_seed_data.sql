@@ -4,8 +4,8 @@ BEGIN;
 
 -- Seed users
 INSERT INTO users (display_name, email, password_hash, role) VALUES
--- Admin users
-('Nguyễn Văn Admin', 'admin@uth.edu.vn', '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5GyYIQm1o.K6K', 'admin'), -- password: admin123
+-- Staff users
+('Nguyễn Văn Thủ Thư', 'admin@uth.edu.vn', '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5GyYIQm1o.K6K', 'librarian'), -- password: admin123
 ('Trần Thị Quản Lý', 'manager@uth.edu.vn', '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5GyYIQm1o.K6K', 'librarian'),
 
 -- Librarian users
@@ -118,13 +118,13 @@ SELECT
 FROM active_rooms, generate_series(1, 3);
 
 -- Seed audit log entries
-WITH admin_user AS (
-    SELECT user_id FROM users WHERE role = 'admin' LIMIT 1
+WITH staff_user AS (
+    SELECT user_id FROM users WHERE role = 'librarian' LIMIT 1
 )
 INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, detail)
 VALUES
-((SELECT user_id FROM admin_user), 'create_room', 'room', 1, 'Created room A101'),
-((SELECT user_id FROM admin_user), 'update_room', 'room', 2, 'Updated room capacity'),
+((SELECT user_id FROM staff_user), 'create_room', 'room', 1, 'Created room A101'),
+((SELECT user_id FROM staff_user), 'update_room', 'room', 2, 'Updated room capacity'),
 (NULL, 'system_startup', NULL, NULL, 'System initialized with seed data');
 
 COMMIT;

@@ -27,23 +27,17 @@ function renderToolbar(props = {}) {
 }
 
 describe("shared application toolbar", () => {
-  it("renders the same shared staff layout for admins and librarians", () => {
-    vi.mocked(useAuth, { partial: true }).mockReturnValue({
-      user: { id: 3, display_name: "Staff", email: "staff@ut.edu.vn", role: "admin" },
-      signOut: vi.fn(),
-    });
-    const admin = renderToStaticMarkup(<StaticRouter location="/admin/rooms"><LibrarianLayout /></StaticRouter>);
+  it("renders the shared staff layout for librarians", () => {
     vi.mocked(useAuth, { partial: true }).mockReturnValue({
       user: { id: 3, display_name: "Staff", email: "staff@ut.edu.vn", role: "librarian" },
       signOut: vi.fn(),
     });
-    const librarian = renderToStaticMarkup(<StaticRouter location="/admin/rooms"><LibrarianLayout /></StaticRouter>);
+    const staff = renderToStaticMarkup(<StaticRouter location="/admin/rooms"><LibrarianLayout /></StaticRouter>);
     const student = renderToStaticMarkup(<StaticRouter location="/admin/rooms"><AppTopbar /></StaticRouter>);
-    expect(admin).toBe(librarian);
-    expect(admin.match(/<header class="uth-topbar"[\s\S]*?<\/header>/)?.[0]).toBe(student);
-    expect(admin).toContain("Phòng &amp; sức chứa");
-    expect(admin).not.toContain("Đặt phòng học");
-    expect(admin).not.toContain("display-preferences-theme");
+    expect(staff.match(/<header class="uth-topbar"[\s\S]*?<\/header>/)?.[0]).toBe(student);
+    expect(staff).toContain("Phòng &amp; sức chứa");
+    expect(staff).not.toContain("Đặt phòng học");
+    expect(staff).not.toContain("display-preferences-theme");
   });
 
   it("renders identical toolbars on all four main pages without a profile sidebar item", () => {

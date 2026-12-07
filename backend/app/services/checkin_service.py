@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.check_in import CheckIn
 from app.models.checkin_token import CheckInToken
@@ -166,6 +167,7 @@ class CheckInService:
         if _utc(token.expires_at) <= current_time:
             raise BookingError("checkin_token_expired", "The check-in code has expired", 401)
 
+        previous_status = booking.status
         token.used_at = current_time
         booking.status = "checked_in"
         booking.checkin_at = current_time
@@ -178,5 +180,21 @@ class CheckInService:
                 verified_by_user_id=verified_by_user_id,
             )
         )
+        if method == "manual" and verified_by_user_id is not None:
+            db.add(
+                AuditLog(
+                    actor_id=verified_by_user_id,
+                    action="manual_checkin",
+                    entity_type="booking",
+                    entity_id=booking_id,
+                    changes={
+                        "status": {
+                            "old": previous_status,
+                            "new": booking.status,
+                        }
+                    },
+                    created_at=current_time,
+                )
+            )
         db.commit()
         return current_time
