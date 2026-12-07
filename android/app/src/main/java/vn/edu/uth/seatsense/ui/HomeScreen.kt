@@ -1520,7 +1520,7 @@ private fun Cs3AiHourlyForecastCard(slots: List<MobileMockData.HourlyForecastSlo
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = "Mật độ theo giờ (Hôm nay) — Dự báo AI",
+                        text = "Mật độ theo giờ (Hôm nay)",
                         color = SeatSenseColors.TextPrimary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
