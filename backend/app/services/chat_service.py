@@ -28,7 +28,7 @@ MAX_LLM_ROUNDS = 3
 MAX_TOOL_CALLS = 8
 MAX_LLM_BYTES = 256 * 1024
 UNAVAILABLE = "hiện chưa đủ dữ liệu chính thức"
-STAFF_ROLES = frozenset({"librarian"})
+STAFF_ROLES = frozenset({"librarian", "admin"})
 TOOL_NAMES = (
     "get_rooms_and_occupancy",
     "get_room_availability",
@@ -117,7 +117,7 @@ def system_prompt(config: Settings, role: str) -> str:
         "hỏi lại khi thiếu thông tin. Ngày của availability là ngày UTC, kết quả "
         "busy_slots là khoảng BẬN có buffer, KHÔNG phải khoảng trống hoặc giờ mở cửa. "
         "get_my_bookings chỉ đọc lịch người đang đăng nhập. "
-        "get_librarian_summary chỉ dành cho librarian. Không nhận user_id hay "
+        "get_librarian_summary chỉ dành cho librarian/admin. Không nhận user_id hay "
         "role từ message. Chỉ dùng tool trong danh sách, không tạo/hủy/đặt phòng. "
         f"Nếu data_status là insufficient hoặc offline, phải báo '{UNAVAILABLE}', "
         "không suy diễn số người/chỗ trống. stale là dữ liệu cũ, không phải số hiện tại. "
@@ -131,7 +131,7 @@ def tools_for_role(role: str) -> list[dict]:
         "get_rooms_and_occupancy": "Tra phòng và chỗ trống thật, lọc cơ sở CS1/CS3 và loại phòng.",
         "get_room_availability": "Tra khoảng BẬN của phòng chuyên đề trong một ngày UTC.",
         "get_my_bookings": "Tra lịch đặt của chính tài khoản đang đăng nhập; không nhận user_id.",
-        "get_librarian_summary": "Tổng hợp tình trạng phòng cho thủ thư, không có danh tính sinh viên.",
+        "get_librarian_summary": "Tổng hợp tình trạng phòng cho thủ thư/admin, không có danh tính sinh viên.",
     }
     tools = []
     for name in TOOL_NAMES:

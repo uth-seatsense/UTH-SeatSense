@@ -229,8 +229,10 @@ class BookingService:
         limit: int,
         offset: int,
         now: datetime | None = None,
+        refresh_no_shows: bool = True,
     ) -> tuple[list[Booking], int]:
-        mark_due_no_shows(db, self.settings, now=now)
+        if refresh_no_shows:
+            mark_due_no_shows(db, self.settings, now=now)
         query = select(Booking).where(Booking.user_id == user_id)
         total = db.scalar(
             select(func.count()).select_from(Booking).where(Booking.user_id == user_id)
