@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import LibrarianBookingsPage from "../pages/LibrarianBookingsPage.jsx";
 import { cancelAdminBooking, getAdminBookings } from "../services/api.js";
 
-vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: () => ({ user: { role: "admin" } }) }));
+vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: () => ({ user: { role: "librarian" } }) }));
 vi.mock("../services/api.js", () => ({ cancelAdminBooking: vi.fn(), getAdminBookings: vi.fn() }));
 
 const booking = {
@@ -44,7 +44,7 @@ describe("staff booking integration", () => {
     expect(screen.queryByText("Phòng chuyên đề 1")).toBeNull();
   });
 
-  it("loads bookings for admins and sends pagination and filters", async () => {
+  it("loads bookings for staff and sends pagination and filters", async () => {
     render(<MemoryRouter><LibrarianBookingsPage /></MemoryRouter>);
     await screen.findByText("Phòng chuyên đề 1");
     fireEvent.click(screen.getByRole("button", { name: "Sau" }));

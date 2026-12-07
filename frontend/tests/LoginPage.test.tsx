@@ -96,12 +96,8 @@ describe("LoginPage OTP flow", () => {
     expect(screen.getByTestId("current-path").textContent).toBe("/booking");
   });
 
-  it.each([
-    ["librarian", "/librarian/bookings"],
-    ["admin", "/librarian/bookings"],
-    ["staff", "/librarian/bookings"],
-  ])("routes a %s account to the shared staff landing page", async (role, destination) => {
-    mocks.login.mockResolvedValue({ role });
+  it("routes a librarian account to the shared staff landing page", async () => {
+    mocks.login.mockResolvedValue({ role: "librarian" });
     renderLogin();
     await requestCode();
     fireEvent.change(screen.getByLabelText(/OTP/), {
@@ -112,7 +108,7 @@ describe("LoginPage OTP flow", () => {
       fireEvent.submit(getFormFor(/OTP/));
     });
 
-    expect(screen.getByTestId("current-path").textContent).toBe(destination);
+    expect(screen.getByTestId("current-path").textContent).toBe("/librarian/bookings");
   });
 
   it("preserves the protected page requested before login", async () => {

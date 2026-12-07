@@ -40,13 +40,13 @@ describe("shared sidebar", () => {
     ).toBe("/profile#account-settings");
   });
 
-  it.each(["librarian", "admin"])("shows the shared staff menu for %s", (role) => {
+  it("shows the staff menu for librarians", () => {
     vi.mocked(useAuth, { partial: true }).mockReturnValue({
       user: {
         id: 2,
         email: "staff@ut.edu.vn",
         display_name: "Staff",
-        role,
+        role: "librarian",
       },
     });
     render(

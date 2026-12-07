@@ -1,6 +1,6 @@
 # Thống kê & báo cáo - phạm vi triển khai
 
-Trang `/librarian/reports` dành cho `librarian` và `admin`, dựa trên
+Trang `/librarian/reports` dành cho `librarian`, dựa trên
 `wireframes/Web/LIB-05-bao-cao-thong-ke.png` và các mẫu báo cáo mobile LIB-05/06.
 Giữ bố cục bộ lọc, bốn chỉ số, biểu đồ theo ngày, khung giờ và bảng theo phòng.
 

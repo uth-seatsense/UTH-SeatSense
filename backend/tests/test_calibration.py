@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.models.calibration import Calibration
 from app.models.count_event import CountEvent
+from app.models.counting_session import CountingSession
 from app.models.cv_count_record import CVCountRecord
 from app.models.user import User
 from test_counting_session import api as counting_api, start_session, send_event, crossing, latest, STAFF, STUDENT
@@ -82,11 +83,8 @@ def test_missing_reason(api):
                        json={"new_count": 2}).status_code == 422
 
 
-@pytest.mark.parametrize("role", ["librarian", "admin"])
-def test_staff_can_calibrate_and_end(api, role):
+def test_librarian_can_calibrate_and_end(api):
     client, factory = api
-    with factory.begin() as db:
-        db.get(User, 1).role = role
     session = start_session(client, 10)
     assert calibrate(client).status_code == 201
     result = client.post(f"/api/v1/occupancy/rooms/14/counting-sessions/{session['id']}/end",headers=STAFF)
@@ -105,7 +103,7 @@ def test_permissions(api):
     assert client.post(path).status_code == 401
 
 
-def test_closed_session_rejects_events_and_needs_new_baseline(api):
+def test_closed_session_rejects_late_events_and_restarts_at_zero(api):
     client, factory = api
     assert calibrate(client).status_code == 409
     session = start_session(client, 10)
@@ -116,11 +114,23 @@ def test_closed_session_rejects_events_and_needs_new_baseline(api):
     before = raw_rows(factory)
     assert client.post(path, headers=STAFF).status_code == 409
     assert calibrate(client).status_code == 409
-    assert client.post("/api/v1/cv/events", json=crossing(),headers={"X-API-Key":"test-cv-key"}).status_code == 409
+    stale_event = crossing(event_time=event["event_time"])
+    assert client.post(
+        "/api/v1/cv/events", json=stale_event, headers={"X-API-Key": "test-cv-key"}
+    ).status_code == 409
     assert raw_rows(factory) == before
     assert latest(client)["data_status"] == "insufficient"
     assert latest(client)["estimated_occupancy"] is None
-    # An acknowledged duplicate remains idempotent even after closing.
+
+    restarted_event = crossing()
+    send_event(client, restarted_event)
+    assert latest(client)["estimated_occupancy"] == 1
+    with factory() as db:
+        sessions = db.scalars(select(CountingSession).order_by(CountingSession.id)).all()
+        assert len(sessions) == 2
+        assert sessions[1].initial_count == 0
+        assert sessions[1].started_by is None
+
     send_event(client, event)
     assert client.post("/api/v1/occupancy/rooms/14/counting-sessions",json={},headers=STAFF).status_code == 422
     start_session(client, 2)

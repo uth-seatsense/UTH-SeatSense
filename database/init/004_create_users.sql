@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name VARCHAR(100) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    role VARCHAR(20) NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'librarian', 'admin')),
+    role VARCHAR(20) NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'librarian')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -19,6 +19,6 @@ CREATE INDEX idx_users_role ON users(role) WHERE is_active = TRUE;
 COMMENT ON TABLE users IS 'User authentication and authorization. Passwords must be hashed with bcrypt/argon2.';
 COMMENT ON COLUMN users.password_hash IS 'Never store plain text passwords. Use bcrypt or argon2 with appropriate work factor.';
 COMMENT ON COLUMN users.email IS 'Used for authentication and contact. Must be unique.';
-COMMENT ON COLUMN users.role IS 'Access control: student (basic), librarian/admin (equivalent staff permissions).';
+COMMENT ON COLUMN users.role IS 'Access control: student (basic), librarian (staff).';
 
 COMMIT;

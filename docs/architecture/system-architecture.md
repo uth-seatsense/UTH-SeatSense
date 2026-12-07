@@ -39,7 +39,6 @@ classDiagram
         +has_role(role) bool
         +is_student() bool
         +is_librarian() bool
-        +is_admin() bool
     }
     
     class Room {
@@ -193,7 +192,7 @@ classDiagram
 
 **User (Người dùng):**
 - `has_role(role)`: Kiểm tra người dùng có vai trò cụ thể
-- `is_student()`, `is_librarian()`, `is_admin()`: Các phương thức hỗ trợ phân quyền
+- `is_student()`, `is_librarian()`: Các phương thức hỗ trợ phân quyền
 
 **Room (Phòng):**
 - `available_seats(current_count, baseline_valid)`: Trả `null` nếu chưa có N0
@@ -816,14 +815,15 @@ sequenceDiagram
 
 1. Số đếm gắn với khu tự học tự do và cơ sở qua phòng đã cấu hình. Không cộng
    gộp CS1/CS3 hoặc camera có vùng nhìn trùng khi chưa có quy tắc hợp nhất.
-2. Mỗi phiên có N0 do người vận hành kiểm tra. Biết N0 thì tính
+2. Khi chưa có phiên, event CV online đầu tiên tự tạo phiên với N0=0
+   (`started_by = NULL`); giả định phòng trống khi bắt đầu. Biết N0 thì tính
    `max(0, N0 + IN - OUT)`; đánh dấu nếu kết quả trước khi áp dụng ngưỡng dưới 0 là số âm. Vượt sức chứa giữ
    ước tính và đánh dấu, chỗ trống kẹp ở 0. Không lấy `people_count` làm N0.
-3. Lưu riêng số người ban đầu và các lần hiệu chỉnh, có phiên, người thực hiện, thời gian,
+3. Lưu riêng các lần hiệu chỉnh thủ công, có phiên, người thực hiện, thời gian,
    trước/sau và lý do. Không sửa/xóa sự kiện thô hay lịch sử đã ghi (BR-21/24).
-4. Chưa biết N0 thì chưa xác định được số người; vẫn có thể lưu sự kiện hợp lệ nhưng không
-   công bố chỗ trống/mức đông chính thức. Cần xác định mốc áp dụng số người ban đầu khi gửi lại để
-   không tính sự kiện cũ vào số người ban đầu mới.
+4. Nếu chưa có event online để mở phiên hoặc baseline không đáng tin cậy thì chưa xác
+   định được occupancy chính thức; vẫn có thể lưu sự kiện hợp lệ nhưng không công bố
+   chỗ trống/mức đông. Sự kiện cũ trước mốc phiên mới không được cộng vào baseline.
 5. Hàng đợi và máy chủ xử lý theo thứ tự của từng nguồn và phiên. Chốt cách xử lý mất thứ tự,
    phiên đóng và nhiều bộ gửi; lỗi không được bỏ im lặng rồi tiếp tục cộng.
 6. Mỗi phòng/phiên chỉ có một nguồn tính số người, là bản ghi số đếm hoặc sự kiện.

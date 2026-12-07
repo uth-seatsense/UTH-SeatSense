@@ -138,14 +138,16 @@ flowchart TD
     ROOM_DRAFT --> STAFF_HOME
     ROOM_ACTIVE --> STAFF_HOME
 
-    STAFF_ACTION -->|Khởi tạo phiên đếm| OP_PERMISSION{Được phân quyền vận hành?}
+    STAFF_ACTION -->|CV gửi sự kiện IN/OUT| CV_EVENT["Kiểm tra phiên đang hoạt động"]
+    CV_EVENT --> SESSION_EXISTS{Có phiên đang hoạt động?}
+    SESSION_EXISTS -->|Không| AUTO_SESSION["Tự mở phiên N0=0; giả định phòng trống"]
+    SESSION_EXISTS -->|Có| OCC_UPDATE["Cập nhật từ sự kiện IN/OUT hợp lệ"]
+    AUTO_SESSION --> OCC_UPDATE
+    STAFF_ACTION -->|Cần hiệu chỉnh| OP_PERMISSION{Được phân quyền vận hành?}
     OP_PERMISSION -->|Không| ACCESS_DENIED
-    OP_PERMISSION -->|Có| SELECT_AREA["Chọn khu tự học/cơ sở"]
-    SELECT_AREA --> COUNT_BASELINE["Kiểm tra khu vực và nhập số người ban đầu"]
-    COUNT_BASELINE --> BASELINE_VALID{Xác định được số ban đầu đáng tin cậy?}
-    BASELINE_VALID -->|Không| INCOMPLETE["Báo chưa đủ dữ liệu; không công bố chỗ trống/mức đông chính thức"]
-    BASELINE_VALID -->|Có| START_SESSION["Bắt đầu phiên đếm với số ban đầu"]
-    START_SESSION --> OCC_UPDATE["Cập nhật từ số ban đầu và sự kiện IN/OUT hợp lệ"]
+    OP_PERMISSION -->|Có| SELECT_AREA["Chọn phòng và nhập số người thực tế"]
+    SELECT_AREA --> START_SESSION["Mở phiên mới với số thực tế"]
+    START_SESSION --> OCC_UPDATE
     OCC_UPDATE --> ADJUST{Cần hiệu chỉnh?}
     ADJUST -->|Không| STAFF_HOME
     ADJUST -->|Có| ADJUST_PERMISSION{Có quyền hiệu chỉnh?}

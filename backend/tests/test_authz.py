@@ -57,20 +57,19 @@ def api(monkeypatch):
             room_type="group_study_room",
         ))
         for user_id, role in enumerate(
-            ["student", "librarian", "admin", "student", "unknown"], start=1
+            ["student", "librarian", "student", "unknown"], start=1
         ):
             db.add(User(
                 user_id=user_id, display_name=f"User {user_id}",
                 email=f"user{user_id}@example.test", role=role,
-                is_active=user_id != 4,
+                is_active=user_id != 3,
             ))
         db.flush()
         for token, user_id, expired, revoked in [
             ("student", 1, False, False),
             ("librarian", 2, False, False),
-            ("admin", 3, False, False),
-            ("inactive", 4, False, False),
-            ("unknown-role", 5, False, False),
+            ("inactive", 3, False, False),
+            ("unknown-role", 4, False, False),
             ("expired", 1, True, False),
             ("revoked", 1, False, True),
         ]:
@@ -135,11 +134,10 @@ def test_staff_endpoint_rejects_disallowed_user_without_writes(api, token):
         assert db.scalar(select(func.count()).select_from(CountingSession)) == 0
 
 
-@pytest.mark.parametrize("token", ["librarian", "admin"])
-def test_staff_and_admin_can_start_counting_session(api, token):
+def test_librarian_can_start_counting_session(api):
     client, factory = api
     response = client.post(
-        STAFF_PATH, headers=headers(token), json={"initial_count": 3}
+        STAFF_PATH, headers=headers("librarian"), json={"initial_count": 3}
     )
     assert response.status_code == 201, response.text
     assert response.json()["initial_count"] == 3

@@ -31,7 +31,7 @@ export default function CountingSessionPanel() {
     setNotice("");
     try {
       await startCountingSession(Number(roomId), Number(count));
-      setNotice("Đã bắt đầu phiên đếm. Trang Tổng quan sẽ tự cập nhật từ API.");
+      setNotice("Đã hiệu chỉnh số đếm theo số người thực tế.");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -39,62 +39,64 @@ export default function CountingSessionPanel() {
     }
   }
   return (
-    <section className="feature-panel">
-      <h2>Khởi tạo phiên đếm người</h2>
-      <p>
-        Nhập số người thực tế trong phòng để bắt đầu phiên đếm. Phiên trước của
-        phòng sẽ kết thúc; sự kiện vào/ra từ camera được cộng vào phiên mới.
-      </p>
-      <form className="feature-form" onSubmit={submit}>
-        <label className="form-field">
-          <span>Phòng cần đếm</span>
-          <select
-            required
-            value={roomId}
-            onChange={(event) => setRoomId(event.target.value)}
+    <section className="feature-panel counting-session-panel">
+      <details>
+        <summary>Hiệu chỉnh số đếm thủ công <span>Tùy chọn</span></summary>
+        <p>
+          CV tự mở phiên với mốc 0 khi nhận sự kiện vào/ra đầu tiên. Chỉ hiệu
+          chỉnh tại đây nếu phòng đã có người khi bắt đầu hoặc số đếm bị lệch.
+        </p>
+        <form className="feature-form" onSubmit={submit}>
+          <label className="form-field">
+            <span>Phòng cần hiệu chỉnh</span>
+            <select
+              required
+              value={roomId}
+              onChange={(event) => setRoomId(event.target.value)}
+            >
+              {!rooms?.length && (
+                <option value="">
+                  {rooms ? "Chưa có phòng" : "Đang tải phòng..."}
+                </option>
+              )}
+              {rooms?.map((room) => (
+                <option key={room.id} value={room.id}>
+                  {room.campus_code} · {room.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="form-field">
+            <span>Số người thực tế hiện tại</span>
+            <input
+              type="number"
+              min="0"
+              max="2147483647"
+              step="1"
+              required
+              value={count}
+              onChange={(event) => setCount(event.target.value)}
+            />
+          </label>
+          <button
+            className="button button--primary"
+            disabled={busy || !roomId || count === ""}
+            type="submit"
           >
-            {!rooms?.length && (
-              <option value="">
-                {rooms ? "Chưa có phòng" : "Đang tải phòng..."}
-              </option>
-            )}
-            {rooms?.map((room) => (
-              <option key={room.id} value={room.id}>
-                {room.campus_code} · {room.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="form-field">
-          <span>Số người thực tế ban đầu</span>
-          <input
-            type="number"
-            min="0"
-            max="2147483647"
-            step="1"
-            required
-            value={count}
-            onChange={(event) => setCount(event.target.value)}
-          />
-        </label>
-        {error && (
-          <p role="alert" className="feedback feedback--error">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p role="status" className="feedback feedback--success">
-            {notice}
-          </p>
-        )}
-        <button
-          className="button button--primary"
-          disabled={busy || !roomId || count === ""}
-          type="submit"
-        >
-          {busy ? "Đang khởi tạo..." : "Bắt đầu phiên đếm mới"}
-        </button>
-      </form>
+            {busy ? "Đang hiệu chỉnh..." : "Cập nhật số đếm"}
+          </button>
+        </form>
+      </details>
+      {error && (
+        <p role="alert" className="feedback feedback--error">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="feedback feedback--success">
+          {notice}
+        </p>
+      )}
     </section>
   );
 }
