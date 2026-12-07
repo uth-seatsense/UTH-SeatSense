@@ -29,10 +29,10 @@ Các đường dẫn trong bảng có tiền tố `/api/v1`. Token chỉ gửi t
 không tin ID người dùng do trình duyệt cung cấp.
 
 Các trang `/librarian/bookings`, `/librarian/checkin` và
-`/librarian/audit-logs` cho phép thủ thư hoặc admin. `/admin/rooms` chỉ cho
-admin. Backend vẫn kiểm tra vai trò ở từng request.
-Riêng check-in thủ công chỉ cấp cho vai trò `librarian`; admin mở trang này
-để khởi tạo phiên đếm, không được gọi API check-in thay thủ thư.
+Các trang quản lý và thao tác nghiệp vụ cho phép cả tài khoản thủ thư lẫn
+admin với cùng quyền, bao gồm `/admin/rooms` và check-in thủ công. Hai nhãn
+vai trò hiện có được gom vào nhóm quyền nhân viên thư viện; backend vẫn kiểm
+tra quyền ở từng request.
 API danh sách phòng hiện chỉ trả phòng đang hoạt động; giao diện không giả
 lập một danh sách đầy đủ các phòng đóng/bảo trì. Phòng vừa chỉnh vẫn được giữ
 trong phiên trang quản lý để có thể mở lại.

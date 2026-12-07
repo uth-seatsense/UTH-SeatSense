@@ -22,6 +22,11 @@ def require_cv_api_key(x_api_key: str | None = Header(default=None, alias="X-API
         raise api_error(401, "unauthorized", "A valid CV API key is required")
 
 bearer_scheme = HTTPBearer(auto_error=False)
+STAFF_ROLE_ALIASES = frozenset({"admin", "librarian", "staff"})
+
+
+def _authorization_group(role: str) -> str:
+    return "staff" if role in STAFF_ROLE_ALIASES else role
 
 
 @dataclass(frozen=True)
@@ -60,12 +65,12 @@ def get_current_user(context: AuthContext = Depends(get_auth_context)) -> User:
 
 
 def require_roles(*roles: str) -> Callable[..., User]:
-    allowed_roles = frozenset(roles)
+    allowed_roles = frozenset(_authorization_group(role) for role in roles)
     if not allowed_roles:
         raise ValueError("At least one allowed role is required")
 
     def check_role(user: User = Depends(get_current_user)) -> User:
-        if user.role not in allowed_roles:
+        if _authorization_group(user.role) not in allowed_roles:
             raise api_error(403, "forbidden", "This role cannot access this endpoint")
         return user
 

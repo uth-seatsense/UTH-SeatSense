@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 import { librarianCheckIn } from "../services/api.js";
 import CountingSessionPanel from "../components/CountingSessionPanel.jsx";
 
@@ -18,11 +19,11 @@ export default function LibrarianCheckinPage() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ booking_id: number; checked_in_at: string } | null>(null);
 
-  if (user?.role !== "librarian" && user?.role !== "admin") {
+  if (!isStaffRole(user?.role)) {
     return (
       <main className="feature-page feature-page--narrow">
         <section className="feature-panel">
-          <h1>Chỉ dành cho thủ thư và quản trị viên</h1>
+          <h1>Chỉ dành cho nhân viên thư viện</h1>
           <p>Tài khoản hiện tại không có quyền xác minh check-in thủ công.</p>
         </section>
       </main>

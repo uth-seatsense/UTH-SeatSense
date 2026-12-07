@@ -198,7 +198,7 @@ the QR placeholder with the staff cancellation message and reason.
 
 `POST /bookings/{booking_id}/check-in-token` chỉ cấp cho chủ booking đang `booked`. QR dùng payload phiên bản, mã booking, hạn dùng, nonce ngẫu nhiên và chữ ký HMAC-SHA256 từ `CHECKIN_QR_SECRET` (tối thiểu 32 ký tự); QR không chứa email, tên hoặc mã sinh viên. Backend lưu SHA-256 của token để thu hồi và bảo đảm dùng một lần; phát QR mới sẽ thu hồi token chưa dùng trước đó. Token hợp lệ từ `start_time` đến trước `start_time + CHECKIN_GRACE_MINUTES` (mặc định 10 phút). `POST /check-in` nhận `{"booking_id":456,"qr_token":"<signed-single-use-token>"}` và trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z"}`. Mã sai/hết hạn trả `401`; booking hủy, ngoài khung giờ hoặc check-in lặp bị từ chối `409`.
 
-Luồng dự phòng Q-07: `POST /check-in/librarian` chỉ dành cho role `librarian` (không gồm `admin`). Gửi `{"booking_id":456,"manual_code":"<mã hiển thị cùng QR>"}`; đây là cùng mã check-in dùng một lần. Thành công trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z","verified_by_user_id":27}`. Hệ thống lưu `method="manual"`, `verified_by_user_id` và `checkin_time` trong `check_ins`. Mã sai/hết hạn trả `401`; mã đã dùng, booking không hoạt động hoặc cửa sổ đóng trả `409`. Backend chỉ lưu SHA-256 của mã.
+Luồng dự phòng Q-07: `POST /check-in/librarian` dành cho nhóm nhân viên thư viện (các nhãn tài khoản `librarian` và `admin` có cùng quyền). Gửi `{"booking_id":456,"manual_code":"<mã hiển thị cùng QR>"}`; đây là cùng mã check-in dùng một lần. Thành công trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z","verified_by_user_id":27}`. Hệ thống lưu `method="manual"`, `verified_by_user_id` và `checkin_time` trong `check_ins`. Mã sai/hết hạn trả `401`; mã đã dùng, booking không hoạt động hoặc cửa sổ đóng trả `409`. Backend chỉ lưu SHA-256 của mã.
 
 Tác vụ nền SEAT-67 khởi động/dừng cùng lifespan của backend (`backend/main.py`), quét khi khởi động và mỗi `NOSHOW_SCAN_INTERVAL_SECONDS` (30–60 giây, mặc định 30), rồi chuyển nguyên tử các booking đủ điều kiện sang `no_show`. Tác vụ ghi `no_show_at`, `updated_at` theo UTC, log khi chuyển thành công, giữ nguyên khung giờ booking ban đầu và thử lại ở chu kỳ tiếp theo nếu transaction lỗi.
 
@@ -1167,9 +1167,9 @@ Shared fields (example for a confirmed capacity of 40 with 45 people):
 
 ### SEAT-90: room administration and audit trail
 
-All paths use `/api/v1`. Mutations require an active account with the `admin`
-role from the database, not a role or actor supplied in the request. Ordinary
-students and librarians receive HTTP 403 on both mutations. Missing, invalid,
+All paths use `/api/v1`. Mutations require an active staff account (`admin` or
+`librarian` legacy role) from the database, not a role or actor supplied in the
+request. Students receive HTTP 403 on both mutations. Missing, invalid,
 expired or revoked Bearer tokens return HTTP 401; inactive accounts return 403.
 
 #### POST /api/v1/rooms

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { cancelAdminBooking, getAdminBookings } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 
 const PAGE_SIZE = 20;
 const STATUS_LABELS = {
@@ -85,11 +86,11 @@ export default function LibrarianBookingsPage() {
     return () => controller.abort();
   }, [loadBookings]);
 
-  if (user?.role !== "librarian" && user?.role !== "admin") {
+  if (!isStaffRole(user?.role)) {
     return (
       <main className="feature-page feature-page--narrow">
         <section className="feature-panel">
-          <h1>Chỉ dành cho thủ thư</h1>
+          <h1>Chỉ dành cho nhân viên thư viện</h1>
           <p>Tài khoản hiện tại không có quyền quản lý lượt đặt.</p>
           <Link to="/dashboard">Về tổng quan</Link>
         </section>
