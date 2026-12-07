@@ -40,7 +40,7 @@ describe("shared sidebar", () => {
     ).toBe("/profile#account-settings");
   });
 
-  it("keeps librarian check-in available for librarians", () => {
+  it("shows the staff menu for librarians", () => {
     vi.mocked(useAuth, { partial: true }).mockReturnValue({
       user: {
         id: 2,
@@ -56,9 +56,13 @@ describe("shared sidebar", () => {
     );
     expect(
       screen
-        .getByRole("link", { name: "Check-in thủ thư" })
+        .getByRole("link", { name: "Check-in thủ công" })
         .getAttribute("href"),
     ).toBe("/librarian/checkin");
+    expect(screen.getByRole("link", { name: "Thống kê & báo cáo" }).getAttribute("href")).toBe("/librarian/reports");
+    expect(screen.getByRole("link", { name: "Phòng & sức chứa" }).getAttribute("href")).toBe("/admin/rooms");
+    expect(screen.queryByRole("link", { name: "Đặt phòng học" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Lịch đặt" })).toBeNull();
   });
 
   it("signs out and opens login", async () => {

@@ -3,11 +3,18 @@ import AppSidebar from "../components/AppSidebar.tsx";
 import AppTopbar from "../components/AppTopbar.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { getCurrentOccupancy, getRoomOccupancyStatus, isMockEnabled } from "../services/api.js";
+import { getCurrentOccupancy, getDashboardSummary, getRoomOccupancyStatus, isMockEnabled } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 
 
 const REFRESH_INTERVAL = 30_000;
+const CS1_AREAS = [
+  { room_code: "B301A-L1", room_name: "Khu tự học tầng dưới" },
+  { room_code: "B301A-L2", room_name: "Khu tự học tầng trên" },
+  { room_code: "PCD1", room_name: "Phòng Chuyên Đề 1" },
+  { room_code: "PCD2", room_name: "Phòng Chuyên Đề 2" },
+];
 const CAMPUSES = {
   cs1: { api: "CS1", label: "Cơ sở 1 (Võ Oanh - B.301A)", short: "Cơ sở 1 (Võ Oanh)" },
   cs3: { api: "CS3", label: "Cơ sở 3 (Tòa K - Lầu 1)", short: "Cơ sở 3 (Tòa K)" },
@@ -20,7 +27,7 @@ const DEMO_ROOMS = {
     { room_id: "demo-cs1-4", room_code: "PCD2", room_name: "Phòng Chuyên Đề 2", capacity: 10, current_count: 0, description: "Trang bị màn chiếu tương tác & Wifi tốc độ cao", category: "Học nhóm 8-10 bạn" },
   ],
   cs3: [
-    { room_id: "demo-cs3-1", room_code: "CS3-TK1", room_name: "Toàn sàn tự học mở Tầng 1 (Tòa K)", capacity: 120, current_count: 48, description: "Không gian chung, không áp dụng đặt phòng trước", category: "Tự học & Đọc sách" },
+    { room_id: "demo-cs3-1", room_code: "CS3-TK1", room_name: "Khu tự học CS3", capacity: 100, current_count: 48, description: "Không gian chung, không áp dụng đặt phòng trước", category: "Tự học & Đọc sách" },
   ],
 };
 const NOTICES = [
@@ -67,16 +74,19 @@ function RoomRow({ room, onSelect }) {
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const isLibrarian = user?.role === "librarian";
+  const isStaff = isStaffRole(user?.role);
+  const isLibrarian = isStaff;
   const [campus, setCampus] = useState("cs1");
   const [occupancy, setOccupancy] = useState(null);
   const [roomStatus, setRoomStatus] = useState(null);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [summaryError, setSummaryError] = useState("");
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [search, setSearch] = useState("");
+  const search = "";
   const [selectedRoom, setSelectedRoom] = useState(null);
 
   useEffect(() => {
@@ -86,14 +96,16 @@ export default function DashboardPage() {
     let firstLoad = true;
     setOccupancy(null);
     setRoomStatus(null);
+    setDashboardSummary(null);
     setLoading(true);
     const load = async () => {
       setRefreshing(!firstLoad);
       setError("");
       try {
-        const [summaryResult, detailResult] = await Promise.allSettled([
+        const [summaryResult, detailResult, operationsResult] = await Promise.allSettled([
           getCurrentOccupancy({ signal: controller.signal, campus: CAMPUSES[campus].api }),
           getRoomOccupancyStatus({ signal: controller.signal, campus: CAMPUSES[campus].api }),
+          isStaff ? getDashboardSummary({ signal: controller.signal, campus: CAMPUSES[campus].api }) : Promise.resolve(null),
         ]);
         if (!active) return;
         if (summaryResult.status === "fulfilled") {
@@ -108,7 +120,15 @@ export default function DashboardPage() {
         } else {
           setRoomStatus(null);
           setDetailError(detailResult.reason?.message || "Không thể tải chi tiết sức chứa phòng.");
-        }      } finally {
+        }
+        if (operationsResult.status === "fulfilled") {
+          setDashboardSummary(operationsResult.value);
+          setSummaryError("");
+        } else {
+          setDashboardSummary(null);
+          setSummaryError(operationsResult.reason?.message || "Could not load operational statistics.");
+        }
+      } finally {
         if (active) {
           setLoading(false);
           firstLoad = false;
@@ -119,14 +139,26 @@ export default function DashboardPage() {
     };
     load();
     return () => { active = false; controller.abort(); window.clearTimeout(timeout); };
-  }, [campus, refreshKey]);
+  }, [campus, refreshKey, isStaff]);
 
   const usingDemo = isMockEnabled() && !roomStatus?.rooms?.length;
-  const rooms = useMemo(() => roomStatus?.rooms?.length ? roomStatus.rooms : usingDemo ? DEMO_ROOMS[campus] : [], [roomStatus, usingDemo, campus]);
+  const rooms = useMemo(() => {
+    const source = roomStatus?.rooms?.length ? roomStatus.rooms : usingDemo ? DEMO_ROOMS[campus] : [];
+    if (campus !== "cs1") return source;
+    return CS1_AREAS.map((area) => ({
+      ...source.find((room) => room.room_code === area.room_code),
+      ...area,
+    }));
+  }, [roomStatus, usingDemo, campus]);
   const visibleRooms = useMemo(() => rooms.filter((room) => `${room.room_name} ${room.room_code} ${room.category ?? ""} ${room.description ?? ""}`.toLocaleLowerCase("vi").includes(search.trim().toLocaleLowerCase("vi"))), [rooms, search]);
   const capacity = rooms.reduce((sum, room) => sum + (room.capacity ?? 0), 0);
   const completeCounts = rooms.length > 0 && rooms.every((room) => Number.isInteger(room.current_count));
-  const present = occupancy?.count ?? (completeCounts ? rooms.reduce((sum, room) => sum + room.current_count, 0) : null);
+  const hasExcludedRooms = campus === "cs1" && roomStatus?.rooms?.some(
+    (room) => !CS1_AREAS.some((area) => area.room_code === room.room_code),
+  );
+  const present = completeCounts
+    ? rooms.reduce((sum, room) => sum + room.current_count, 0)
+    : hasExcludedRooms ? null : occupancy?.count ?? null;
   const available = completeCounts ? rooms.reduce((sum, room) => sum + (room.available_seats ?? Math.max((room.capacity ?? 0) - room.current_count, 0)), 0) : null;
   const density = capacity && present != null ? Math.round(present / capacity * 100) : null;
   const updatedAt = occupancy?.updatedAt ?? roomStatus?.updated_at ?? roomStatus?.last_updated;
@@ -141,11 +173,18 @@ export default function DashboardPage() {
 
   return <div className="dashboard-v2 uth-app-shell">
     <AppSidebar />
-    <div className="dash-workspace uth-app-workspace"><AppTopbar searchValue={search} onSearchChange={setSearch} />
+    <div className="dash-workspace uth-app-workspace"><AppTopbar />
     <main className="dash-main"><div className="dash-heading"><div className="dash-heading-main"><h1>Tổng quan Thư viện UTH</h1><span className={`dash-update ${connectionTone}`} role="status"><i />{connectionText}</span><button className="dash-refresh" type="button" aria-label="Làm mới dữ liệu" onClick={() => setRefreshKey((value) => value + 1)}><Icon>refresh</Icon></button></div><div className="dash-campus-switch" role="group" aria-label="Chọn cơ sở">{Object.entries(CAMPUSES).map(([id, item]) => <button type="button" key={id} className={campus === id ? "selected" : ""} aria-pressed={campus === id} onClick={() => { setCampus(id); setSelectedRoom(null); }}><Icon>domain</Icon>{item.label}</button>)}</div></div>
       {error && <div className="dash-alert" role="alert"><Icon>error</Icon><span>{error}</span><button type="button" onClick={() => setRefreshKey((value) => value + 1)}>Thử lại</button></div>}{detailError && !error && <div className="dash-alert dash-warning" role="status"><Icon>info</Icon><span>{detailError} {"S\u1ed1 ng\u01b0\u1eddi t\u1ed5ng t\u1eeb API v\u1eabn hi\u1ec3n th\u1ecb ri\u00eang."}</span></div>}
       <section className="dash-metrics" aria-label="Thống kê thư viện"><Metric label="Sức chứa" value={capacity ? capacity.toLocaleString("vi-VN") : "—"} unit="chỗ" icon="chair_alt" tone="navy" note={campus === "cs1" ? "B301A Lầu 1, Lầu 2 & Chuyên đề" : "Không gian tự học Tòa K"} /><Metric label="Đang có mặt" value={present == null ? "—" : present.toLocaleString("vi-VN")} unit="sinh viên" icon="groups" tone="blue" note={usingDemo ? "AI đếm trực tiếp • dữ liệu mẫu" : cameraDisconnected ? "Camera ngắt kết nối • số cuối cùng từ API" : occupancy?.dataStatus === "stale" ? "Dữ liệu API đã cũ" : "Dữ liệu API cập nhật mỗi 30 giây"} /><Metric label="Còn trống" value={available != null ? available.toLocaleString("vi-VN") : "—"} unit="chỗ trống" icon="event_seat" tone="green" note="Sẵn sàng đón tiếp" /><Metric label="Mật độ trung bình" value={density == null ? "—" : `${density}%`} unit="" icon="speed" tone="navy" progress={density} /></section>
-      <div className="dash-content-grid"><section id="dash-areas" className="dash-panel dash-areas-panel"><header className="dash-panel-heading"><div><Icon>analytics</Icon><h2>Mật độ các khu vực — {CAMPUSES[campus].short}</h2></div><span>{rooms.length} khu vực</span></header><p className="dash-panel-intro">Theo dõi tình trạng chỗ ngồi được cập nhật tự động. Chọn một khu vực để xem danh sách phòng phù hợp.</p><div className="dash-room-list">{visibleRooms.map((room) => <RoomRow key={room.room_id ?? room.room_code} room={room} onSelect={setSelectedRoom} />)}{!visibleRooms.length && <p className="dash-no-results">{rooms.length ? "Không tìm thấy khu vực phù hợp." : loading ? "Đang tải dữ liệu khu vực..." : "Chưa có dữ liệu khu vực."}</p>}</div>{selectedRoom && <div className="dash-selected-room"><Icon>info</Icon><span><strong>{selectedRoom.room_name}</strong> · {selectedRoom.description ?? selectedRoom.room_code}</span><button type="button" onClick={() => setSelectedRoom(null)} aria-label="Đóng chi tiết">×</button></div>}<div className="dash-compare"><Icon>compare_arrows</Icon><div><strong>Đối chiếu nhanh với {campus === "cs1" ? CAMPUSES.cs3.short : CAMPUSES.cs1.short}</strong><p>Dữ liệu chỗ ngồi và mức sử dụng theo từng cơ sở.</p></div><button type="button" onClick={() => setCampus(campus === "cs1" ? "cs3" : "cs1")}>Xem cơ sở kia <Icon>arrow_forward</Icon></button></div></section>
+      {isStaff && <section className="dash-metrics" aria-label="Operational statistics" data-testid="dashboard-operations">
+        <Metric label="Bookings" value={dashboardSummary?.booking_count?.toLocaleString("vi-VN") ?? "—"} unit="" icon="event" tone="navy" note="Last 7 days" />
+        <Metric label="Check-ins" value={dashboardSummary?.checkin_count?.toLocaleString("vi-VN") ?? "—"} unit="" icon="how_to_reg" tone="blue" note="Checked in or completed" />
+        <Metric label="No-shows" value={dashboardSummary?.no_show_count?.toLocaleString("vi-VN") ?? "—"} unit="" icon="person_off" tone="red" note="Last 7 days" />
+        <Metric label="Utilization" value={dashboardSummary?.utilization_rate == null ? "—" : `${dashboardSummary.utilization_rate}%`} unit="" icon="query_stats" tone="navy" note="Booked room-hours" />
+        {summaryError && <p role="alert" className="dash-alert">{summaryError}</p>}
+      </section>}
+      <div className="dash-content-grid"><section id="dash-areas" className="dash-panel dash-areas-panel"><header className="dash-panel-heading"><div><Icon>analytics</Icon><h2>Mật độ các khu vực — {CAMPUSES[campus].short}</h2></div><span>{rooms.length} khu vực</span></header><p className="dash-panel-intro">Theo dõi tình trạng chỗ ngồi được cập nhật tự động. Chọn một khu vực để xem danh sách phòng phù hợp.</p><div className="dash-room-list">{loading && <p className="dash-no-results">Đang tải dữ liệu khu vực...</p>}{visibleRooms.map((room) => <RoomRow key={room.room_id ?? room.room_code} room={room} onSelect={setSelectedRoom} />)}{!visibleRooms.length && <p className="dash-no-results">{rooms.length ? "Không tìm thấy khu vực phù hợp." : loading ? "Đang tải dữ liệu khu vực..." : "Chưa có dữ liệu khu vực."}</p>}</div>{selectedRoom && <div className="dash-selected-room"><Icon>info</Icon><span><strong>{selectedRoom.room_name}</strong> · {selectedRoom.description ?? selectedRoom.room_code}</span>{Number.isInteger(selectedRoom.room_id) && <Link to={`/rooms/${selectedRoom.room_id}`}>Xem chi tiết và lịch phòng</Link>}<button type="button" onClick={() => setSelectedRoom(null)} aria-label="Đóng chi tiết">×</button></div>}<div className="dash-compare"><Icon>compare_arrows</Icon><div><strong>Đối chiếu nhanh với {campus === "cs1" ? CAMPUSES.cs3.short : CAMPUSES.cs1.short}</strong><p>Dữ liệu chỗ ngồi và mức sử dụng theo từng cơ sở.</p></div><button type="button" onClick={() => setCampus(campus === "cs1" ? "cs3" : "cs1")}>Xem cơ sở kia <Icon>arrow_forward</Icon></button></div></section>
       <aside className="dash-right-column"><section className="dash-panel dash-upcoming"><header className="dash-panel-heading"><div><Icon>event_available</Icon><h2>{isLibrarian ? "Quản lý phòng được đặt" : "Lịch đặt phòng sắp tới"}</h2></div><span className="dash-confirmed">{user ? "Tài khoản đã kết nối" : "Cần đăng nhập"}</span></header>{isLibrarian ? <div className="dash-booking-empty"><Icon>event_note</Icon><strong>Theo dõi và xử lý lượt đặt</strong><p>Xem danh sách đặt phòng trên toàn cơ sở, lọc theo ngày và trạng thái, hoặc hủy lượt chưa check-in.</p><Link to="/librarian/bookings" className="dash-primary-link">Mở quản lý lượt đặt</Link></div> : user ? <UpcomingBookings key={user.id ?? user.email} /> : <div className="dash-booking-empty"><Icon>account_circle</Icon><strong>Đăng nhập để xem lịch đặt</strong><p>Lịch đặt và mã check-in sẽ hiển thị tại đây.</p><Link to="/login" state={{ from: { pathname: "/dashboard" } }} className="dash-primary-link">Đăng nhập bằng OTP</Link></div>}{!isLibrarian && <Link to="/my-bookings" className="dash-secondary-link">Mở lịch đặt của tôi <Icon>arrow_forward</Icon></Link>}</section>
       <section id="notices" className="dash-panel dash-notices"><header className="dash-panel-heading"><div><Icon>campaign</Icon><h2>Thông báo thư viện</h2></div><span>Hôm nay</span></header>{NOTICES.map((notice) => <article className={`dash-notice ${notice.tone}`} key={notice.title}><strong>{notice.title}</strong><p>{notice.body}</p></article>)}</section></aside></div>
       <footer className="dash-footer">UTH-SeatSense · {occupancy?.location || "Thư viện UTH"} · {isMockEnabled() ? "Dữ liệu minh họa" : "Dữ liệu từ Backend API"}</footer>

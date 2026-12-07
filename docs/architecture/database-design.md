@@ -198,7 +198,8 @@ erDiagram
 - Room → Booking: Một phòng có nhiều booking (1-nhiều)
 - Room → OccupancyRecord: Một phòng có nhiều bản ghi mật độ (1-nhiều)
 - Room → CVCountRecord: Một phòng có nhiều bản ghi CV (1-nhiều)
-- Room → CountSession: Một phòng có nhiều phiên đếm; mỗi phiên lưu N0 đã kiểm tra.
+- Room → CountSession: Một phòng có nhiều phiên đếm; N0 mặc định là 0 khi CV
+  tự mở phiên, hoặc là số thực tế do người vận hành nhập khi hiệu chỉnh.
 - CountSession → CountEvent: Sự kiện thuộc phiên đếm; `event_id` UUID duy nhất
   từ CV được giữ nguyên qua mọi lần retry.
 - Room → DeviceStatus: Trạng thái mới nhất của mỗi thiết bị/nguồn.
@@ -235,7 +236,7 @@ Xác thực và phân quyền người dùng.
 | display_name | VARCHAR(100) | NOT NULL | — | — | Tên hiển thị |
 | email | VARCHAR(255) | NOT NULL | UNIQUE | — | Định dạng email, dùng để đăng nhập |
 | password_hash | VARCHAR(255) | NOT NULL | — | — | **Không lưu plain text**. Dùng bcrypt/argon2 |
-| role | VARCHAR(20) | NOT NULL | — | 'student' | CHECK: 'student', 'librarian', 'admin' |
+| role | VARCHAR(20) | NOT NULL | — | 'student' | CHECK: 'student', 'librarian' |
 | is_active | BOOLEAN | NOT NULL | — | TRUE | Cờ soft delete |
 | created_at | TIMESTAMPTZ | NOT NULL | — | NOW() | Thời điểm tạo tài khoản |
 | updated_at | TIMESTAMPTZ | NOT NULL | — | NOW() | Thời điểm cập nhật cuối |
@@ -399,7 +400,8 @@ Sự kiện rời rạc (discrete events) vào/ra. Khác với cv_count_records 
 
 ### Bảng: count_sessions (target Sprint 4)
 
-Mỗi phiên đếm có N0 được người vận hành kiểm tra; không suy ra N0 bằng 0.
+Phiên tự động có N0=0 và `started_by = NULL`; phiên hiệu chỉnh có N0 do người
+vận hành nhập. N0=0 chỉ đáng tin cậy khi phòng trống lúc CV bắt đầu gửi sự kiện.
 
 | Trường | Kiểu dữ liệu | Null | Khóa | Mặc định | Ràng buộc |
 |---|---|---|---|---|---|

@@ -31,6 +31,12 @@ class CountingSession(Base):
     initial_count: Mapped[int] = mapped_column(Integer, nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    started_by: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
+    calibrated_count: Mapped[int | None] = mapped_column(Integer)
+    calibrated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=True
     )
+
+    @property
+    def status(self) -> str:
+        return "closed" if self.ended_at is not None else "open"

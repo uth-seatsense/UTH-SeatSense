@@ -40,12 +40,12 @@ def override_get_db():
         db.close()
 
 
-app.dependency_overrides[get_db] = override_get_db
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def setup_database():
+def setup_database(monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
     """Create tables and seed test data before each test"""
     # Drop all tables first to ensure clean state
     Base.metadata.drop_all(bind=engine)
@@ -280,7 +280,8 @@ def test_get_room_invalid_id(auth_headers):
 
 
 def test_list_rooms_without_auth():
-    """Test GET /api/v1/rooms without authentication - should return 401"""
+    """Test GET /api/v1/rooms without authentication - public catalogue returns 200"""
     response = client.get("/api/v1/rooms")
 
-    assert response.status_code == 401
+    assert response.status_code == 200
+    assert response.json()["total"] == 3

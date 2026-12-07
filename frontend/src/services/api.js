@@ -36,6 +36,14 @@ export async function getRoomOccupancyStatus({ signal, campus } = {}) {
   };
 }
 
+export function getDashboardSummary({ signal, campus } = {}) {
+  const params = new URLSearchParams();
+  if (campus) params.set("campus_code", campus);
+  const queryString = params.toString();
+  const query = queryString ? `?${queryString}` : "";
+  return requestApi(`dashboard/summary${query}`, { signal });
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(
   /\/$/,
   "",
@@ -135,14 +143,20 @@ export async function requestApi(
   }
 
   if (!response.ok) {
-    if (response.status === 401 && authenticated) {
-      globalThis.dispatchEvent?.(new Event("seatsense:unauthorized"));
-    }
     const detail = payload?.detail ?? payload?.error;
     const code =
       typeof detail === "object" && detail !== null
         ? (detail.code ?? "request_failed")
         : "request_failed";
+    // A rejected check-in code does not invalidate the staff login session.
+    const isCheckInCodeError = [
+      "invalid_qr_token",
+      "checkin_token_expired",
+      "checkin_already_used",
+    ].includes(code);
+    if (response.status === 401 && authenticated && !isCheckInCodeError) {
+      globalThis.dispatchEvent?.(new Event("seatsense:unauthorized"));
+    }
     const validationMessage = Array.isArray(detail)
       ? detail
           .map(
@@ -279,9 +293,28 @@ export function cancelAdminBooking(bookingId, reason) {
   });
 }
 
+export function createRoom(payload) {
+  return requestApi("rooms", { method: "POST", body: payload });
+}
+
+export function updateRoom(roomId, payload) {
+  return requestApi(`rooms/${roomId}`, { method: "PATCH", body: payload });
+}
+
+export function getAuditLogs({ roomId, limit = 20, offset = 0, signal } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (roomId) params.set("room_id", String(roomId));
+  return requestApi(`admin/audit-logs?${params}`, { signal });
+}
+
 export function getBookingAvailability(roomId, date, { signal } = {}) {
   const params = new URLSearchParams({ room_id: String(roomId), date });
   return requestApi(`bookings/availability?${params}`, { signal });
+}
+
+export function getRoomBusyIntervals(roomId, date, { signal } = {}) {
+  const params = new URLSearchParams({ date });
+  return requestApi(`rooms/${roomId}/availability?${params}`, { signal });
 }
 
 export async function getRoomById(roomId, { signal } = {}) {

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import LoginPage from "../src/pages/LoginPage.tsx";
 
 const mocks = vi.hoisted(() => ({
@@ -18,10 +18,16 @@ vi.mock("../src/services/authApi.ts", () => ({
 
 const testEmail = "21510509213@ut.edu.vn";
 
-function renderLogin() {
+function CurrentPath() {
+  const location = useLocation();
+  return <span data-testid="current-path">{location.pathname}</span>;
+}
+
+function renderLogin(initialEntries = ["/login"]) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={initialEntries}>
       <LoginPage />
+      <CurrentPath />
     </MemoryRouter>,
   );
 }
@@ -58,8 +64,23 @@ afterEach(() => {
 });
 
 describe("LoginPage OTP flow", () => {
+  it("presents a shared library login without letting users choose their role", () => {
+    renderLogin();
+    expect(screen.getByRole("heading", { name: "Đăng nhập UTH-SeatSense" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Đăng nhập UTH-SeatSense" })).toBeTruthy();
+    expect(screen.getByText("CỔNG THƯ VIỆN UTH")).toBeTruthy();
+    expect(screen.getByText("Dành cho sinh viên, thủ thư và quản trị viên.")).toBeTruthy();
+    expect(screen.getByText(/Hệ thống tự xác định quyền/)).toBeTruthy();
+    expect(screen.queryByText("Đăng nhập sinh viên")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByLabelText(/Email/).getAttribute("placeholder")).toBe("ten@ut.edu.vn");
+    expect(
+      screen.getByRole("button", { name: /UTH Single Sign-On/ }).hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
   it("shows the mock inbox code and signs in with a valid OTP", async () => {
-    mocks.login.mockResolvedValue(undefined);
+    mocks.login.mockResolvedValue({ role: "student" });
     renderLogin();
     await requestCode();
 
@@ -72,6 +93,37 @@ describe("LoginPage OTP flow", () => {
     });
 
     expect(mocks.login).toHaveBeenCalledWith(testEmail, "482910");
+    expect(screen.getByTestId("current-path").textContent).toBe("/booking");
+  });
+
+  it("routes a librarian account to the shared staff landing page", async () => {
+    mocks.login.mockResolvedValue({ role: "librarian" });
+    renderLogin();
+    await requestCode();
+    fireEvent.change(screen.getByLabelText(/OTP/), {
+      target: { value: "482910" },
+    });
+
+    await act(async () => {
+      fireEvent.submit(getFormFor(/OTP/));
+    });
+
+    expect(screen.getByTestId("current-path").textContent).toBe("/librarian/bookings");
+  });
+
+  it("preserves the protected page requested before login", async () => {
+    mocks.login.mockResolvedValue({ role: "librarian" });
+    renderLogin([{ pathname: "/login", state: { from: { pathname: "/checkin" } } }]);
+    await requestCode();
+    fireEvent.change(screen.getByLabelText(/OTP/), {
+      target: { value: "482910" },
+    });
+
+    await act(async () => {
+      fireEvent.submit(getFormFor(/OTP/));
+    });
+
+    expect(screen.getByTestId("current-path").textContent).toBe("/checkin");
   });
 
   it("shows a wrong-code message for an invalid OTP", async () => {

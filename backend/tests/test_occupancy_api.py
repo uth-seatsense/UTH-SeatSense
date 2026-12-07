@@ -3,10 +3,10 @@ Tests for Occupancy API endpoints - SEAT-56
 Tests GET /api/v1/occupancy/rooms/{room_id}/latest and GET /api/v1/occupancy/current
 """
 import pytest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -22,6 +22,8 @@ from app.db.session import get_db
 from app.models.campus import Campus
 from app.models.room import Room
 from app.models.cv_count_record import CVCountRecord
+from app.models.counting_session import CountingSession
+from app.models.user import User
 
 
 # Test database setup
@@ -42,12 +44,12 @@ def override_get_db():
         db.close()
 
 
-app.dependency_overrides[get_db] = override_get_db
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def setup_database():
+def setup_database(monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
     """Create tables and seed test data before each test"""
     # Drop all tables first to ensure clean state
     Base.metadata.drop_all(bind=engine)
@@ -86,6 +88,13 @@ def setup_database():
     db.commit()
     db.refresh(room_with_data)
     db.refresh(room_without_data)
+
+    db.execute(text("ALTER TABLE rooms ADD COLUMN capacity_confirmed BOOLEAN NOT NULL DEFAULT FALSE"))
+    db.execute(text("UPDATE rooms SET capacity_confirmed = TRUE"))
+    db.add(User(user_id=1, email="staff@example.test", display_name="Staff", role="librarian"))
+    db.flush()
+    db.add(CountingSession(room_id=room_with_data.id, initial_count=25,
+        started_by=1, started_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
 
     # Create CV count record for room_with_data (webcam source)
     now = datetime.now(timezone.utc)
@@ -143,17 +152,15 @@ def test_get_latest_occupancy_success(setup_database):
     assert "is_stale" in data
 
 
-def test_get_latest_occupancy_no_data_returns_503(setup_database):
-    """Test GET /api/v1/occupancy/rooms/{room_id}/latest - no data (503 occupancy_unavailable)"""
+def test_get_latest_occupancy_without_session_returns_insufficient(setup_database):
     room_id = setup_database["room_without_data_id"]
     response = client.get(f"/api/v1/occupancy/rooms/{room_id}/latest")
-
-    # According to SEAT-56 requirement: should return 503, not 404
-    assert response.status_code == 503
+    assert response.status_code == 200
     data = response.json()
-
-    assert "error" in data
-    assert data["error"]["code"] == "occupancy_unavailable"
+    assert data["data_status"] == "insufficient"
+    assert data["estimated_occupancy"] is None
+    assert data["available_seats"] is None
+    assert data["crowd_level"] is None
 
 
 def test_get_latest_occupancy_room_not_found():
@@ -185,24 +192,12 @@ def test_get_current_occupancy_aggregated():
     """Test GET /api/v1/occupancy/current - aggregated occupancy"""
     response = client.get("/api/v1/occupancy/current")
 
-    # Note: This endpoint queries occupancy_records table which is empty in test
-    # In production, it should return 200 with data, but in test it may return 503
-    # We accept both as valid for now until SEAT-58 provides proper data flow
-    assert response.status_code in [200, 503]
-
-    if response.status_code == 200:
-        data = response.json()
-
-        # Check required fields
-        assert "current_count" in data
-        assert "updated_at" in data
-        assert "location" in data
-        assert data["location"] == "Thư viện UTH"
-
-        # current_count could be None or an integer
-        if data["current_count"] is not None:
-            assert isinstance(data["current_count"], int)
-            assert data["current_count"] >= 0
+    assert response.status_code == 200
+    data = response.json()
+    assert data["current_count"] is None
+    assert data["data_status"] == "insufficient"
+    assert data["active_room_count"] == 1
+    assert data["web_logged_in_count"] == 0
 
 
 def test_get_latest_occupancy_is_stale_field(setup_database):

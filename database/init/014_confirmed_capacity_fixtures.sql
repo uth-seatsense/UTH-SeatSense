@@ -23,7 +23,6 @@ SELECT
 FROM (
     VALUES
         ('DEMO-CS1-FREE-01', 'Khu tự học CS1', 'free_area', 'CS1', 'Cơ sở 1', 50, 'Tầng 1, Khu A'),
-        ('DEMO-CS1-TOPIC-01', 'Phòng chuyên đề CS1', 'topic_room', 'CS1', 'Cơ sở 1', 12, 'Tầng 2, Khu A'),
         ('DEMO-CS3-FREE-01', 'Khu tự học CS3', 'free_area', 'CS3', 'Cơ sở 3', 120, 'Tầng 1, Khu B')
 ) AS seed(code, name, room_type, campus_code, building, capacity, location)
 JOIN campuses AS campus ON campus.code = seed.campus_code
@@ -46,7 +45,6 @@ UPDATE rooms
 SET capacity_confirmed = TRUE
 WHERE code IN (
     'DEMO-CS1-FREE-01',
-    'DEMO-CS1-TOPIC-01',
     'DEMO-CS3-FREE-01'
 );
 
@@ -54,11 +52,6 @@ UPDATE rooms
 SET name = 'Khu tự học CS1',
     location = 'Tầng 1, Khu A'
 WHERE code = 'DEMO-CS1-FREE-01';
-
-UPDATE rooms
-SET name = 'Phòng chuyên đề CS1',
-    location = 'Tầng 2, Khu A'
-WHERE code = 'DEMO-CS1-TOPIC-01';
 
 UPDATE rooms
 SET name = 'Khu tự học CS3',

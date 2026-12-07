@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 import { requestLoginOtp } from "../services/authApi.ts";
 
-const MOCK_EMAIL_HINT = "21510509213@ut.edu.vn";
+const EMAIL_HINT = "ten@ut.edu.vn";
 
 function getAuthErrorMessage(error: unknown, fallback: string) {
   const authError = error as { code?: string; message?: string };
@@ -32,7 +33,7 @@ function formatCountdown(secs: number) {
 export default function LoginPage() {
   const { user, login } = useAuth() as {
     user: unknown;
-    login: (email: string, otp: string) => Promise<void>;
+    login: (email: string, otp: string) => Promise<{ role?: string }>;
   };
   const location = useLocation();
   const navigate = useNavigate();
@@ -101,10 +102,13 @@ export default function LoginPage() {
       if (otpTtl <= 0) {
         throw Object.assign(new Error("Mã OTP đã hết hạn. Hãy gửi lại mã mới."), { code: "otp_expired" });
       }
-      await login(email.trim().toLowerCase(), otp);
+      const profile = await login(email.trim().toLowerCase(), otp);
+      const roleDestination = isStaffRole(profile.role)
+        ? "/librarian/bookings"
+        : "/booking";
       const destination =
         (location.state as { from?: { pathname: string } })?.from?.pathname ??
-        "/dashboard";
+        roleDestination;
       navigate(destination, { replace: true });
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
@@ -160,9 +164,6 @@ export default function LoginPage() {
             Cổng thông tin ĐH GTVT
             <span className="material-symbols-outlined" style={{ fontSize: 14 }}>open_in_new</span>
           </a>
-          <button className="lp-icon-btn" aria-label="Ngôn ngữ">
-            <span className="material-symbols-outlined">language</span>
-          </button>
           <button className="lp-icon-btn" aria-label="Trợ giúp">
             <span className="material-symbols-outlined">help_outline</span>
           </button>
@@ -174,18 +175,18 @@ export default function LoginPage() {
 
       {/* ?? Main content ????????????????????????????????????????????????? */}
       <main className="lp-main">
-        <div className="lp-card" role="region" aria-label="Đăng nhập sinh viên">
+        <div className="lp-card" role="region" aria-label="Đăng nhập UTH-SeatSense">
           {/* eyebrow */}
           <div className="lp-eyebrow-wrap">
             <span className="lp-eyebrow">
               <span className="material-symbols-outlined" style={{ fontSize: 13 }}>school</span>
-              ĐĂNG NHẬP CỔNG SINH VIÊN
+              CỔNG THƯ VIỆN UTH
             </span>
           </div>
 
-          <h1 className="lp-title">Đăng nhập sinh viên</h1>
+          <h1 className="lp-title">Đăng nhập UTH-SeatSense</h1>
           <p className="lp-subtitle">
-            Xác thực mã OTP hoặc sử dụng tài khoản Cổng Đào Tạo
+            Dành cho sinh viên, thủ thư và quản trị viên.
           </p>
 
           {/* ?? Error alert ???????????????????????????????????????????? */}
@@ -207,7 +208,7 @@ export default function LoginPage() {
                 <label className="lp-label" htmlFor="lp-email">
                   Email trường <span className="lp-required">*</span>
                 </label>
-                <span className="lp-hint">VD: {MOCK_EMAIL_HINT}</span>
+                <span className="lp-hint">VD: {EMAIL_HINT}</span>
               </div>
               <div className="lp-input-row">
                 <span className="lp-input-icon material-symbols-outlined">mail</span>
@@ -216,7 +217,7 @@ export default function LoginPage() {
                   className="lp-input lp-input--with-btn"
                   type="email"
                   autoComplete="email"
-                  placeholder="ten@uth.edu.vn"
+                  placeholder={EMAIL_HINT}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={busy || step === "otp"}
@@ -331,27 +332,28 @@ export default function LoginPage() {
 
           {/* ?? SSO divider ???????????????????????????????????????????? */}
           <div className="lp-divider">
-            <span>HOẶC TIẾP TỤC QUA</span>
+            <span>ĐĂNG NHẬP LIÊN KẾT</span>
           </div>
 
-          <a
-            href="#"
+          <button
+            type="button"
             className="lp-sso-btn"
-            onClick={(e) => e.preventDefault()}
-            aria-label="??ng nh?p qua UTH Single Sign-On"
+            disabled
+            aria-label="Đăng nhập qua UTH Single Sign-On (sắp triển khai)"
+            title="Chức năng SSO chưa khả dụng. Vui lòng đăng nhập bằng email và mã OTP."
           >
             <span className="material-symbols-outlined" style={{ fontSize: 18 }}>account_balance</span>
-            UTH Single Sign-On (Cổng Đào Tạo UTH)
+            UTH Single Sign-On (Sắp triển khai)
             <span className="material-symbols-outlined lp-sso-arrow">arrow_forward</span>
-          </a>
+          </button>
 
           {/* Info note */}
           <div className="lp-note">
             <span className="material-symbols-outlined lp-note-icon">info</span>
             <p>
-              Tài khoản sinh viên được đồng bộ tự động từ Cổng thông tin Đào
-              tạo UTH. Nếu gặp sự cố đăng nhập, vui lòng liên hệ Trung tâm
-              CNTT.
+              Sử dụng email trường để nhận mã OTP. Hệ thống tự xác định quyền
+              truy cập theo tài khoản. Nếu cần cấp quyền thủ thư hoặc gặp sự cố
+              đăng nhập, vui lòng liên hệ quản trị viên.
             </p>
           </div>
         </div>

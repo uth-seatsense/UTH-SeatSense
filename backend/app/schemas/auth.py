@@ -20,7 +20,7 @@ class AuthUser(BaseModel):
     id: int
     email: EmailStr
     display_name: str
-    role: Literal["student", "librarian", "admin"]
+    role: Literal["student", "librarian"]
     student_code: str | None = None
 
 

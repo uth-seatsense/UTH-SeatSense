@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import func, select
@@ -10,8 +10,10 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models.campus import Campus
 from app.models.room import Room
+from app.models.occupancy_record import OccupancyRecord
 from app.models.user import User
 from app.schemas.booking import RoomAvailabilityRead
+from app.schemas.dashboard import OccupancyHistory, OccupancyHistoryRecord
 from app.schemas.cv_count import ErrorEnvelope
 from app.schemas.room import (
     RoomAdminRead,
@@ -26,15 +28,63 @@ from app.services.room_service import RoomService
 router = APIRouter()
 
 
+@router.get("/{room_id}/occupancy/history", response_model=OccupancyHistory)
+def occupancy_history(
+    room_id: int = Path(gt=0),
+    start_time: datetime = Query(),
+    end_time: datetime = Query(),
+    interval: int = Query(default=15, ge=1, le=1440),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    _user: User = Depends(require_roles("librarian")),
+    db: Session = Depends(get_db),
+) -> OccupancyHistory:
+    if any(value.tzinfo is None or value.utcoffset() is None for value in (start_time, end_time)):
+        raise api_error(422, "validation_error", "start_time and end_time must include a timezone")
+    start_time = start_time.astimezone(timezone.utc)
+    end_time = end_time.astimezone(timezone.utc)
+    if start_time >= end_time or end_time - start_time > timedelta(days=90):
+        raise api_error(422, "invalid_time_range", "The time range must be positive and at most 90 days")
+    room = db.scalar(select(Room).where(Room.id == room_id))
+    if room is None:
+        raise api_error(404, "room_not_found", "Room does not exist")
+    filters = (
+        OccupancyRecord.room_id == room_id,
+        OccupancyRecord.recorded_at >= start_time,
+        OccupancyRecord.recorded_at < end_time,
+    )
+    records = db.scalars(
+        select(OccupancyRecord).where(*filters)
+        .order_by(OccupancyRecord.recorded_at, OccupancyRecord.id)
+        .limit(50001)
+    ).all()
+    if len(records) > 50000:
+        raise api_error(422, "history_too_large", "Narrow the time range or increase interval")
+    # Keep the latest observation in each chart bucket; interval is in minutes.
+    buckets: dict[int, OccupancyRecord] = {}
+    for record in records:
+        recorded_at = record.recorded_at
+        if recorded_at.tzinfo is None or recorded_at.utcoffset() is None:
+            recorded_at = recorded_at.replace(tzinfo=timezone.utc)
+        bucket = int((recorded_at - start_time).total_seconds() // (interval * 60))
+        buckets[bucket] = record
+    points = [buckets[key] for key in sorted(buckets)]
+    return OccupancyHistory(
+        room_id=room_id, room_code=room.code, start_time=start_time, end_time=end_time,
+        records=[OccupancyHistoryRecord.model_validate(record) for record in points[offset:offset + limit]],
+        limit=limit, offset=offset, total=len(points),
+    )
+
+
 @router.post(
     "",
     response_model=RoomAdminRead,
     status_code=201,
-    summary="Create a room (admin only)",
+    summary="Create a room (staff only)",
     responses={
         400: {"model": ErrorEnvelope, "description": "Malformed JSON"},
         401: {"model": ErrorEnvelope, "description": "Invalid bearer token"},
-        403: {"model": ErrorEnvelope, "description": "Admin role required"},
+        403: {"model": ErrorEnvelope, "description": "Staff role required"},
         409: {"model": ErrorEnvelope, "description": "Room code already exists"},
         422: {"model": ErrorEnvelope, "description": "Invalid room or campus"},
         503: {"model": ErrorEnvelope, "description": "Database unavailable"},
@@ -42,7 +92,7 @@ router = APIRouter()
 )
 def create_room(
     payload: RoomCreate,
-    user: User = Depends(require_roles("admin")),
+    user: User = Depends(require_roles("librarian")),
     db: Session = Depends(get_db),
 ) -> RoomAdminRead:
     return RoomService.create(db, payload, actor_id=user.user_id)
@@ -51,11 +101,11 @@ def create_room(
 @router.patch(
     "/{room_id}",
     response_model=RoomAdminRead,
-    summary="Update or deactivate a room (admin only)",
+    summary="Update or deactivate a room (staff only)",
     responses={
         400: {"model": ErrorEnvelope, "description": "Malformed JSON"},
         401: {"model": ErrorEnvelope, "description": "Invalid bearer token"},
-        403: {"model": ErrorEnvelope, "description": "Admin role required"},
+        403: {"model": ErrorEnvelope, "description": "Staff role required"},
         404: {"model": ErrorEnvelope, "description": "Room not found"},
         422: {"model": ErrorEnvelope, "description": "Invalid room update"},
         503: {"model": ErrorEnvelope, "description": "Database unavailable"},
@@ -64,7 +114,7 @@ def create_room(
 def update_room(
     payload: RoomUpdate,
     room_id: int = Path(gt=0),
-    user: User = Depends(require_roles("admin")),
+    user: User = Depends(require_roles("librarian")),
     db: Session = Depends(get_db),
 ) -> RoomAdminRead:
     return RoomService.update(db, room_id, payload, actor_id=user.user_id)

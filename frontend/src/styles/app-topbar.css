@@ -14,31 +14,6 @@
 .uth-topbar a {
   text-decoration: none;
 }
-.uth-topbar-search {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 10px;
-  min-width: 120px;
-  margin: 0;
-  padding: 11px 13px;
-  border: 1px solid #d1d5e1;
-  border-radius: 10px;
-  background: #f1f4fc;
-  color: #7c8798;
-}
-.uth-topbar-search input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: #163451;
-  font: inherit;
-  font-size: 13px;
-}
-.uth-topbar-search input::placeholder {
-  color: #7c8798;
-}
 .uth-topbar-links {
   display: flex;
   gap: 14px;
@@ -62,6 +37,7 @@
   background: #edf8f5;
 }
 .uth-topbar-notifications {
+  margin-left: auto;
   position: relative;
 }
 .uth-topbar-bell,
@@ -135,13 +111,6 @@
     flex-wrap: wrap;
     gap: 12px;
     padding: 12px 20px;
-  }
-  .uth-topbar-search {
-    flex-basis: 100%;
-    order: 2;
-  }
-  .uth-topbar-account {
-    margin-left: auto;
   }
 }
 @media (max-width: 600px) {

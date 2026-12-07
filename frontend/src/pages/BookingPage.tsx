@@ -12,8 +12,9 @@ import {
   type BookingRoom,
 } from "../services/bookingApi";
 
-const DISPLAY_STARTS = ["07:30", "09:30", "12:30", "14:30", "16:30"];
-const CANDIDATE_STARTS = Array.from({ length: 27 }, (_, index) => {
+const CLOSING_TIME = "19:00";
+const MIN_PARTICIPANTS = 7;
+const CANDIDATE_STARTS = Array.from({ length: 23 }, (_, index) => {
   const minute = 450 + index * 30;
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 });
@@ -68,7 +69,8 @@ export default function BookingPage() {
   >({});
   const [startTime, setStartTime] = useState("");
   const [durationMinutes, setDurationMinutes] = useState(120);
-  const [participants, setParticipants] = useState(2);
+  const [participantInput, setParticipantInput] = useState(String(MIN_PARTICIPANTS));
+  const participants = Number(participantInput);
   const [studentId, setStudentId] = useState(() => {
     const candidate = user?.student_code || user?.email?.split("@")[0] || "";
     return /^[0-9]+$/.test(candidate) ? candidate : "";
@@ -85,8 +87,6 @@ export default function BookingPage() {
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(searchParams.get("q") || "");
   useEffect(() => { setSearch(searchParams.get("q") || ""); }, [searchParams]);
-  const [capacity, setCapacity] = useState(0);
-  const [amenities, setAmenities] = useState<string[]>([]);
   const [purpose, setPurpose] = useState<"group" | "research" | "discussion">(
     "group",
   );
@@ -102,13 +102,11 @@ export default function BookingPage() {
     () =>
       rooms.filter(
         (room) =>
-          room.capacity >= capacity &&
           `${room.name} ${room.code} ${room.location ?? ""} ${(room.equipment ?? []).map((item) => item.label).join(" ")}`
             .toLocaleLowerCase("vi")
-            .includes(search.toLocaleLowerCase("vi")) &&
-          amenities.every((key) => room.amenities?.includes(key)),
+            .includes(search.toLocaleLowerCase("vi")),
       ),
-    [rooms, search, capacity, amenities],
+    [rooms, search],
   );
   function clearFeedback() {
     setSubmitError("");
@@ -137,7 +135,15 @@ export default function BookingPage() {
   const selectedEnd = selectedStart
     ? new Date(selectedStart.getTime() + durationMinutes * 60_000)
     : null;
-  const maxParticipants = Math.min(6, selectedRoom?.capacity ?? 6);
+  const maxParticipants = selectedRoom?.capacity ?? MIN_PARTICIPANTS;
+  const participantError =
+    participants < MIN_PARTICIPANTS
+      ? `Cần ít nhất ${MIN_PARTICIPANTS} sinh viên để mượn phòng.`
+      : !Number.isInteger(participants)
+        ? "Vui lòng nhập số sinh viên là số nguyên."
+        : participants > maxParticipants
+          ? `Phòng này chỉ chứa tối đa ${maxParticipants} sinh viên.`
+          : "";
 
   const slotsByRoom = useMemo(
     () =>
@@ -154,7 +160,7 @@ export default function BookingPage() {
             const available =
               !past &&
               startsAt.getTime() <= now + 7 * 86_400_000 &&
-              end <= "21:00" &&
+              end <= CLOSING_TIME &&
               (availabilityByRoom[room.id] ?? []).some(
                 (slot) =>
                   startsAt >= new Date(slot.starts_at) &&
@@ -256,9 +262,9 @@ export default function BookingPage() {
       setSubmitError("Vui lòng nhập MSSV (chỉ gồm chữ số).");
       return;
     }
-    if (participants < 2 || participants > maxParticipants) {
+    if (!Number.isInteger(participants) || participants < MIN_PARTICIPANTS || participants > maxParticipants) {
       setSubmitError(
-        `Số người phải từ 2 đến ${maxParticipants}, phù hợp sức chứa phòng.`,
+        `Số người phải từ ${MIN_PARTICIPANTS} đến ${maxParticipants}, phù hợp sức chứa phòng.`,
       );
       return;
     }
@@ -300,7 +306,7 @@ export default function BookingPage() {
     <div className="fp-shell uth-app-shell">
       <AppSidebar />
       <div className="fp-workspace uth-app-workspace">
-        <AppTopbar searchValue={search} onSearchChange={setSearch} />
+        <AppTopbar />
         <main className="fp-content">
           <header className="fp-heading">
             <label className="fp-campus">
@@ -335,7 +341,7 @@ export default function BookingPage() {
           </header>
           <section
             className="fp-filters"
-            aria-label="Lọc phòng và ngày sử dụng"
+            aria-label="Chọn ngày sử dụng"
           >
             <div className="fp-filter-main">
               <div>
@@ -383,50 +389,6 @@ export default function BookingPage() {
                   <small className="fp-custom-date">{formatDate(date)}</small>
                 )}
               </div>
-              <label className="fp-capacity">
-                <span className="fp-filter-title">
-                  <Icon>groups</Icon>Sức chứa phòng
-                </span>
-                <select
-                  aria-label="Sức chứa phòng"
-                  value={capacity}
-                  onChange={(event) => setCapacity(Number(event.target.value))}
-                >
-                  <option value={0}>Tất cả phòng chuyên đề</option>
-                  <option value={6}>Từ 6 người</option>
-                  <option value={10}>Từ 10 người</option>
-                  <option value={12}>Từ 12 người</option>
-                </select>
-              </label>
-            </div>
-            <div className="fp-amenities">
-              <strong>
-                <Icon>devices</Icon>Thiết bị cần thiết:
-              </strong>
-              {[
-                ["air_conditioning", "Điều hòa trung tâm"],
-                ["screen", 'Màn hình TV 65"'],
-                ["whiteboard", "Bảng kính viết bút"],
-                ["hdmi", "Cổng HDMI / Type-C"],
-              ].map(([key, label]) => (
-                <label
-                  key={key}
-                  className={amenities.includes(key) ? "active" : ""}
-                >
-                  <input
-                    type="checkbox"
-                    checked={amenities.includes(key)}
-                    onChange={() =>
-                      setAmenities((current) =>
-                        current.includes(key)
-                          ? current.filter((item) => item !== key)
-                          : [...current, key],
-                      )
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
             </div>
           </section>
           {loadError && (
@@ -468,11 +430,9 @@ export default function BookingPage() {
                   className="fp-room-list"
                   aria-label="Danh sách phòng chuyên đề"
                 >
-                  {visibleRooms.map((room, index) => {
+                  {visibleRooms.map((room) => {
                     const slots = (slotsByRoom[room.id] ?? []).filter(
-                      (slot) =>
-                        DISPLAY_STARTS.includes(slot.start) ||
-                        (room.id === roomId && slot.start === startTime),
+                      (slot) => slot.end <= CLOSING_TIME,
                     );
                     const isSelected = room.id === roomId;
                     const openCount = slots.filter(
@@ -490,9 +450,7 @@ export default function BookingPage() {
                           aria-pressed={isSelected}
                           onClick={() => chooseRoom(room.id)}
                         >
-                          <span
-                            className={`fp-room-code ${index % 2 ? "blue" : ""}`}
-                          >
+                          <span className="fp-room-code">
                             <small>
                               MÃ
                               <br />
@@ -616,17 +574,15 @@ export default function BookingPage() {
                     <div className="fp-state">
                       <h2>Không tìm thấy phòng phù hợp</h2>
                       <p>
-                        Thử thay đổi sức chứa, thiết bị hoặc từ khóa tìm kiếm.
+                        Thử thay đổi từ khóa tìm kiếm.
                       </p>
                       <button
                         type="button"
                         onClick={() => {
                           setSearch("");
-                          setCapacity(0);
-                          setAmenities([]);
                         }}
                       >
-                        Xóa bộ lọc
+                        Xóa tìm kiếm
                       </button>
                     </div>
                   )}
@@ -670,7 +626,7 @@ export default function BookingPage() {
                             }
                           >
                             <option value="" disabled>
-                              Ch?n ph?ng
+                              Chọn phòng
                             </option>
                             {visibleRooms.map((room) => (
                               <option key={room.id} value={room.id}>
@@ -742,23 +698,35 @@ export default function BookingPage() {
                     <label className="fp-field">
                       <span>
                         Số lượng sinh viên tham gia{" "}
-                        <small>Quy định: 2 - {maxParticipants} người</small>
+                        <small>Quy định: {MIN_PARTICIPANTS} - {maxParticipants} người</small>
                       </span>
-                      <span className="fp-number">
+                      <span className={`fp-number ${participantError ? "fp-number-invalid" : ""}`}>
                         <input
                           aria-label="Số người tham gia"
                           type="number"
-                          min={2}
+                          min={MIN_PARTICIPANTS}
                           max={maxParticipants}
-                          value={participants}
+                          value={participantInput}
+                          aria-invalid={Boolean(participantError)}
+                          aria-describedby={participantError ? "booking-participant-error" : undefined}
                           disabled={submitting}
-                          onChange={(event) =>
-                            setParticipants(Number(event.target.value))
-                          }
+                          onChange={(event) => {
+                            const value = event.target.value.replace(/^0+(?=\d)/, "");
+                            event.target.value = value;
+                            setParticipantInput(value);
+                            clearFeedback();
+                          }}
                           required
                         />
                         <small>sinh viên</small>
                       </span>
+                      <small
+                        id="booking-participant-error"
+                        className="fp-field-error"
+                        aria-live="polite"
+                      >
+                        {participantError}
+                      </small>
                     </label>
                     <label className="fp-field">
                       <span>
@@ -793,7 +761,7 @@ export default function BookingPage() {
                             sau.
                           </li>
                           <li>
-                            Đảm bảo số lượng từ 2 đến {maxParticipants} sinh
+                            Đảm bảo số lượng từ {MIN_PARTICIPANTS} đến {maxParticipants} sinh
                             viên theo quy định hiện tại.
                           </li>
                           <li>

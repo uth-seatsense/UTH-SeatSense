@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.check_in import CheckIn
 from app.models.checkin_token import CheckInToken
@@ -60,11 +61,38 @@ def test_librarian_manual_checkin_records_verifier(api):
                            json={"booking_id": booking_id, "manual_code": code})
     assert response.status_code == 200, response.text
     assert response.json()["verified_by_user_id"] == librarian_id
+    audit_response = client.get(
+        "/api/v1/admin/audit-logs",
+        headers=headers,
+        params={"room_id": 2},
+    )
+    assert audit_response.status_code == 200, audit_response.text
+    visible_audits = [
+        item for item in audit_response.json()["items"]
+        if item["entity_type"] == "booking" and item["entity_id"] == booking_id
+    ]
+    assert len(visible_audits) == 1
+    assert visible_audits[0]["action"] == "manual_checkin"
+    assert visible_audits[0]["changes"] == {
+        "status": {"old": "booked", "new": "checked_in"}
+    }
     with Session(client.app.state.test_engine) as db:
         record = db.scalar(select(CheckIn).where(CheckIn.booking_id == booking_id))
         assert record.method == "manual"
         assert record.verified_by_user_id == librarian_id
         assert record.checkin_time is not None
+        audit_logs = db.scalars(
+            select(AuditLog).where(
+                AuditLog.entity_type == "booking",
+                AuditLog.entity_id == booking_id,
+            )
+        ).all()
+        assert len(audit_logs) == 1
+        assert audit_logs[0].actor_id == librarian_id
+        assert audit_logs[0].action == "manual_checkin"
+        assert audit_logs[0].changes == {
+            "status": {"old": "booked", "new": "checked_in"}
+        }
 
 
 @pytest.mark.parametrize(("case", "expected_code"), [
@@ -86,6 +114,13 @@ def test_librarian_manual_checkin_rejects_invalid_code_or_window(api, case, expe
                            json={"booking_id": booking_id, "manual_code": submitted})
     assert response.status_code in (401, 409)
     assert response.json()["error"]["code"] == expected_code
+    with Session(client.app.state.test_engine) as db:
+        assert db.scalars(
+            select(AuditLog).where(
+                AuditLog.entity_type == "booking",
+                AuditLog.entity_id == booking_id,
+            )
+        ).all() == []
 
 
 def test_student_cannot_use_librarian_checkin(api):
@@ -95,3 +130,12 @@ def test_student_cannot_use_librarian_checkin(api):
         headers={"Authorization": f"Bearer {student_token}"},
         json={"booking_id": booking_id, "manual_code": code})
     assert response.status_code == 403
+
+
+def test_anonymous_cannot_use_librarian_checkin(api):
+    client, _ = api
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        json={"booking_id": 1, "manual_code": "not-a-real-code"},
+    )
+    assert response.status_code == 401

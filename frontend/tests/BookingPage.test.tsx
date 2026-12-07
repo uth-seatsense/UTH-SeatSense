@@ -22,7 +22,7 @@ const rooms = [
     code: "PCD1",
     name: "Phòng chuyên đề 1",
     room_type: "topic_room",
-    capacity: 6,
+    capacity: 12,
     campus_code: "CS1",
     building: "K",
     location: "Tầng 3",
@@ -100,6 +100,74 @@ beforeEach(() => {
 });
 
 describe("BookingPage", () => {
+  it("allows clearing the participant field without inserting zero", async () => {
+    renderBookingPage();
+    await screen.findByRole("button", { name: /PCD1/ });
+    const input = screen.getByRole("spinbutton", { name: "Số người tham gia" }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "" } });
+    expect(input.value).toBe("");
+    expect(input.validity.valueMissing).toBe(true);
+    fireEvent.change(input, { target: { value: "12" } });
+    expect(input.value).toBe("12");
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("removes leading zeroes and submits the numeric participant count", async () => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    const input = screen.getByRole("spinbutton", { name: "Số người tham gia" }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "012" } });
+    expect(input.value).toBe("12");
+    fireEvent.change(input, { target: { value: "0012" } });
+    expect(input.value).toBe("12");
+    fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
+    await screen.findByText(/Đặt phòng thành công/);
+    expect(createBooking).toHaveBeenCalledWith(expect.objectContaining({ participantCount: 12 }));
+  });
+
+  it.each([5, 6])("immediately warns for %s students and clears when corrected", async (count) => {
+    renderBookingPage();
+    await screen.findByRole("button", { name: /PCD1/ });
+    const input = screen.getByRole("spinbutton", { name: "Số người tham gia" });
+    fireEvent.change(input, { target: { value: String(count) } });
+    expect(screen.getByText(
+      "Cần ít nhất 7 sinh viên để mượn phòng.",
+    )).toBeTruthy();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe("booking-participant-error");
+    expect(createBooking).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "7" } });
+    expect(screen.queryByText(
+      "Cần ít nhất 7 sinh viên để mượn phòng.",
+    )).toBeNull();
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+  });
+  it.each([6, 7.5, 13])("rejects an invalid group size: %s", async (count) => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    const input = screen.getByRole("spinbutton", {
+      name: "Số người tham gia",
+    }) as HTMLInputElement;
+    expect(input.min).toBe("7");
+    expect(input.max).toBe("12");
+    fireEvent.change(input, { target: { value: String(count) } });
+    expect(input.checkValidity()).toBe(false);
+    fireEvent.submit(input.closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("7 đến 12");
+    expect(createBooking).not.toHaveBeenCalled();
+  });
+  it("allows a group up to the room capacity", async () => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Số người tham gia" }), {
+      target: { value: "12" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
+    await screen.findByText(/Đặt phòng thành công/);
+    expect(createBooking).toHaveBeenCalledWith(
+      expect.objectContaining({ participantCount: 12 }),
+    );
+  });
   it("submits the selected room and shows a success confirmation", async () => {
     renderBookingPage();
     await chooseAvailableSlot();
@@ -111,7 +179,7 @@ describe("BookingPage", () => {
     expect(createBooking).toHaveBeenCalledWith(
       expect.objectContaining({
         roomId: 3,
-        participantCount: 2,
+        participantCount: 7,
         studentCode: "2151050089",
         purpose: "group",
       }),
@@ -201,13 +269,11 @@ describe("BookingPage", () => {
   });
 });
 describe("Figma booking layout interactions", () => {
-  it("searches rooms and keeps the reservation selection in sync", async () => {
+  it("selects rooms without a search bar and keeps the reservation selection in sync", async () => {
     renderBookingPage();
     await screen.findByRole("button", { name: /PCD1/ });
-    fireEvent.change(screen.getByRole("searchbox", { name: "Tìm phòng" }), {
-      target: { value: "PCD2" },
-    });
-    expect(screen.queryByRole("button", { name: /PCD1/ })).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /PCD2/ }));
     expect(
       screen.getByRole("button", { name: /PCD2/ }).getAttribute("aria-pressed"),
     ).toBe("true");
@@ -216,16 +282,13 @@ describe("Figma booking layout interactions", () => {
         .value,
     ).toBe("4");
   });
-  it("filters by capacity without keeping a hidden room selected", async () => {
+  it("shows both rooms without capacity or equipment filters and keeps date selection", async () => {
     renderBookingPage();
     await screen.findByRole("button", { name: /PCD1/ });
-    fireEvent.change(screen.getByRole("combobox", { name: "Sức chứa phòng" }), {
-      target: { value: "10" },
-    });
-    expect(screen.queryByRole("button", { name: /PCD1/ })).toBeNull();
-    expect(
-      screen.getByRole("button", { name: /PCD2/ }).getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(screen.getByRole("button", { name: /PCD2/ })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Sức chứa phòng" })).toBeNull();
+    expect(screen.queryByText("Thiết bị cần thiết:")).toBeNull();
+    expect(document.getElementById("booking-date")).toBeTruthy();
   });
   it("books directly from a slot in the second room card", async () => {
     renderBookingPage();
@@ -255,7 +318,7 @@ describe("Figma booking layout interactions", () => {
     const unavailable = screen.getAllByRole("button", {
       name: /Phòng chuyên đề 2.*không khả dụng/,
     });
-    expect(unavailable).toHaveLength(5);
+    expect(unavailable).toHaveLength(20);
     expect(
       unavailable.every((button) => (button as HTMLButtonElement).disabled),
     ).toBe(true);
@@ -271,6 +334,43 @@ describe("Figma booking layout interactions", () => {
     expect(createBooking).toHaveBeenCalledWith(
       expect.objectContaining({ roomId: 3 }),
     );
+  });
+  it("displays every available start time on the room card", async () => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    const available = screen.getAllByRole("button", {
+      name: /Phòng chuyên đề 1.*còn trống/,
+    });
+    const select = screen.getByRole("combobox", {
+      name: "Khung giờ chọn",
+    }) as HTMLSelectElement;
+    expect(available).toHaveLength(20);
+    expect(available).toHaveLength(select.options.length - 1);
+    expect(screen.getByRole("button", {
+      name: "Phòng chuyên đề 1 08:00 đến 10:00 còn trống",
+    })).toBeTruthy();
+    expect(screen.getByRole("button", {
+      name: "Phòng chuyên đề 1 17:00 đến 19:00 còn trống",
+    })).toBeTruthy();
+    expect(screen.queryByRole("button", {
+      name: /Phòng chuyên đề 1 17:30 đến 19:30/,
+    })).toBeNull();
+    expect(screen.getByRole("option", { name: "Chọn phòng" })).toBeTruthy();
+  });
+  it("keeps the 19:00 closing limit when duration changes", async () => {
+    renderBookingPage();
+    await chooseAvailableSlot();
+    fireEvent.change(screen.getByRole("combobox", { name: "Thời lượng" }), {
+      target: { value: "30" },
+    });
+    expect(screen.getByRole("button", {
+      name: "Phòng chuyên đề 1 18:30 đến 19:00 còn trống",
+    })).toBeTruthy();
+    const select = screen.getByRole("combobox", {
+      name: "Khung giờ chọn",
+    }) as HTMLSelectElement;
+    expect(select.options[select.options.length - 1].value).toBe("18:30");
+    expect(document.querySelectorAll(".fp-room-code.blue")).toHaveLength(0);
   });
 });
 

@@ -133,8 +133,8 @@ Chuẩn hóa môi trường bằng Docker Compose; lập báo cáo thực nghi�
 
 | Vai trò | Nhu cầu và quyền chính |
 | --- | --- |
-| Sinh viên/người dùng | Dùng app Android hoặc web: xem tình trạng khu tự học tự do, đăng nhập bằng OTP qua email sinh viên, đặt phòng chuyên đề, xem lịch đặt và check-in QR cho lượt đặt hợp lệ của mình. |
-| Thủ thư/quản lý | Xem dashboard; quản lý thông tin phòng, sức chứa và quy tắc vận hành theo quyền được cấp. |
+| Sinh viên/người dùng | Dùng app Android hoặc web: xem tình trạng khu tự học tự do, đăng nhập bằng mã OTP qua email, đặt phòng chuyên đề, xem lịch đặt và check-in QR cho lượt đặt hợp lệ của mình. |
+| Thủ thư/quản lý | Dùng web: đăng nhập bằng mã OTP qua email, xem dashboard, quản lý thông tin phòng, sức chứa và quy tắc vận hành theo quyền được cấp. |
 | Nhóm phát triển/vận hành | Cấu hình camera AI/đường ảo; theo dõi lỗi; kiểm thử, đo FPS và sai số. |
 
 ### 2.4. Kiến trúc khái quát
@@ -173,15 +173,15 @@ Phòng chuyên đề (topic_room): xem lịch khung giờ, đặt cho nhóm, che
 
 API đặt phòng từ chối yêu cầu đặt cho khu tự học tự do; dữ liệu đếm chỉ gắn với khu tự học tự do.
 
-### 2.7. Ứng dụng cho sinh viên và đăng nhập
+### 2.7. Ứng dụng cho sinh viên, thủ thư và đăng nhập
 
-Ứng dụng cho sinh viên là ứng dụng Android native viết bằng Kotlin, phát hành thử nghiệm bằng APK trực tiếp và dùng chung API với web; web responsive vẫn dùng cho thủ thư và sinh viên dùng trình duyệt; không làm ứng dụng iOS. Đăng nhập và đăng ký là một luồng:
+Ứng dụng cho sinh viên là ứng dụng Android native viết bằng Kotlin, phát hành thử nghiệm bằng APK trực tiếp và dùng chung API với web; web responsive dùng cho thủ thư và sinh viên qua trình duyệt; không làm ứng dụng iOS. Đăng nhập và đăng ký là một luồng cho cả sinh viên và thủ thư:
 
-Sinh viên nhập email trong danh sách cho phép, nhận OTP 6 số (tạm hết hạn sau 5 phút; tối đa 5 lần nhập sai; gửi lại sau 60 giây), nhập mã để vào; lần đầu hệ thống tự tạo hồ sơ, không có mật khẩu. Các ngưỡng tạm chờ nhóm rà soát bảo mật.
+Người dùng nhập email trong danh sách cho phép (sinh viên hoặc thủ thư), nhận OTP 6 số (tạm hết hạn sau 5 phút; tối đa 5 lần nhập sai; gửi lại sau 60 giây), nhập mã để vào; lần đầu hệ thống tự tạo hồ sơ, không có mật khẩu. Các ngưỡng tạm chờ nhóm rà soát bảo mật. Hệ thống tự động phân biệt sinh viên và thủ thư dựa trên danh sách email được phân loại; thủ thư nhận quyền truy cập dashboard và quản lý phòng.
 
-Giai đoạn thử nghiệm dùng danh sách email được phép và tài khoản demo do nhóm tạo; thủ thư do nhóm gán vai trò.
+Giai đoạn thử nghiệm dùng danh sách email được phép (tách riêng sinh viên và thủ thư) và tài khoản demo do nhóm tạo; thủ thư do nhóm gán vai trò.
 
-Chỉ khi trường cấp văn bản đồng ý và cách kết nối chính thức mới thêm đăng nhập qua portal, qua một lớp đăng nhập thay thế được. Nhóm không nhận hoặc lưu mật khẩu portal của sinh viên.
+Chỉ khi trường cấp văn bản đồng ý và cách kết nối chính thức mới thêm đăng nhập qua portal, qua một lớp đăng nhập thay thế được. Nhóm không nhận hoặc lưu mật khẩu portal của sinh viên hoặc thủ thư.
 
 ### 2.8. Hai cơ sở thư viện (CS1 và CS3)
 
@@ -199,7 +199,7 @@ Số đếm, sức chứa và đường ảo được cấu hình riêng cho t�
 
 | Mã | Giao diện | Yêu cầu |
 | --- | --- | --- |
-| UI-01 | Đăng nhập bằng mã OTP | Nhập email sinh viên rồi nhập mã 6 số; thông báo lỗi chung, không tiết lộ email đã có tài khoản hay chưa. |
+| UI-01 | Đăng nhập bằng mã OTP | Nhập email (sinh viên hoặc thủ thư) rồi nhập mã 6 số; thông báo lỗi chung, không tiết lộ email đã có tài khoản hay chưa. Hệ thống tự động xác định vai trò dựa trên email. |
 | UI-02 | Trang tình trạng khu tự học tự do | Tên phòng, sức chứa, số người ước tính, chỗ trống, mức độ đông và thời điểm cập nhật. |
 | UI-03 | Đặt phòng chuyên đề | Chọn ngày/giờ/phòng chuyên đề; xem khả dụng; xác nhận kết quả và báo trùng lịch. |
 | UI-04 | Lịch đặt/QR | Hiển thị lượt đặt của người dùng và QR/mã check-in hợp lệ. |
@@ -235,7 +235,7 @@ Mỗi yêu cầu được đánh mã để truy vết sang thiết kế và ki�
 | Mã | Tên | Mô tả | Ưu tiên |
 | --- | --- | --- | --- |
 | FR-AUTH-01 | Tự tạo hồ sơ lần đầu | Tự tạo hồ sơ ở lần đầu xác minh OTP thành công với email thuộc danh sách được phép; không có màn hình đăng ký riêng và không dùng mật khẩu. | Must |
-| FR-AUTH-02 | Đăng nhập OTP/đăng xuất | Gửi mã OTP 6 số qua email sinh viên trong danh sách cho phép; mã dùng một lần, hết hạn sau 5 phút; cấp phiên đăng nhập và cho phép kết thúc phiên. | Must |
+| FR-AUTH-02 | Đăng nhập OTP/đăng xuất | Gửi mã OTP 6 số qua email (sinh viên hoặc thủ thư) trong danh sách cho phép; mã dùng một lần, hết hạn sau 5 phút; cấp phiên đăng nhập và cho phép kết thúc phiên. Hệ thống tự phân biệt sinh viên và thủ thư dựa trên danh sách email. | Must |
 | FR-AUTH-03 | Phân quyền | Phân biệt người dùng và thủ thư/quản lý; chặn thao tác trái quyền. | Must |
 | FR-AUTH-04 | Bảo vệ mã OTP | Mã OTP chỉ lưu dạng băm, dùng một lần, hết hạn sau 5 phút; hủy mã sau 5 lần nhập sai; giới hạn gửi lại một lần mỗi 60 giây; thông báo lỗi chung. Các ngưỡng là tạm thời đến khi nhóm rà soát bảo mật. | Must |
 | FR-AUTH-05 | Đăng nhập qua portal (tùy chọn) | Mặc định dùng OTP email. Chỉ bổ sung SSO/API portal sau khi có văn bản đồng ý, đầu mối kỹ thuật và phương thức tích hợp chính thức; không nhận hoặc lưu mật khẩu portal. | Could |
@@ -244,7 +244,7 @@ Mỗi yêu cầu được đánh mã để truy vết sang thiết kế và ki�
 | FR-OCC-03 | Tính chỗ trống | Khi sức chứa và số người ban đầu đã được xác nhận/cấu hình, tính max(0, sức chứa − số người ước tính); nếu cấu hình chưa được xác nhận, không hiển thị số chỗ trống như dữ liệu chính thức. | Must |
 | FR-OCC-04 | Hiển thị mật độ | Hiển thị số người ước tính, sức chứa, chỗ trống, mức độ đông và thời điểm cập nhật; khi sức chứa chưa được xác nhận, báo rõ dữ liệu đang chờ cấu hình. | Must |
 | FR-OCC-05 | Trạng thái nguồn | Cảnh báo dữ liệu lỗi thời hoặc nguồn đếm mất kết nối. | Must |
-| FR-OCC-06 | Khởi tạo số người | Khi bắt đầu mỗi phiên đếm, người vận hành ghi số người đang có mặt sau khi kiểm tra khu vực; nếu không xác định được số ban đầu thì không công bố số chỗ trống/mức đông chính thức cho đến khi được hiệu chỉnh. | Must |
+| FR-OCC-06 | Khởi tạo số người | Nếu phòng chưa có phiên đang hoạt động, tự tạo phiên với mốc 0 khi nhận sự kiện CV online đầu tiên; giả định phòng trống lúc bắt đầu. Nếu phòng đã có người hoặc số đếm bị lệch, người vận hành được phép hiệu chỉnh bằng số người thực tế; không công bố số chỗ trống/mức đông chính thức khi baseline chưa đáng tin cậy. | Must |
 | FR-ROOM-01 | Loại không gian | Mỗi phòng có loại free_area (khu tự học tự do) hoặc topic_room (phòng chuyên đề). Khu tự học tự do chỉ xem, không đặt chỗ; hệ thống từ chối yêu cầu đặt chỗ cho free_area. | Must |
 | FR-SITE-01 | Nhiều cơ sở | Mỗi phòng thuộc một cơ sở (CS1 hoặc CS3); giao diện và API lọc theo cơ sở; dashboard xem theo từng cơ sở và tổng hợp. | Must |
 | FR-SITE-02 | Triển khai tại hai cơ sở | Cấu hình riêng cho từng cơ sở (camera, đường ảo, sức chứa, nguồn dữ liệu); mỗi cơ sở có máy xử lý CV/AI gửi dữ liệu về backend chung. | Should |
@@ -308,7 +308,7 @@ Mỗi yêu cầu được đánh mã để truy vết sang thiết kế và ki�
 | Booking | booking_id, user_id, room_id, start_time, end_time, participant_count, status, created_at, checkin_at | Lượt đặt phòng; participant_count kiểm tra giới hạn nhóm tạm thời. |
 | CheckIn | checkin_id, booking_id, checkin_time, method, status | Kết quả check-in. |
 | CountEvent | event_id, room_id, direction, event_time, received_at, source | Sự kiện vào/ra. |
-| AuditLog | log_id, actor_id, action, created_at, detail | Nhật ký thao tác quản trị nếu cần. |
+| AuditLog | log_id, actor_id, action, created_at, detail | Nhật ký thao tác quản trị và check-in thủ công, gồm tác nhân, đối tượng, thay đổi trạng thái và thời điểm. |
 
 ### 6.2. Quy tắc nghiệp vụ
 
@@ -328,7 +328,7 @@ Mỗi yêu cầu được đánh mã để truy vết sang thiết kế và ki�
 | BR-12 | Khi dữ liệu lỗi thời/mất kết nối, giao diện phải hiển thị cảnh báo. |
 | BR-13 | Mỗi bản ghi đếm có phòng, thời điểm và nguồn; sự kiện trùng phải được khử theo event_id hoặc (session_id, frame_index). Không cộng counter tích lũy qua các frame. |
 | BR-14 | Chỉ phòng chuyên đề được đặt chỗ; khu tự học tự do không nhận đặt chỗ. |
-| BR-15 | Mã OTP 6 số tạm có hiệu lực 5 phút, chỉ dùng một lần, chỉ lưu dạng băm; mã bị hủy sau 5 lần nhập sai và chỉ cho gửi lại sau 60 giây. |
+| BR-15 | Mã OTP 6 số tạm có hiệu lực 5 phút, chỉ dùng một lần, chỉ lưu dạng băm; mã bị hủy sau 5 lần nhập sai và chỉ cho gửi lại sau 60 giây. Áp dụng cho cả sinh viên và thủ thư. |
 | BR-16 | Mặc định dùng OTP email; không nhận/lưu mật khẩu portal. Chỉ tích hợp SSO/API chính thức sau khi có văn bản đồng ý và đầu mối kỹ thuật của trường. |
 | BR-17 | Mỗi phòng thuộc đúng một cơ sở; số đếm và đặt chỗ được tính riêng theo từng phòng và cơ sở. |
 | BR-18 | Tạm giới hạn nhóm 2–6 người và một lượt đặt/người/ngày; thư viện phải xác nhận sức chứa nhóm và giới hạn vận hành trước khi dùng thật. |
@@ -337,7 +337,7 @@ Mỗi yêu cầu được đánh mã để truy vết sang thiết kế và ki�
 | BR-21 | Số người ban đầu/hiệu chỉnh phải lưu thành bản ghi riêng có phiên, người thực hiện, thời gian, giá trị trước/sau và lý do; không sửa/xóa sự kiện CV thô hoặc lịch sử đã ghi. Mỗi phiên mới cần số ban đầu mới. |
 | BR-22 | Không lưu video. Thời hạn tạm: số đếm tổng hợp tối đa 90 ngày sau đánh giá; dữ liệu đặt phòng có thể nhận diện người dùng xóa/ẩn danh trong 30 ngày sau khi kết thúc dự án; chỉ vai trò được cấp quyền mới truy cập. Chờ phê duyệt quyền riêng tư. |
 | BR-23 | Mức đông tạm tính theo tỷ lệ số người ước tính/sức chứa: thấp ≤50%, trung bình >50% và <80%, đông ≥80%; nếu thiếu sức chứa đã xác nhận hoặc số đếm ban đầu hợp lệ thì hiển thị chưa đủ dữ liệu. |
-| BR-24 | Mỗi phiên đếm bắt đầu bằng số người do người vận hành kiểm tra và nhập. Khi không thể xác định số ban đầu, không trình bày số chỗ trống/mức đông như giá trị chính thức; mọi hiệu chỉnh sau đó phải truy vết được và không thay đổi dữ liệu CV thô. |
+| BR-24 | Phiên tự động bắt đầu với N0=0 khi có sự kiện CV online đầu tiên và chỉ chính xác nếu phòng trống lúc đó. Nếu không chắc phòng trống hoặc số đếm bị lệch, người vận hành phải kiểm tra và hiệu chỉnh số thực tế; không trình bày số chỗ trống/mức đông như giá trị chính thức khi baseline chưa đáng tin cậy. Hiệu chỉnh không thay đổi dữ liệu CV thô. |
 
 ### 6.3. Giới hạn diễn giải số chỗ trống
 
@@ -355,7 +355,7 @@ Camera đếm người trong vùng quan sát không trực tiếp xác định g
 | UC-06 | Đếm qua đường ảo | CV/AI | Khung hình → YOLOv8n → ByteTrack → phát hiện cắt đường ảo → sự kiện vào/ra → gửi backend. | Ghi log/báo trạng thái nếu camera hoặc xử lý lỗi. |
 | UC-07 | Khởi chạy hệ thống | Nhóm vận hành | Chuẩn bị biến môi trường → chạy Docker Compose → kiểm tra dịch vụ → mở website. | Log hỗ trợ chẩn đoán; dữ liệu volume còn sau restart. |
 | UC-08 | Đăng nhập bằng OTP | Sinh viên/Thủ thư | Nhập email → kiểm tra email được phép → gửi mã 6 số → nhập mã → xác minh → tạo hồ sơ nếu lần đầu → cấp phiên. | Email không được phép, mã sai hoặc hết hạn, quá số lần thử, xin mã quá thường xuyên: từ chối với thông báo chung. |
-| UC-09 | Khởi tạo phiên đếm | Người vận hành | Kiểm tra khu vực → nhập số người đang có mặt → bắt đầu phiên → hệ thống tính tiếp từ số ban đầu và sự kiện vào/ra hợp lệ. | Nếu không có số ban đầu đáng tin cậy, hệ thống báo chưa đủ dữ liệu và không công bố chỗ trống/mức đông chính thức. |
+| UC-09 | Tự động khởi tạo phiên đếm | CV/AI; người vận hành khi cần hiệu chỉnh | Khi chưa có phiên đang hoạt động, sự kiện CV online đầu tiên tự tạo phiên N0=0; tiếp tục cộng/trừ các sự kiện vào/ra hợp lệ. Người vận hành có thể nhập số thực tế để hiệu chỉnh. | N0=0 chỉ đúng nếu phòng trống khi bắt đầu; nếu không xác nhận được baseline, không công bố chỗ trống/mức đông chính thức. |
 
 ## 8. Kiểm thử và tiêu chí nghiệm thu
 
@@ -383,7 +383,7 @@ Camera đếm người trong vùng quan sát không trực tiếp xác định g
 | TC-20 | Chỗ trống và mức đông chưa cấu hình | Không có sức chứa/số ban đầu đã xác nhận thì UI báo chưa đủ dữ liệu, không hiển thị giá trị giả. |
 | TC-21 | Thời hạn lưu | Kiểm tra video không được lưu; số đếm và dữ liệu định danh bị xóa/ẩn danh theo thời hạn tạm sau khi có phê duyệt. |
 | TC-22 | Hợp đồng CV | Schema v1.0 được kiểm tra; bản ghi trùng bị khử; không cộng counter tích lũy từng frame; kiểm thử UTC có múi giờ. |
-| TC-23 | Khởi tạo phiên đếm | Người vận hành ghi số người thực tế sau khi kiểm tra; phiên mới yêu cầu số ban đầu mới; thiếu số ban đầu thì UI báo chưa đủ dữ liệu và không công bố chỗ trống/mức đông chính thức. |
+| TC-23 | Tự động khởi tạo phiên đếm | Sự kiện CV online đầu tiên khi chưa có phiên tạo phiên N0=0 và được tính đúng một lần; sự kiện cũ trước phiên bị từ chối; người vận hành có thể hiệu chỉnh khi phòng không trống hoặc số đếm lệch. |
 | TC-24 | Truy cập thử nghiệm | Người thử ngoài nhóm truy cập trước qua cùng Wi-Fi; chỉ mở đường hầm/hosting sau khi Uyên phê duyệt, có xác thực và giới hạn truy cập. |
 
 ### 8.1. Chỉ tiêu đánh giá thực nghiệm
@@ -496,7 +496,7 @@ Phân nhóm đầu mối cần trả lời/xác nhận (một số mục cần p
 | --- | --- | --- | --- | --- | --- |
 | Q-01 (P0). Trường có cấp Portal/SSO/API không; quy tắc OTP email nào dùng nếu chưa có? | MVP dùng OTP email; tạm: 6 chữ số, hạn 5 phút, tối đa 5 lần nhập sai, gửi lại sau 60 giây, chỉ email trong danh sách cho phép. Chỉ làm SSO/API khi có văn bản đồng ý và đầu mối kỹ thuật. Hệ quả: không lệ thuộc hệ thống trường, nhưng người dùng phải truy cập email. | UYÊN BÁO ĐÃ XÁC NHẬN — chưa có câu trả lời gốc/đầu mối CNTT nhà trường trong repo; không ghi nhận là trường đã xác nhận trực tiếp. | Vũ Nguyễn Nhã Uyên (báo đã xác nhận); đầu mối CNTT nhà trường chưa được nêu. | 10/11/2026 (Uyên xác nhận) | FR-AUTH-01–05; BR-15–16; NFR-SEC-01 |
 | Q-02. Ai được thêm, sửa hoặc ngừng sử dụng phòng? | Thủ thư/đại diện thư viện xác nhận danh mục và sức chứa; chỉ tài khoản quản trị được Uyên phân quyền mới được cập nhật hệ thống thử nghiệm. Lưu nhật ký và ngừng sử dụng bằng trạng thái, không xóa cứng. Hệ quả: giảm sửa sai/trái quyền và giữ lịch sử đặt phòng. | UYÊN BÁO ĐÃ XÁC NHẬN — người có thẩm quyền phía thư viện chưa được nêu trong repo. | Vũ Nguyễn Nhã Uyên (báo đã xác nhận); đại diện thư viện chưa được chỉ định. | 10/11/2026 (Uyên xác nhận) | FR-ADMIN-01; BR-09–10, BR-20 |
-| Q-03 (P0). Danh mục phòng, sức chứa, số cửa tại CS1/CS3 và số người ban đầu được xác định thế nào? | Thư viện xác nhận danh mục/sức chứa/số cửa trước triển khai. Mỗi phiên thử, người vận hành kiểm tra khu vực và nhập số người thực tế ban đầu; nếu không có số đáng tin cậy thì không công bố chỗ trống/mức đông chính thức. Hệ quả: số liệu có nguồn gốc rõ ràng, nhưng phải kiểm tra thủ công mỗi phiên; dữ liệu thư viện chỉ dùng sau khi được xác nhận. | UYÊN DUYỆT GIÁ TRỊ TẠM CHO NỘI BỘ — email thư viện hoãn đến trước triển khai tại thư viện; chưa có số liệu thật. | Vũ Nguyễn Nhã Uyên (duyệt nội bộ); người vận hành ghi số ban đầu; đại diện thư viện cần xác nhận sức chứa trước triển khai. | 10/11/2026 (duyệt nội bộ) | FR-OCC-03–06; FR-SITE-01–02; FR-ADMIN-01; BR-01–02, BR-17, BR-21, BR-23–24 |
+| Q-03 (P0). Danh mục phòng, sức chứa, số cửa tại CS1/CS3 và số người ban đầu được xác định thế nào? | Thư viện xác nhận danh mục/sức chứa/số cửa trước triển khai. Quyết định ban đầu yêu cầu nhập N0 mỗi phiên; luồng tự động mới theo FR-OCC-06/BR-24 thay thế bước đó: phiên tự mở N0=0 ở event CV online đầu tiên, giả định phòng trống; người vận hành hiệu chỉnh nếu không chắc baseline. | UYÊN DUYỆT GIÁ TRỊ TẠM CHO NỘI BỘ — email thư viện hoãn đến trước triển khai tại thư viện; chưa có số liệu thật. | Vũ Nguyễn Nhã Uyên (duyệt nội bộ); đại diện thư viện cần xác nhận sức chứa trước triển khai. | 10/11/2026 (quyết định ban đầu; lựa chọn tự động cập nhật trong hội thoại hiện tại, ngày chưa ghi) | FR-OCC-03–06; FR-SITE-01–02; FR-ADMIN-01; BR-01–02, BR-17, BR-21, BR-23–24 |
 | Q-04 (P0). Thời lượng, thời gian đặt trước, khoảng cách, sĩ số và giới hạn lượt đặt? | Tạm: mỗi lượt 30–120 phút, đặt trước tối đa 7 ngày, cách lượt kế tiếp 15 phút, nhóm 2–6 người, một lượt/người/ngày. Hệ quả: quy tắc dễ kiểm thử nhưng có thể không phù hợp quy trình vận hành hoặc sức chứa thực tế; cấu hình phải đổi được. | UYÊN DUYỆT GIÁ TRỊ TẠM CHO NỘI BỘ — email thư viện hoãn đến trước triển khai; chưa phải chính sách vận hành. | Vũ Nguyễn Nhã Uyên (duyệt nội bộ); đại diện thư viện cần xác nhận trước triển khai. | 10/11/2026 (duyệt nội bộ) | FR-BOOK-02–04; BR-03–04, BR-18 |
 | Q-05 (P0). Hủy đặt phòng và thời hạn hủy? | Tạm cho người dùng hủy trước giờ bắt đầu ít nhất 30 phút; sau thời điểm đó chuyển thủ thư xử lý ngoại lệ. Hệ quả: giải phóng phòng sớm, nhưng có thể không phù hợp quy định thư viện. | UYÊN DUYỆT GIÁ TRỊ TẠM CHO NỘI BỘ — email thư viện hoãn đến trước triển khai; chỉ áp dụng cho kiểm thử. | Vũ Nguyễn Nhã Uyên (duyệt nội bộ); đại diện thư viện cần xác nhận trước triển khai. | 10/11/2026 (duyệt nội bộ) | FR-BOOK-06; BR-19 |
 | Q-06 (P0). Chờ bao lâu trước khi đánh dấu no-show và nhả phòng? | Tạm chờ 15 phút sau giờ bắt đầu; sau đó đánh dấu no-show và giải phóng phần thời gian còn lại. Hệ quả: hạn chế giữ phòng không sử dụng nhưng có thể ảnh hưởng người đến trễ; thời gian phải cấu hình được. | UYÊN DUYỆT GIÁ TRỊ TẠM CHO NỘI BỘ — email thư viện hoãn đến trước triển khai; không tự nhả phòng tại thư viện trước xác nhận. | Vũ Nguyễn Nhã Uyên (duyệt nội bộ); đại diện thư viện cần xác nhận trước triển khai. | 10/11/2026 (duyệt nội bộ) | FR-BOOK-07; FR-CHK-02; BR-05–08 |

@@ -18,10 +18,33 @@ Không tự chuyển sang dữ liệu mẫu khi API lỗi. Trang đăng nhập g
 | Vé QR một lần và hạn dùng do máy chủ cấp | `POST /bookings/{id}/check-in-token` |
 | Check-in sinh viên/thủ thư | `POST /check-in`, `POST /check-in/librarian` |
 | Thủ thư khởi tạo số đếm thực tế | `POST /occupancy/rooms/{id}/counting-sessions` |
+| Lịch bận phòng trong trang chi tiết (ngày UTC) | `GET /rooms/{id}/availability` |
+| Thủ thư xem, lọc, phân trang lượt đặt | `GET /admin/bookings` |
+| Thủ thư hủy ngoại lệ, có lý do | `POST /admin/bookings/{id}/cancel` |
+| Thủ thư tạo/sửa sức chứa, đóng/bảo trì phòng | `POST /rooms`, `PATCH /rooms/{id}` |
+| Thủ thư xem và lọc nhật ký chỉnh sửa | `GET /admin/audit-logs` |
 
 Các đường dẫn trong bảng có tiền tố `/api/v1`. Token chỉ gửi trong header
 `Authorization: Bearer ...`; API xác định người sở hữu từ phiên đăng nhập,
 không tin ID người dùng do trình duyệt cung cấp.
+
+Các trang `/librarian/bookings`, `/librarian/checkin`, `/librarian/reports` và
+`/admin/rooms` dành cho tài khoản nhân viên có role `librarian`, bao gồm thao
+tác check-in thủ công. Backend kiểm tra quyền ở từng request.
+API danh sách phòng hiện chỉ trả phòng đang hoạt động; giao diện không giả
+lập một danh sách đầy đủ các phòng đóng/bảo trì. Phòng vừa chỉnh vẫn được giữ
+trong phiên trang quản lý để có thể mở lại.
+
+`POST /cv/events` và `POST /cv/count-records` là luồng ingest từ dịch vụ CV,
+không phải thao tác của web. Không đưa khóa ingest vào frontend hoặc gửi số
+đếm giả để làm đẹp trang tổng quan. API chi tiết lượt đặt `GET /bookings/{id}`
+vẫn có sẵn; lịch của web dùng dữ liệu đầy đủ từ `GET /bookings`.
+
+Quy định hiện tại: nhóm mới tối thiểu 7 người, tối đa theo sức chứa phòng;
+giao diện đặt ca kết thúc muộn nhất 19:00. CS1 có hai khu tự học 60 chỗ
+và hai phòng chuyên đề 12/10 chỗ; CS3 có một khu tự học 100 chỗ.
+Các thay đổi dữ liệu/ràng buộc được lưu tại migration `019`–`021`; không
+chạy lại seed cũ vì có thể ghi đè cấu hình đang dùng.
 
 MSSV trong hồ sơ là thông tin tự khai, không phải xác minh từ Portal.
 Không cho phép tự sửa email hoặc vai trò. Tỷ lệ tham gia tính từ lượt
@@ -68,6 +91,30 @@ không gửi email thật và không tạo lượt đặt thử trong database �
 Kiểm tra thủ công bằng tài khoản UTH của bạn để xác nhận SMTP gửi OTP thật.
 Không dùng OTP cố định cho sinh viên hoặc bật mock để che lỗi kết nối.
 
-Camera/CV cần gửi sự kiện thật và phòng phải có phiên đếm, sức chứa đã xác nhận.
-Chưa đủ điều kiện thì hiển thị chưa có dữ liệu, không tự đặt số người là 0.
-Thủ thư có thể bắt đầu phiên đếm từ trang xác minh check-in.
+Khi chưa có phiên đang hoạt động, sự kiện CV online đầu tiên tự tạo phiên N0=0
+và được tính vào occupancy. Cách này giả định phòng trống lúc bắt đầu; nếu phòng
+đã có người hoặc số đếm bị lệch, thủ thư có thể hiệu chỉnh tại trang check-in.
+Sức chứa chưa xác nhận hoặc baseline chưa đáng tin cậy thì không công bố số chỗ
+trống/mức đông chính thức.
+
+## Kiểm tra đồng bộ ngày 02/12/2026
+
+Đã cập nhật từ `origin/dev` tại `3ae8253`, giữ nguyên thay đổi giao diện
+và dữ liệu cục bộ. Không push lên remote.
+
+- Frontend: 176 test đạt; TypeScript và build đạt.
+- Nhóm backend cho các luồng web, quản lý lượt đặt/phòng, OTP, check-in,
+  phiên đếm và no-show: 197 đạt, 32 bỏ qua do thiếu môi trường tùy chọn.
+- Smoke test qua Docker/proxy cổng 3000: 9 kiểm tra đạt, bao gồm phản hồi
+  401 đúng dự kiến ở API cần đăng nhập.
+- Toàn bộ backend: 326 đạt, 24 lỗi, 40 bỏ qua. Đã chạy đối chiếu một bản
+  `origin/dev` sạch trong `.local`: cùng 24 lỗi, không phát sinh lỗi mới.
+  Các lỗi nằm ở test CV/count-event, occupancy và rooms cũ; một số fixture
+  không còn khớp schema/phiên đếm và cách cài dependency override hiện tại.
+- Lint toàn frontend còn lỗi `react-hooks/set-state-in-effect` có sẵn ở
+  Dashboard và trang quản lý lượt đặt. Các trang/API bổ sung được kiểm tra
+  riêng; không tắt quy tắc lint toàn dự án để che lỗi.
+
+Chưa kiểm tra gửi OTP bằng SMTP thật hoặc phát sinh sự kiện camera thật.
+Không tạo tài khoản admin, không đổi vai trò người dùng và không ghi lượt đặt
+thử vào database đang dùng để thực hiện các bài kiểm tra.

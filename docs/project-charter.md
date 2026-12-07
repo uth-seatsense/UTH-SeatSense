@@ -53,7 +53,7 @@ Trong phạm vi (In scope)
 
 • Phương án B (đã chốt): webcam laptop + YOLOv8 (bản nhẹ) + tracker (ByteTrack), đếm khi người cắt đường ảo.
 
-• Khi bắt đầu mỗi phiên đếm, người vận hành kiểm tra khu vực và nhập số người đang có mặt làm số ban đầu. Nếu không xác định được số ban đầu đáng tin cậy, hệ thống không công bố số chỗ trống/mức đông chính thức; mọi hiệu chỉnh được lưu riêng kèm người thực hiện, thời gian và lý do.
+• Khi chưa có phiên đang hoạt động, sự kiện CV online đầu tiên tự mở phiên với mốc 0; giả định phòng trống khi bắt đầu. Nếu phòng đã có người hoặc số đếm bị lệch, người vận hành hiệu chỉnh theo số thực tế; không công bố số chỗ trống/mức đông chính thức khi baseline chưa đáng tin cậy.
 
 • Ứng dụng Android native cho sinh viên (Kotlin, thử nghiệm bằng APK trực tiếp; đăng nhập OTP, xem chỗ trống khu tự học, đặt phòng chuyên đề, check-in QR) và web responsive (dashboard thủ thư, dùng qua trình duyệt); cùng dùng một backend; hỗ trợ hai cơ sở CS1 và CS3.
 
@@ -284,8 +284,9 @@ Ràng buộc
 | 18 | Mỗi phiên đếm bắt đầu bằng số người do người vận hành kiểm tra và nhập; nếu thiếu số ban đầu đáng tin cậy thì không công bố chỗ trống/mức đông chính thức; hiệu chỉnh được lưu riêng có truy vết | Không cộng dồn số liệu thiếu căn cứ và giữ được lịch sử kiểm toán |
 | 19 | Kiểm thử người ngoài nhóm ưu tiên cùng Wi-Fi; đường hầm/hosting chỉ dùng khi Uyên phê duyệt, có xác thực và giới hạn truy cập | Tránh mở hệ thống thử nghiệm công khai hoặc không kiểm soát |
 | 20 | Chốt Android native bằng Kotlin, phát hành thử nghiệm APK trực tiếp; iOS ngoài phạm vi | Khớp lựa chọn nhóm và tránh phụ thuộc cửa hàng ứng dụng |
+| 21 | Khi chưa có phiên, sự kiện CV online đầu tiên tự mở phiên N0=0 (giả định phòng trống); người vận hành hiệu chỉnh theo số thực tế nếu cần, không sửa dữ liệu CV thô | Đếm vào/ra tự động mà vẫn cho phép sửa sai lệch có kiểm soát |
 
-Các quyết định #18–#20 được Uyên duyệt cho phát triển/kiểm thử nội bộ ngày 10/11/2026; không thay thế phê duyệt của thư viện, nhà trường hoặc giáo viên hướng dẫn. Quyết định về sức chứa thực tế, vị trí webcam, thu thập dữ liệu và chính sách vận hành tại thư viện vẫn cần văn bản xác nhận trước khi triển khai.
+Các quyết định #18–#20 được Uyên duyệt cho phát triển/kiểm thử nội bộ ngày 10/11/2026. Quyết định #21 được chọn trong hội thoại hiện tại và thay thế cách bắt đầu thủ công của #18 cho luồng đếm tự động; ngày chưa được ghi nhận. Các quyết định này không thay thế phê duyệt của thư viện, nhà trường hoặc giáo viên hướng dẫn. Quyết định về sức chứa thực tế, vị trí webcam, thu thập dữ liệu và chính sách vận hành tại thư viện vẫn cần văn bản xác nhận trước khi triển khai.
 
 ## 18. Phê duyệt
 

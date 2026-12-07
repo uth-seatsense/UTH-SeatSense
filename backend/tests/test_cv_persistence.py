@@ -16,7 +16,7 @@ from sqlalchemy.engine import URL
 import psycopg
 from app.db.session import build_engine, build_session_factory
 from app.schemas.cv_count import CVCountInput
-from app.services.cv_count_service import CVCountService
+from app.services.cv_count_service import CVCountService, RoomNotFoundError
 from app.repositories.cv_count_repository import CVRecordConflict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,8 +75,8 @@ class PersistenceTests(unittest.TestCase):
             for _ in range(60):
                 try:
                     with psycopg.connect(host='127.0.0.1',port=port,user='postgres',password=password,dbname='postgres',connect_timeout=1,autocommit=True) as connection:
-                        for name in ['001_create_tables.sql','002_cv_count_records.sql']:
-                            connection.execute((ROOT/'database/init'/name).read_text(encoding='utf-8'))
+                        for migration in sorted((ROOT / 'database/init').glob('*.sql')):
+                            connection.execute(migration.read_text(encoding='utf-8-sig'))
                     break
                 except psycopg.OperationalError:
                     time.sleep(0.5)
@@ -105,10 +105,13 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(row.received_at.utcoffset().total_seconds(),0)
         self.assertEqual(self.service.latest(camera_id='cam-test').id,row.id)
         self.assertIsNone(self.service.latest(camera_id='missing'))
-        for code in ['unknown','1',None]:
-            saved = self.service.save(payload(room_id=code))
-            self.assertIsNone(saved.room_id)
-            self.assertEqual(saved.room_code,code)
+        for code in ['unknown', '1']:
+            with self.assertRaises(RoomNotFoundError):
+                self.service.save(payload(room_id=code))
+        saved = self.service.save(payload(room_id=None))
+        self.assertIsNone(saved.room_id)
+        self.assertIsNone(saved.room_code)
+        self.assertEqual(len(self.service.history()), 2)
 
     def test_retry_conflict_and_batch_rollback(self):
         original = payload()
@@ -126,11 +129,12 @@ class PersistenceTests(unittest.TestCase):
         older = self.service.save(payload(recorded_at='2026-10-29T23:59:00Z'))
         first = self.service.save(payload())
         second = self.service.save(payload())
-        self.service.save(payload(camera_id='other',room_id='unknown'))
+        self.service.save(payload(camera_id='other',room_id=None))
         self.assertEqual([r.id for r in self.service.history(camera_id='cam-test')],[second.id,first.id,older.id])
         self.assertEqual(self.service.history(camera_id='cam-test',limit=1,offset=1)[0].id,first.id)
         self.assertEqual(len(self.service.history(room_id=1)),3)
-        self.assertEqual(len(self.service.history(room_code='unknown')),1)
+        self.assertEqual(len(self.service.history(room_code='unknown')),0)
+        self.assertEqual(len(self.service.history(camera_id='other')),1)
         self.assertEqual(len(self.service.history(session_id=older.session_id)),1)
         start=datetime(2026,10,29,23,59,tzinfo=timezone.utc)
         end=datetime(2026,10,30,tzinfo=timezone.utc)
@@ -146,19 +150,30 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(rows[0].id,rows[1].id)
         self.assertEqual(len(self.service.history()),1)
 
-    def test_cv_example_and_unknown_room_retry(self):
+    def test_cv_example_rejected_until_room_is_registered_then_retry_is_idempotent(self):
         sample = json.loads((ROOT/'docs/examples/cv-count-v1.json').read_text(encoding='utf-8'))
+        with self.assertRaises(RoomNotFoundError):
+            self.service.save(sample)
+        self.assertEqual(self.service.history(), [])
+        with self.engine.begin() as connection:
+            room_id = connection.execute(text(
+                'INSERT INTO rooms(code,name,capacity) VALUES (:code,:name,40) RETURNING id'
+            ), dict(code=sample['room_id'], name='New room')).scalar_one()
         row = self.service.save(sample)
         self.assertEqual(row.people_count,sample['people_count'])
         self.assertEqual(row.estimated_occupancy,sample['estimated_occupancy'])
-        self.assertIsNone(row.room_id)
-        with self.engine.begin() as connection:
-            connection.execute(text('INSERT INTO rooms(code,name,capacity) VALUES (:code,:name,40)'),dict(code=sample['room_id'],name='New room'))
+        self.assertEqual(row.room_id, room_id)
         retry = self.service.save(sample)
         self.assertEqual(retry.id,row.id)
-        self.assertIsNone(retry.room_id)
+        self.assertEqual(retry.room_id, room_id)
+        self.assertEqual(len(self.service.history()), 1)
 
     def test_cli_save_and_history(self):
+        sample = json.loads((ROOT/'docs/examples/cv-count-v1.json').read_text(encoding='utf-8'))
+        with self.engine.begin() as connection:
+            connection.execute(text(
+                'INSERT INTO rooms(code,name,capacity) VALUES (:code,:name,40) ON CONFLICT (code) DO NOTHING'
+            ), dict(code=sample['room_id'], name='CLI room'))
         environment = dict(os.environ, DATABASE_URL=self.engine.url.render_as_string(hide_password=False))
         saved = subprocess.run([sys.executable,'-m','app.cv_store','save','../docs/examples/cv-count-v1.json'],
                                cwd=ROOT/'backend',env=environment,capture_output=True,text=True,timeout=30)

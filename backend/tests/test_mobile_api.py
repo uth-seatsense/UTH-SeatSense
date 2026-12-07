@@ -24,6 +24,7 @@ from main import app
 def api(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[tuple[TestClient, list[tuple[str, str]]], None, None]:
+    monkeypatch.setenv("CHECKIN_QR_SECRET", "test-only-checkin-signing-secret-at-least-32-bytes")
     engine = create_engine(
         "sqlite+pysqlite://",
         connect_args={"check_same_thread": False},
@@ -43,8 +44,8 @@ def api(
         smtp_from_email="noreply@uth.edu.vn",
     )
     sent_codes: list[tuple[str, str]] = []
-    app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[auth.get_settings] = lambda: settings
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+    monkeypatch.setitem(app.dependency_overrides, auth.get_settings, lambda: settings)
     app.state.test_engine = engine
     monkeypatch.setattr(
         auth,
@@ -71,7 +72,7 @@ def api(
                     code="T201",
                     name="Phòng chuyên đề",
                     room_type="group_study_room",
-                    capacity=6,
+                    capacity=12,
                     campus_id=campus.campus_id,
                 ),
             ]
@@ -82,7 +83,6 @@ def api(
         with TestClient(app) as client:
             yield client, sent_codes
     finally:
-        app.dependency_overrides.clear()
         del app.state.test_engine
         engine.dispose()
 
@@ -194,7 +194,7 @@ def test_room_booking_owner_limit_and_room_conflict(
         "room_id": 2,
         "starts_at": starts_at.isoformat(),
         "ends_at": ends_at.isoformat(),
-        "participant_count": 4,
+        "participant_count": 7,
     }
     created = client.post("/api/v1/bookings", json=payload, headers=owner_headers)
     assert created.status_code == 201
@@ -250,7 +250,7 @@ def test_qr_checkin_is_single_use(
             "room_id": 2,
             "starts_at": starts_at.isoformat(),
             "ends_at": ends_at.isoformat(),
-            "participant_count": 2,
+            "participant_count": 7,
         },
         headers=headers,
     )

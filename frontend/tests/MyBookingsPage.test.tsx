@@ -56,13 +56,34 @@ beforeEach(() => {
   vi.mocked(cancelBooking).mockResolvedValue(undefined);
 });
 describe("MyBookingsPage", () => {
+  it("copies the actual check-in token, not the display ticket number", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sao chép mã check-in" }, { timeout: 5000 }));
+    await screen.findByText("Đã sao chép mã check-in.");
+    expect(writeText).toHaveBeenCalledWith("test-token");
+    expect((screen.getByRole("textbox", { name: "Mã xác nhận nhận phòng" }) as HTMLTextAreaElement).value).toBe("test-token");
+  });
+
+  it("keeps the token selectable when automatic clipboard access fails", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("Clipboard denied")) },
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sao chép mã check-in" }, { timeout: 5000 }));
+    await screen.findByText(/Không thể sao chép tự động/);
+    expect((screen.getByRole("textbox", { name: "Mã xác nhận nhận phòng" }) as HTMLTextAreaElement).value).toBe("test-token");
+  });
+
   it("shows booking statuses and an active QR", async () => {
     mount();
     expect(
       await screen.findByRole("img", { name: "Mã QR check-in" }),
     ).toBeTruthy();
     expect(screen.getAllByText("Đã check-in").length).toBeGreaterThan(0);
-    expect(screen.getByText("Không đến (no-show)")).toBeTruthy();
+    expect(screen.getByText("Không đến")).toBeTruthy();
     expect(screen.getAllByText("Đã hủy").length).toBeGreaterThan(0);
   });
   it("enforces the exact 30-minute boundary", () => {

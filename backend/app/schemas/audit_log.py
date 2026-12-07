@@ -9,6 +9,7 @@ class AuditLogRead(BaseModel):
 
     log_id: int
     actor_id: int | None
+    actor_name: str | None = None
     action: str
     entity_type: str | None
     entity_id: int | None

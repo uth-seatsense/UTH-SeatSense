@@ -40,7 +40,7 @@ PROTECTED = [
 ]
 
 
-def headers(token="admin"):
+def headers(token="librarian1"):
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -87,13 +87,17 @@ def api(request):
             db.execute(text(
                 "SELECT setval(pg_get_serial_sequence('rooms', 'id'), 2, true)"
             ))
-        for identity, role in enumerate(
-            ["admin", "librarian", "student", "unknown", "inactive"], start=1
-        ):
+        users = [
+            ("librarian1", "librarian", True),
+            ("librarian2", "librarian", True),
+            ("student", "student", True),
+            ("unknown", "unknown", True),
+            ("inactive", "librarian", False),
+        ]
+        for identity, (name, role, is_active) in enumerate(users, start=1):
             db.add(User(
-                user_id=identity, display_name=role, email=f"{role}@example.test",
-                role="admin" if role == "inactive" else role,
-                is_active=role != "inactive", created_at=now, updated_at=now,
+                user_id=identity, display_name=name, email=f"{name}@example.test",
+                role=role, is_active=is_active, created_at=now, updated_at=now,
             ))
         db.add_all([
             Room(id=1, code="TOPIC-90", name="Topic room", capacity=12,
@@ -102,9 +106,7 @@ def api(request):
                  room_type="free_area", campus_id=3, status="active", is_active=True),
         ])
         db.flush()
-        for identity, token in enumerate(
-            ["admin", "librarian", "student", "unknown", "inactive"], start=1
-        ):
+        for identity, (token, _, _) in enumerate(users, start=1):
             db.add(AuthSession(
                 user_id=identity, token_hash=sha256(token.encode()).hexdigest(),
                 created_at=now, expires_at=now + timedelta(hours=1),
@@ -164,12 +166,19 @@ def test_disallowed_roles(api, method, path, body, token):
     assert_no_changes(factory)
 
 
-@pytest.mark.parametrize("method,path,body", PROTECTED[:2])
-def test_librarian_cannot_write(api, method, path, body):
+@pytest.mark.parametrize(
+    "method,path,body,status",
+    [
+        ("POST", ROOMS, PAYLOAD, 201),
+        ("PATCH", f"{ROOMS}/1", {"capacity": 20}, 200),
+    ],
+)
+def test_librarian_accounts_can_manage_rooms(api, method, path, body, status):
     client, factory = api
-    response = client.request(method, path, json=body, headers=headers("librarian"))
-    assert response.status_code == 403, response.text
-    assert_no_changes(factory)
+    response = client.request(method, path, json=body, headers=headers())
+    assert response.status_code == status, response.text
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(AuditLog)) == 1
 
 
 @pytest.mark.parametrize("room_type", ["free_area", "topic_room"])
@@ -189,6 +198,7 @@ def test_create_and_audit(api, room_type, campus_code):
     assert client.get(f"{ROOMS}/{room['id']}").status_code == 200
     log = client.get(AUDIT, headers=headers()).json()["items"][0]
     assert log["actor_id"] == 1
+    assert log["actor_name"] == "librarian1"
     assert log["entity_type"] == "room" and log["entity_id"] == room["id"]
     assert log["action"] == "create_room"
     assert log["changes"] == {"before": None, "after": room}
@@ -205,7 +215,7 @@ def test_create_and_audit(api, room_type, campus_code):
     ("campus_code", "CS2"), ("campus_code", None),
     ("capacity", 0), ("capacity", -1), ("capacity", True),
     ("capacity", 1.5), ("capacity", "12"), ("capacity", 2_147_483_648),
-    ("capacity", None), ("role", "admin"), ("is_active", True),
+    ("capacity", None), ("role", "librarian"), ("is_active", True),
 ])
 def test_invalid_create(api, field, value):
     client, factory = api
@@ -242,7 +252,7 @@ def test_created_room_obeys_booking_type_rule(api, room_type, expected):
     response = client.post(
         "/api/v1/bookings", headers=headers("student"),
         json={
-            "room_id": room["id"], "participant_count": 2,
+            "room_id": room["id"], "participant_count": 7,
             "starts_at": start.isoformat(),
             "ends_at": (start + timedelta(hours=1)).isoformat(),
         },
@@ -410,28 +420,33 @@ def test_capacity_changes_only_future_calculations_not_saved_snapshots(api):
         assert db.scalar(select(func.count()).select_from(OccupancyRecord)) == 1
 
 
-@pytest.mark.parametrize("token", ["admin", "librarian"])
-def test_audit_pagination_filter_and_stable_order(api, token):
+def test_audit_pagination_filter_and_stable_order(api):
     client, factory = api
     now = datetime.now(timezone.utc)
     with factory.begin() as db:
+        db.add(Booking(
+            booking_id=1, room_id=1, user_id=3, status="cancelled",
+            participant_count=7, start_time=now,
+            end_time=now + timedelta(hours=1), created_at=now, updated_at=now,
+        ))
         for entity_type, entity_id in [("room", 1), ("room", 2), ("booking", 1), ("room", 1)]:
             db.add(AuditLog(
                 actor_id=1, entity_type=entity_type, entity_id=entity_id,
                 action="update_room" if entity_type == "room" else "create_booking",
                 changes={"before": None, "after": {}}, created_at=now,
             ))
-    result = client.get(AUDIT, headers=headers(token), params={"limit": 2, "offset": 1})
+    result = client.get(AUDIT, headers=headers(), params={"limit": 2, "offset": 1})
     assert result.status_code == 200, result.text
     assert result.json()["total"] == 4
     assert [log["log_id"] for log in result.json()["items"]] == [3, 2]
     filtered = client.get(
-        AUDIT, headers=headers(token), params={"room_id": 1, "limit": 1, "offset": 1}
+        AUDIT, headers=headers(), params={"room_id": 1, "limit": 1, "offset": 1}
     ).json()
-    assert filtered["total"] == 2 and filtered["items"][0]["log_id"] == 1
+    assert filtered["total"] == 3 and filtered["items"][0]["log_id"] == 3
+    assert filtered["items"][0]["entity_type"] == "booking"
     assert filtered["limit"] == 1 and filtered["offset"] == 1
-    assert client.get(AUDIT, headers=headers(token), params={"room_id": 999}).json()["total"] == 0
-    assert client.get(AUDIT, headers=headers(token), params={"offset": 100}).json()["items"] == []
+    assert client.get(AUDIT, headers=headers(), params={"room_id": 999}).json()["total"] == 0
+    assert client.get(AUDIT, headers=headers(), params={"offset": 100}).json()["items"] == []
 
 
 @pytest.mark.parametrize("params", [

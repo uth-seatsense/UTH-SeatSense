@@ -34,7 +34,7 @@ def booking_api(monkeypatch):
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_current_user] = lambda: user
     start = (datetime.now(timezone.utc) + timedelta(days=2)).replace(hour=8, minute=0, second=0, microsecond=0)
-    payload = {"room_id": 1, "starts_at": start.isoformat(), "ends_at": (start + timedelta(hours=1)).isoformat(), "participant_count": 2, "student_code": "00123456789", "purpose": "research"}
+    payload = {"room_id": 1, "starts_at": start.isoformat(), "ends_at": (start + timedelta(hours=1)).isoformat(), "participant_count": 7, "student_code": "00123456789", "purpose": "research"}
     try:
         with TestClient(app) as client:
             yield client, sessions, payload

@@ -5,6 +5,7 @@ import {
   getOccupancyLevel,
 } from "../components/OccupancyBadge";
 import StaleWarning from "../components/StaleWarning";
+import RoomAvailability from "../components/RoomAvailability.tsx";
 import { useOccupancyPolling } from "../hooks/useOccupancyPolling";
 import {
   getRoomDetails,
@@ -55,6 +56,7 @@ function getStaleStatus(
 }
 
 function RoomOccupancyView({ room }: { room: RoomDetailSnapshot }) {
+  const [showAvailability, setShowAvailability] = useState(false);
   const fetchSnapshot = useCallback(
     (signal: AbortSignal) => getRoomOccupancyDetail(room.id, { signal }),
     [room.id],
@@ -147,6 +149,15 @@ function RoomOccupancyView({ room }: { room: RoomDetailSnapshot }) {
         </section>
       )}
 
+      {room.room_type === "topic_room" && (
+        <>
+          <button className="button button--quiet" type="button" aria-expanded={showAvailability}
+            onClick={() => setShowAvailability((value) => !value)}>
+            {showAvailability ? "Ẩn lịch phòng" : "Xem lịch phòng đã đặt"}
+          </button>
+          {showAvailability && <RoomAvailability roomId={room.id} />}
+        </>
+      )}
       <Link className="room-detail-back" to="/rooms">
         Quay lại danh sách phòng
       </Link>

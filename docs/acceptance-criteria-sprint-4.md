@@ -8,8 +8,10 @@ dev chỉ được ghi nhận sau khi cập nhật issue và có comment thực 
 ## Các điểm phải thống nhất trong Jira trước khi đóng task
 
 1. **SEAT-54 — số ban đầu:** công thức SRS là
-   `max(0, N0 + tổng IN − tổng OUT)`. Chỉ dùng `tổng IN − tổng OUT` khi
-   `N0 = 0` đã được người vận hành kiểm tra và ghi nhận; không tự mặc định N0.
+   `max(0, N0 + tổng IN − tổng OUT)`. Thiết kế hiện tại tự mở phiên N0=0 ở
+   event CV online đầu tiên nếu phòng chưa có phiên; giả định phòng trống.
+   Nếu không chắc baseline hoặc phòng đã có người, phải hiệu chỉnh và không
+   công bố chỗ trống/mức đông chính thức. Cập nhật Jira để phản ánh thay đổi này.
 2. **SEAT-56 — không có occupancy:** task nêu 503 khi chưa có dữ liệu, còn
    SRS yêu cầu giao diện báo chưa đủ dữ liệu và API contract cũ dùng 404.
    Phân biệt phòng không tồn tại (404), occupancy chưa khởi tạo (mã lỗi nghiệp

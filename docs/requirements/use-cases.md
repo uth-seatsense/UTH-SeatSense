@@ -395,34 +395,35 @@ graph TB
 
 ---
 
-# UC-09: Khởi tạo phiên đếm
+# UC-09: Tự động khởi tạo phiên đếm
 
-**Mã:** UC-09 | **Tác nhân:** Người vận hành được phân quyền | **Ưu tiên:** Must
+**Mã:** UC-09 | **Tác nhân:** CV/AI; người vận hành khi cần hiệu chỉnh | **Ưu tiên:** Must
 
 ### Tiền điều kiện
-- Người vận hành đã đăng nhập và có quyền khởi tạo/hiệu chỉnh occupancy.
+- CV đã được cấu hình gửi sự kiện cho phòng.
 - Phòng và cơ sở đã được xác minh; sức chứa đã được xác nhận nếu cần công bố
   chỗ trống hoặc mức đông.
-- Chưa có phiên đếm đang hoạt động cho cùng nguồn/phòng.
 
 ### Hậu điều kiện
-- Phiên mới được lưu với `session_id`, phòng, N0, người vận hành và thời điểm.
-- Các sự kiện IN/OUT tiếp theo được gắn với phiên; bản ghi CV thô không bị sửa.
-- Nếu không xác định được N0, không tạo occupancy chính thức và UI báo chưa
-  đủ dữ liệu.
+- Khi chưa có phiên đang hoạt động, sự kiện CV online đầu tiên tạo phiên với
+  N0=0, thời điểm bắt đầu lấy từ sự kiện và `started_by` để trống (tạo tự động).
+- Sự kiện IN/OUT được áp dụng đúng một lần; bản ghi CV thô không bị sửa.
+- N0=0 chỉ đáng tin cậy nếu phòng trống khi bắt đầu; có thể hiệu chỉnh thủ công
+  bằng số người thực tế.
 
 ### Luồng chính
-1. Người vận hành mở chức năng khởi tạo phiên đếm.
-2. Hệ thống kiểm tra quyền, phòng, cơ sở, thiết bị và trạng thái phiên hiện tại.
-3. Người vận hành kiểm tra khu vực, đếm số người có mặt và nhập N0.
-4. Hệ thống xác thực N0 không âm, lưu phiên và bản ghi N0 kèm người nhập/
-   thời gian.
-5. Hệ thống bắt đầu nhận event của phiên và cung cấp trạng thái occupancy.
+1. CV phát hiện người cắt đường ảo và gửi sự kiện online đầu tiên cho phòng.
+2. Backend khóa phòng, kiểm tra trạng thái phiên và tự tạo phiên N0=0 nếu chưa
+   có phiên đang hoạt động.
+3. Backend lưu sự kiện đúng một lần, tính occupancy và cung cấp trạng thái.
+4. Nếu phòng không trống lúc bắt đầu hoặc số đếm bị lệch, người vận hành có
+   quyền kiểm đếm và mở phiên mới với số thực tế.
 
 ### Luồng thay thế
-- **A1:** Người dùng không có quyền → từ chối, không tạo phiên.
-- **A2:** Không xác định được N0 hoặc sức chứa chưa xác nhận → không công bố
-  số chỗ trống/mức đông chính thức; ghi trạng thái chưa đủ dữ liệu.
+- **A1:** Sự kiện đến trễ trước thời điểm kết thúc phiên cũ → từ chối, không
+  thay đổi occupancy.
+- **A2:** Phòng không được xác nhận là trống hoặc sức chứa chưa xác nhận →
+  không công bố số chỗ trống/mức đông chính thức; yêu cầu hiệu chỉnh/cấu hình.
 - **A3:** Phòng/thiết bị chưa được ánh xạ hoặc đã có phiên mở → báo lỗi cụ thể,
   không tạo phiên thứ hai.
 - **A4:** Hiệu chỉnh sau khi bắt đầu → yêu cầu lý do, ghi giá trị trước/sau,

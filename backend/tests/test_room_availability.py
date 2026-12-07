@@ -64,9 +64,9 @@ def context(request):
         db.add(User(user_id=2, email="other84@example.edu", display_name="Other",
                     password_hash="x", role="student", is_active=True))
         db.add_all([
-            Room(id=1, code="T1", name="Topic", room_type="topic_room", capacity=6),
+            Room(id=1, code="T1", name="Topic", room_type="topic_room", capacity=12),
             Room(id=2, code="F1", name="Free", room_type="free_area", capacity=30),
-            Room(id=3, code="T2", name="Other", room_type="topic_room", capacity=6),
+            Room(id=3, code="T2", name="Other", room_type="topic_room", capacity=12),
         ])
         db.commit()
         user_id = user.user_id
@@ -199,7 +199,7 @@ def test_create_cancel_roundtrip(context):
     client, _, _, start = context
     payload = {"room_id": 1, "starts_at": start.isoformat(),
                "ends_at": (start + timedelta(hours=1)).isoformat(),
-               "participant_count": 2}
+               "participant_count": 7}
     created = client.post("/api/v1/bookings", json=payload)
     assert created.status_code == 201, created.text
     assert len(get_busy(context).json()["busy_slots"]) == 1
@@ -217,7 +217,7 @@ def test_post_agrees_with_buffer_boundary(context, minutes, expected):
     response = client.post("/api/v1/bookings", json={
         "room_id": 1, "starts_at": candidate.isoformat(),
         "ends_at": (candidate + timedelta(minutes=30)).isoformat(),
-        "participant_count": 2,
+        "participant_count": 7,
     })
     assert response.status_code == expected, response.text
     if expected == 409:
@@ -234,7 +234,7 @@ def test_post_agrees_before_busy_start(context, minutes, expected):
     response = client.post("/api/v1/bookings", json={
         "room_id": 1,
         "starts_at": (candidate_end - timedelta(minutes=30)).isoformat(),
-        "ends_at": candidate_end.isoformat(), "participant_count": 2,
+        "ends_at": candidate_end.isoformat(), "participant_count": 7,
     })
     assert response.status_code == expected, response.text
 
@@ -291,7 +291,7 @@ def test_expired_no_show_can_be_rebooked_after_empty_availability(context):
             db, user_id=user_id, now=current_time,
             request=BookingCreate(
                 room_id=1, starts_at=start + timedelta(minutes=20),
-                ends_at=start + timedelta(minutes=50), participant_count=2,
+                ends_at=start + timedelta(minutes=50), participant_count=7,
             ),
         )
         assert booking.status == "booked"
