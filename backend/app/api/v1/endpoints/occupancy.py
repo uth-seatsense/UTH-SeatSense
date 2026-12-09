@@ -283,7 +283,9 @@ def get_room_occupancy_status(
         rooms=rooms,
         total_rooms=len(rooms),
         web_logged_in_count=_web_logged_in_count(db),
-        total_people_in_rooms=sum(counts) if rooms and len(counts) == len(rooms) else None,
+        # Preserve a numeric campus total when some configured rooms have no
+        # confirmed capacity/camera yet; only include rooms with an observed count.
+        total_people_in_rooms=sum(counts) if rooms else None,
         updated_at=max(
             (room.updated_at for room in rooms if room.updated_at is not None),
             default=None,

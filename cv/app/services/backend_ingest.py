@@ -13,6 +13,25 @@ class BackendIngestError(RuntimeError):
     pass
 
 
+def resolve_room_id(backend_url: str, room_code: str, timeout: float = 5.0) -> int:
+    """Resolve the numeric event room ID from the public room catalog."""
+    request = Request(
+        f"{backend_url.rstrip('/')}/api/v1/rooms?limit=100",
+        headers={"Accept": "application/json"},
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read())
+        room = next((item for item in payload.get("items", []) if item.get("code") == room_code), None)
+        if room and isinstance(room.get("id"), int) and room["id"] > 0:
+            return room["id"]
+    except (HTTPError, URLError, ValueError, TypeError):
+        pass
+    raise BackendIngestConfigurationError(
+        f"Could not resolve an active Backend room for {room_code}"
+    )
+
+
 class BackendCountSender:
     def __init__(self, *, batch_size: int = 2, timeout: float = 3.0):
         self.backend_url = os.environ.get("BACKEND_URL", "").strip().rstrip("/")
@@ -37,7 +56,7 @@ class BackendCountSender:
         if not record.get("room_id"):
             raise ValueError("Enter a room code to sync live occupancy")
         if record.get("estimated_occupancy") is None:
-            raise ValueError("Enter the verified initial occupancy to sync live data")
+            raise ValueError("The first camera frame must establish the room occupancy baseline")
         self.pending.append(record)
         if len(self.pending) >= self.batch_size:
             self.flush()

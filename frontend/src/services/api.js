@@ -85,15 +85,22 @@ export class ApiError extends Error {
 }
 
 export function getAccessToken() {
-  return globalThis.sessionStorage?.getItem(AUTH_TOKEN_KEY) ?? null;
+  const sharedToken = globalThis.localStorage?.getItem(AUTH_TOKEN_KEY);
+  if (sharedToken) return sharedToken;
+  const legacyToken = globalThis.sessionStorage?.getItem(AUTH_TOKEN_KEY);
+  if (legacyToken) {
+    globalThis.localStorage?.setItem(AUTH_TOKEN_KEY, legacyToken);
+    globalThis.sessionStorage?.removeItem(AUTH_TOKEN_KEY);
+  }
+  return legacyToken ?? null;
 }
 
 export function saveAccessToken(token) {
-  globalThis.sessionStorage?.setItem(AUTH_TOKEN_KEY, token);
+  globalThis.localStorage?.setItem(AUTH_TOKEN_KEY, token);
 }
 
 export function clearAccessToken() {
-  globalThis.sessionStorage?.removeItem(AUTH_TOKEN_KEY);
+  globalThis.localStorage?.removeItem(AUTH_TOKEN_KEY);
 }
 
 /**
@@ -229,12 +236,12 @@ export function getCurrentUser({ signal } = {}) {
 
   if (mockEnabled) {
     try {
-      const savedProfile = globalThis.sessionStorage?.getItem(
+      const savedProfile = globalThis.localStorage?.getItem(
         "seatsense_mock_user",
       );
       if (savedProfile) return Promise.resolve(JSON.parse(savedProfile));
     } catch {
-      globalThis.sessionStorage?.removeItem("seatsense_mock_user");
+      globalThis.localStorage?.removeItem("seatsense_mock_user");
     }
     return Promise.resolve({
       id: 1,

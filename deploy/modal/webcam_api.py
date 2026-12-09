@@ -21,7 +21,7 @@ class Start(BaseModel):
     room_code: str
     room_id: int = Field(gt=0)
     camera_id: str = Field(min_length=1, max_length=100)
-    initial_count: int = Field(ge=0, le=10000)
+    initial_count: int | None = Field(default=None, ge=0, le=10000)
     in_direction: str = "positive-to-negative"
 
 
@@ -43,7 +43,8 @@ def install(web, model, person_classes, lock):
             for key in list(sessions):
                 if sessions[key]["options"].room_code == payload.room_code or time.monotonic()-sessions[key]["seen"] > 600:
                     del sessions[key]
-            sessions[identity] = dict(options=payload, started=time.monotonic(), seen=time.monotonic(), index=-1,
+            sessions[identity] = dict(options=payload, baseline_count=payload.initial_count,
+                started=time.monotonic(), seen=time.monotonic(), index=-1,
                 tracker=BYTETracker(SimpleNamespace(track_high_thresh=0.25, track_low_thresh=0.1,
                     new_track_thresh=0.25, track_buffer=25, match_thresh=0.8, fuse_score=True)),
                 counter=LineCounter(LineConfig((0.5, 0), (0.5, 1), payload.in_direction, max_gap_ms=3000)), last=None)
@@ -80,12 +81,15 @@ def install(web, model, person_classes, lock):
             elapsed = (time.monotonic()-session["started"])*1000
             counter, options = session["counter"], session["options"]
             crossings = counter.update(detections, image.shape[1], image.shape[0], elapsed)
-            raw = options.initial_count+counter.in_count-counter.out_count
+            if session["baseline_count"] is None:
+                session["baseline_count"] = len(detections)
+            baseline = session["baseline_count"]
+            raw = baseline+counter.in_count-counter.out_count
             record = dict(schema_version="1.0", session_id=str(identity), camera_id=options.camera_id,
                 room_id=options.room_code, source_type="webcam", frame_index=frame_index,
                 timestamp_ms=elapsed, recorded_at=now, people_count=len(detections),
                 tracked_count=sum(d["track_id"] is not None for d in detections), line_enabled=True,
-                in_count=counter.in_count, out_count=counter.out_count, initial_occupancy=options.initial_count,
+                in_count=counter.in_count, out_count=counter.out_count, initial_occupancy=baseline,
                 estimated_occupancy=max(0, raw), occupancy_underflow=raw < 0)
             events = [dict(event_id=str(uuid4()), session_id=str(identity), room_id=options.room_id,
                 device_id=options.camera_id, direction=e["direction"].lower(), event_time=now,

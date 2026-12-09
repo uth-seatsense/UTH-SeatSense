@@ -25,9 +25,9 @@ import { isStaffRole } from "./auth/roles.ts";
 import ChatWidget from "./components/ChatWidget.tsx";
 
 const navigation = [
-  ["/dashboard", "T\u1ed5ng quan"],
-  ["/booking", "\u0110\u1eb7t ph\u00f2ng"],
-  ["/my-bookings", "L\u1ecbch \u0111\u1eb7t c\u1ee7a t\u00f4i"],
+  ["/dashboard", "Tổng quan"],
+  ["/booking", "Đặt phòng"],
+  ["/my-bookings", "Lịch đặt của tôi"],
 ];
 
 export default function App() {

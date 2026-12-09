@@ -14,6 +14,7 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 from app.db.session import get_session_factory
 from app.services.noshow_service import NoShowConfig, run_no_show_worker
+from app.services.retention_service import run_retention_worker
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +23,14 @@ async def lifespan(_app: FastAPI):
     config = NoShowConfig.from_environment(settings)
     stop = asyncio.Event()
     worker = asyncio.create_task(run_no_show_worker(stop, config))
+    retention_worker = asyncio.create_task(run_retention_worker(stop))
     try:
         yield
     finally:
         stop.set()
         # Let an in-flight transaction finish before shutting down the worker.
         await worker
+        await retention_worker
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)

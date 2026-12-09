@@ -11,16 +11,12 @@
 <a href="/dashboard">← Dashboard SeatSense</a>
 <h1 id="heading">Camera phòng</h1><p id="roomName"></p>
 <p id="status" role="status">Đang kiểm tra quyền truy cập…</p>
-<section id="login" hidden><h2>Đăng nhập bằng email trường</h2>
-<div class="controls"><label>Email trường<input id="email" type="email" autocomplete="email" placeholder="ten@ut.edu.vn"></label><button id="sendOtp">Gửi mã OTP</button></div>
-<div class="controls" style="margin-top:14px"><label>Mã OTP mới nhất<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button id="verifyOtp">Xác thực</button></div>
-</section>
 <section id="camera" hidden>
 <p>Phòng nhận dữ liệu: <strong id="fixedRoom"></strong></p>
 <div class="controls">
 <label>Thiết bị webcam<select id="device"><option value="">Chọn webcam</option></select></label>
 <button id="scan" class="secondary">Quét camera</button>
-<label>Số người ban đầu đã xác nhận<input id="initial" type="number" min="0" max="10000" step="1" placeholder="Số đã kiểm tra"></label>
+<label>Số người ban đầu (để trống để camera tự đếm)<input id="initial" type="number" min="0" max="10000" step="1" placeholder="Tự nhận diện ở frame đầu"></label>
 <label>Chiều IN qua vạch<select id="direction"><option value="positive-to-negative">Trái → phải</option><option value="negative-to-positive">Phải → trái</option></select></label>
 <button id="start">Bắt đầu</button><button id="stop" class="secondary" disabled>Dừng</button>
 </div>
@@ -44,19 +40,17 @@ function clearOverlay(){
  clearTimeout(overlayTimer);
  ctx.clearRect(0,0,canvas.width,canvas.height);
 }
-const token=()=>sessionStorage.getItem('seatsense_access_token');
 function status(message,error=false){el('status').textContent=message;el('status').classList.toggle('error',error);}
 async function request(path,options={}){
- const headers={'Authorization':'Bearer '+(token()||''),...(options.headers||{})};
- const response=await fetch(path,{...options,headers,cache:'no-store',redirect:'error'});
+ const response=await fetch(path,{...options,cache:'no-store',redirect:'error'});
  if(!response.ok){let body;try{body=await response.json();}catch{}const error=new Error(body?.error?.message||'Yêu cầu thất bại (HTTP '+response.status+').');error.status=response.status;throw error;}
  return response.status===204?null:response.json();
 }
 async function access(){
  if(!rooms[code]){status('URL phòng không hợp lệ.',true);return;}
  el('heading').textContent='Camera · '+code;el('fixedRoom').textContent=code;el('roomName').textContent=rooms[code];
- try{const config=await request(endpoint+'/config');el('login').hidden=true;el('camera').hidden=false;status((config.public?'Trang webcam công khai (thử nghiệm). ':'')+'Phòng cố định: '+code+'. Chọn webcam và nhập số người ban đầu đã kiểm tra.');await cameras(false);}
- catch(error){status(error.message,true);if(error.status===401){sessionStorage.removeItem('seatsense_access_token');el('login').hidden=false;el('camera').hidden=true;}}
+ try{const config=await request(endpoint+'/config');el('camera').hidden=false;status((config.public?'Trang webcam công khai (thử nghiệm). ':'')+'Phòng: '+code+'. Chọn webcam và để trống số ban đầu để camera nhận diện.');await cameras(false);}
+ catch(error){status('Camera service connection failed: '+error.message,true);}
 }
 async function cameras(permission){
  if(!navigator.mediaDevices?.getUserMedia)throw new Error('Trình duyệt cần HTTPS và hỗ trợ webcam.');
@@ -75,8 +69,8 @@ async function stop(){
 }
 async function start(){
  if(running)return;
- const initial=Number(el('initial').value),device=el('device').value;
- if(el('initial').value===''||!Number.isInteger(initial)||initial<0||initial>10000){status('Nhập số người ban đầu đã xác nhận.',true);return;}
+ const initialValue=el('initial').value,initial=initialValue===''?null:Number(initialValue),device=el('device').value;
+ if(initial!==null&&(!Number.isInteger(initial)||initial<0||initial>10000)){status('Nhập số ban đầu hợp lệ hoặc để trống để camera tự nhận diện.',true);return;}
  if(!device){status('Bấm Quét camera rồi chọn đúng webcam.',true);return;}
  controls(true);el('stop').disabled=true;status('Đang mở camera và khởi tạo YOLO Modal…');
  try{
@@ -114,8 +108,6 @@ async function loop(run){
 }
 el('scan').onclick=()=>cameras(true).then(()=>status('Chọn đúng webcam trong danh sách.')).catch(error=>status(error.message,true));
 el('start').onclick=start;el('stop').onclick=()=>stop().then(()=>status('Đã dừng camera. Dashboard sẽ đánh dấu dữ liệu cũ khi không nhận thêm bản ghi.'));
-el('sendOtp').onclick=async()=>{el('sendOtp').disabled=true;try{await request('/api/v1/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:el('email').value.trim().toLowerCase()})});status('Đã gửi OTP. Nhập mã trong email mới nhất.');}catch(error){status(error.message,true);}finally{setTimeout(()=>el('sendOtp').disabled=false,60000);}};
-el('verifyOtp').onclick=async()=>{el('verifyOtp').disabled=true;try{const result=await request('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:el('email').value.trim().toLowerCase(),otp:el('otp').value})});sessionStorage.setItem('seatsense_access_token',result.access_token);el('otp').value='';await access();}catch(error){status(error.message,true);}finally{el('verifyOtp').disabled=false;}};
-window.addEventListener('pagehide',()=>{stream?.getTracks().forEach(track=>track.stop());if(session)fetch(endpoint+'/stop',{method:'POST',headers:{Authorization:'Bearer '+token(),'X-CV-Session':session},keepalive:true}).catch(()=>{});});
+window.addEventListener('pagehide',()=>{stream?.getTracks().forEach(track=>track.stop());if(session)fetch(endpoint+'/stop',{method:'POST',headers:{'X-CV-Session':session},keepalive:true}).catch(()=>{});});
 access();
 </script></body></html>

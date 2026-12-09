@@ -175,9 +175,8 @@ class OccupancyService:
             .where(
                 CVCountRecord.room_id == Room.id,
                 CVCountRecord.source_type == "webcam",
-                CVCountRecord.received_at >= CountingSession.started_at,
             )
-            .correlate(Room, CountingSession)
+            .correlate(Room)
             .scalar_subquery()
         )
         last_cv_recorded = (
@@ -185,10 +184,33 @@ class OccupancyService:
             .where(
                 CVCountRecord.room_id == Room.id,
                 CVCountRecord.source_type == "webcam",
-                CVCountRecord.recorded_at >= CountingSession.started_at,
                 CVCountRecord.recorded_at <= now,
             )
-            .correlate(Room, CountingSession)
+            .correlate(Room)
+            .scalar_subquery()
+        )
+        latest_cv_people_count = (
+            select(CVCountRecord.people_count)
+            .where(
+                CVCountRecord.room_id == Room.id,
+                CVCountRecord.source_type == "webcam",
+                CVCountRecord.recorded_at <= now,
+            )
+            .order_by(CVCountRecord.recorded_at.desc(), CVCountRecord.id.desc())
+            .limit(1)
+            .correlate(Room)
+            .scalar_subquery()
+        )
+        latest_cv_estimated_occupancy = (
+            select(CVCountRecord.estimated_occupancy)
+            .where(
+                CVCountRecord.room_id == Room.id,
+                CVCountRecord.source_type == "webcam",
+                CVCountRecord.recorded_at <= now,
+            )
+            .order_by(CVCountRecord.recorded_at.desc(), CVCountRecord.id.desc())
+            .limit(1)
+            .correlate(Room)
             .scalar_subquery()
         )
         latest_device_status = (
@@ -222,6 +244,8 @@ class OccupancyService:
                 func.max(CountEvent.event_time).label("last_event_at"),
                 last_cv_seen.label("last_cv_seen_at"),
                 last_cv_recorded.label("last_cv_recorded_at"),
+                latest_cv_people_count.label("latest_cv_people_count"),
+                latest_cv_estimated_occupancy.label("latest_cv_estimated_occupancy"),
                 latest_device_status.label("device_status"),
             )
             .outerjoin(Campus, Campus.campus_id == Room.campus_id)
@@ -320,19 +344,40 @@ class OccupancyService:
                     underflow = False
                     observed_at = now
                     updated_at = now
-            elif row.initial_count is not None and row.capacity_confirmed and row.capacity > 0:
-                total = row.initial_count + (row.net_count or 0)
-                current_count = max(0, total)
+            elif row.capacity_confirmed and row.capacity > 0:
+                # A confirmed room always has a numeric baseline for display.
+                # Before a counting session starts, treat the accounted count
+                # as zero and expose the full room capacity as available.
+                event_observed_at = max(
+                    (_as_utc(value) for value in (row.last_event_at, row.calibrated_at) if value is not None),
+                    default=None,
+                )
+                cv_observed_at = _as_utc(row.last_cv_recorded_at) if row.last_cv_recorded_at else None
+                if (
+                    row.latest_cv_people_count is not None
+                    and cv_observed_at is not None
+                    and (event_observed_at is None or cv_observed_at >= event_observed_at)
+                ):
+                    cv_count = (
+                        row.latest_cv_estimated_occupancy
+                        if row.latest_cv_estimated_occupancy is not None
+                        else row.latest_cv_people_count
+                    )
+                    current_count = max(0, cv_count)
+                    observed_at = cv_observed_at
+                    updated_at = max(observed_at, _as_utc(row.last_cv_seen_at)) if row.last_cv_seen_at else observed_at
+                else:
+                    total = (row.initial_count or 0) + (row.net_count or 0)
+                    current_count = max(0, total)
+                    underflow = total < 0
+                    if row.started_at is not None:
+                        observed_at = max(
+                            _as_utc(row.last_event_at or row.started_at),
+                            _as_utc(row.calibrated_at or row.started_at),
+                        )
+                        updated_at = observed_at
                 available_seats = max(0, row.capacity - current_count)
                 over_capacity = current_count > row.capacity
-                underflow = total < 0
-                observed_at = max(
-                    _as_utc(row.last_event_at or row.started_at),
-                    _as_utc(row.last_cv_recorded_at or row.started_at),
-                    _as_utc(row.calibrated_at or row.started_at),
-                )
-                updated_at = max(observed_at, _as_utc(row.last_cv_seen_at or row.started_at))
-
             status_fields = OccupancyService.room_status(
                 current_count, row.capacity, observed_at,
                 device_status=None if row.room_type in TOPIC_ROOM_TYPES else row.device_status,
@@ -340,7 +385,6 @@ class OccupancyService:
             )
             if row.room_type in TOPIC_ROOM_TYPES:
                 status_fields["available_seats"] = available_seats
-
             rooms.append(
                 {
                     "room_id": row.room_id,
@@ -373,14 +417,15 @@ class OccupancyService:
         sufficient = count is not None and capacity is not None and capacity > 0
         data_status = "insufficient"
         crowd_level = available_seats = over_capacity = None
-        if sufficient and recorded_at is not None:
-            age = ((now or datetime.now(timezone.utc)) - _as_utc(recorded_at)).total_seconds()
-            if device_status in {"offline", "error"} or age >= settings.device_offline_seconds:
-                data_status = "offline"
-            elif age >= settings.occupancy_stale_seconds:
-                data_status = "stale"
-            else:
-                data_status = "fresh"
+        if sufficient:
+            if recorded_at is not None:
+                age = ((now or datetime.now(timezone.utc)) - _as_utc(recorded_at)).total_seconds()
+                if device_status in {"offline", "error"} or age >= settings.device_offline_seconds:
+                    data_status = "offline"
+                elif age >= settings.occupancy_stale_seconds:
+                    data_status = "stale"
+                else:
+                    data_status = "fresh"
             ratio = count / capacity
             crowd_level = (
                 "high" if ratio >= settings.occupancy_crowded_threshold
