@@ -11,12 +11,14 @@ from app.api.v1.endpoints import (
     dashboard,
     occupancy,
     rooms,
+    webcam,
 )
 
 api_router = APIRouter()
 api_router.include_router(audit.router, prefix="/admin", tags=["admin"])
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(cv.router, prefix="/cv", tags=["cv"])
+api_router.include_router(webcam.router, prefix="/webcam", tags=["webcam"])
 api_router.include_router(occupancy.router, prefix="/occupancy", tags=["occupancy"])
 api_router.include_router(rooms.router, prefix="/rooms", tags=["rooms"])
 api_router.include_router(bookings.router, prefix="/bookings", tags=["bookings"])

@@ -67,6 +67,13 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.client.get(f'/api/jobs/{identity}/files/unknown').status_code,404)
         self.assertFalse(any(Path(self.temp.name).glob('*/input.*')))
 
+    def test_autostart_requires_matching_launcher_token(self):
+        with patch.dict(os.environ, {"CV_LAUNCH_TOKEN": "launcher-token"}):
+            self.assertNotIn("autostart_webcam", self.client.get("/api/config").json())
+            for token, expected in [("incorrect", False), ("launcher-token", True)]:
+                response = self.client.get("/api/config", headers={"X-CV-Launch-Token": token})
+                self.assertIs(response.json()["autostart_webcam"], expected)
+
     def test_webcam_session_sends_occupancy_records(self):
         import cv2
         import numpy as np

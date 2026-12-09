@@ -10,7 +10,15 @@ Backend nhận sự kiện CV tại API `/api/v1/cv/events`.
 
 ## Chạy nhanh trên Windows
 
-CV chạy bằng Python trên máy Windows. Từ thư mục gốc của repo, mở PowerShell:
+Nhấp đúp [start-cv.bat](../start-cv.bat) để mở giao diện CV. Nếu thiếu
+`cv/models/best.pt`, file sẽ tự tải mô hình từ Google Drive và kiểm tra SHA-256
+trước khi lưu. Nếu chưa có Python phù hợp, file sẽ tự tải và cài Python 3.13
+bản x64 từ [NuGet](https://www.nuget.org/packages/python) vào thư mục riêng
+trong `%LOCALAPPDATA%\UTH-SeatSense\CVLauncher`. Bước này không cần quyền
+quản trị. File tạo môi trường ảo trong `cv` và cài thư viện từ
+`requirements.txt` khi cần. Lần thiết lập đầu cần kết nối Internet.
+
+Để chạy CV bằng lệnh Python, mở PowerShell tại thư mục gốc của repo:
 
 ```powershell
 cd cv
