@@ -27,6 +27,7 @@ class CheckInToken(Base):
             "booking_id",
             unique=True,
             postgresql_where=text("used_at IS NULL AND revoked_at IS NULL"),
+            sqlite_where=text("used_at IS NULL AND revoked_at IS NULL"),
         ),
     )
 
@@ -37,6 +38,16 @@ class CheckInToken(Base):
         ForeignKey("bookings.booking_id", ondelete="CASCADE"), nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    fallback_code_hash: Mapped[str | None] = mapped_column(String(64))
+    fallback_code_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    fallback_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    fallback_locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

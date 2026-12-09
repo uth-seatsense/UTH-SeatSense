@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   cancelBooking,
+  createCheckInFallbackCode,
   createCheckInToken,
   getBookings,
   isMockEnabled,
@@ -64,10 +65,16 @@ export default function MyBookingsPage() {
   const [notice, setNotice] = useState(location.state?.notice ?? "");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [qr, setQr] = useState<{ payload: string; expiresAt: string } | null>(
-    null,
-  );
+  const [qr, setQr] = useState<{
+    payload: string;
+    validFrom: string;
+    expiresAt: string;
+    fallbackCode: string | null;
+    fallbackCodeExpiresAt: string | null;
+  } | null>(null);
   const [qrError, setQrError] = useState("");
+  const [fallbackCodeError, setFallbackCodeError] = useState("");
+  const [creatingFallbackCode, setCreatingFallbackCode] = useState(false);
   const [copyNotice, setCopyNotice] = useState("");
   const [now, setNow] = useState(Date.now());
   const [reload, setReload] = useState(0);
@@ -158,6 +165,7 @@ export default function MyBookingsPage() {
       ? Promise.resolve({
           booking_id: selected.id,
           qr_token: `DEMO-ONLY-${selected.id}`,
+          valid_from: selected.starts_at,
           expires_at: new Date(
             new Date(selected.starts_at).getTime() + 15 * 60_000,
           ).toISOString(),
@@ -171,7 +179,10 @@ export default function MyBookingsPage() {
               booking_id: token.booking_id,
               qr_token: token.qr_token,
             }),
+            validFrom: token.valid_from ?? selected.starts_at,
             expiresAt: token.expires_at,
+            fallbackCode: token.fallback_code ?? null,
+            fallbackCodeExpiresAt: token.fallback_code_expires_at ?? null,
           });
       })
       .catch((err: Error) => {
@@ -181,6 +192,32 @@ export default function MyBookingsPage() {
       active = false;
     };
   }, [selected, qrEligible, mock]);
+  async function handleCreateFallbackCode() {
+    if (!selected || !qr || creatingFallbackCode) return;
+    setCreatingFallbackCode(true);
+    setFallbackCodeError("");
+    setCopyNotice("");
+    try {
+      const code = await createCheckInFallbackCode(selected.id);
+      setQr((current) =>
+        current && selectedId === selected.id
+          ? {
+              ...current,
+              fallbackCode: code.fallback_code,
+              fallbackCodeExpiresAt: code.expires_at,
+            }
+          : current,
+      );
+    } catch (requestError) {
+      setFallbackCodeError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Không thể tạo mã dự phòng. Vui lòng thử lại.",
+      );
+    } finally {
+      setCreatingFallbackCode(false);
+    }
+  }
   async function handleCancel() {
     if (!selected || !canCancelBooking(selected)) {
       setError("Đã qua hạn hủy trực tuyến. Vui lòng liên hệ thủ thư.");
@@ -218,6 +255,14 @@ export default function MyBookingsPage() {
         .includes(search.toLocaleLowerCase("vi")),
   );
   const qrValid = qr && new Date(qr.expiresAt).getTime() > now && qrEligible;
+  const fallbackCodeValid =
+    qr?.fallbackCode &&
+    qr.fallbackCodeExpiresAt &&
+    new Date(qr.fallbackCodeExpiresAt).getTime() > now;
+  const fallbackCodeWindowOpen =
+    qr &&
+    now >= new Date(qr.validFrom).getTime() &&
+    now < new Date(qr.expiresAt).getTime();
   return (
     <div className="mb-shell uth-app-shell">
       <AppSidebar />
@@ -356,21 +401,73 @@ export default function MyBookingsPage() {
                       </div>
                       {qrValid && !mock && qr && (
                         <section className="mb-manual-checkin" aria-label="Mã check-in thủ công">
-                          <p>ID lượt đặt: <strong>{selected.id}</strong></p>
-                          <label>
-                            Mã xác nhận nhận phòng
-                            <textarea readOnly rows={3} value={JSON.parse(qr.payload).qr_token} />
-                          </label>
-                          <p>Đưa mã này cho thủ thư. UTH-PASS chỉ là mã vé, không dùng để xác nhận check-in.</p>
-                          <button type="button" className="button button--primary" onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(JSON.parse(qr.payload).qr_token);
-                              setCopyNotice("Đã sao chép mã check-in.");
-                            } catch {
-                              setCopyNotice("Không thể sao chép tự động. Hãy chọn và sao chép mã trong ô phía trên.");
+                          <p>
+                            Phòng: <strong>{selected.room.code}</strong> · ID lượt
+                            đặt: <strong>#{selected.id}</strong>
+                          </p>
+                          <div className="mb-fallback-code" aria-live="polite">
+                            <span>Mã dự phòng 5 ký tự</span>
+                            {fallbackCodeValid ? (
+                              <>
+                                <strong>{qr.fallbackCode}</strong>
+                                <small>
+                                  Có hiệu lực đến{" "}
+                                  {time(qr.fallbackCodeExpiresAt!)}
+                                </small>
+                              </>
+                            ) : (
+                              <small>
+                                {fallbackCodeWindowOpen
+                                  ? "Chưa có mã đang hiệu lực. Tạo mã khi không thể quét QR."
+                                  : "Mã dự phòng khả dụng trong khung giờ check-in."}
+                              </small>
+                            )}
+                          </div>
+                          {fallbackCodeError && (
+                            <p className="feedback feedback--error" role="alert">
+                              {fallbackCodeError}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            className="button button--primary"
+                            disabled={
+                              !fallbackCodeWindowOpen || creatingFallbackCode
                             }
-                          }}>Sao chép mã check-in</button>
+                            onClick={handleCreateFallbackCode}
+                          >
+                            {creatingFallbackCode
+                              ? "Đang tạo mã…"
+                              : fallbackCodeValid
+                                ? "Tạo mã dự phòng mới"
+                                : "Tạo mã dự phòng"}
+                          </button>
+                          {fallbackCodeValid && (
+                            <button
+                              type="button"
+                              className="button button--secondary"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(
+                                    qr.fallbackCode!,
+                                  );
+                                  setCopyNotice("Đã sao chép mã dự phòng.");
+                                } catch {
+                                  setCopyNotice(
+                                    "Không thể sao chép tự động. Hãy đọc mã này cho thủ thư.",
+                                  );
+                                }
+                              }}
+                            >
+                              Sao chép mã dự phòng
+                            </button>
+                          )}
                           {copyNotice && <p role="status">{copyNotice}</p>}
+                          <p>
+                            Nếu camera không quét được, đưa mã phòng và mã dự
+                            phòng này cho thủ thư; đọc ID lượt đặt nếu được yêu
+                            cầu. Mã hết hạn sau 5 phút và chỉ dùng một lần.
+                          </p>
                         </section>
                       )}
                       <div className="mb-scan-window">

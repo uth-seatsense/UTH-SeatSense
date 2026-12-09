@@ -361,6 +361,12 @@ button:disabled {
   color: #805000;
 }
 
+.feedback--info {
+  border: 1px solid #b5d5f5;
+  background: #eef6ff;
+  color: #0b4a8b;
+}
+
 .helper-text,
 .data-unavailable {
   margin: 0;
@@ -544,6 +550,33 @@ button:disabled {
   max-height: 55vh;
   border-radius: 8px;
   background: #0b1c30;
+}
+
+.qr-scanner-box {
+  display: grid;
+  gap: 10px;
+}
+
+.qr-scanner-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.qr-camera-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.qr-scanner-help {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 .app-shell {

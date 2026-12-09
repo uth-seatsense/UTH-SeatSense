@@ -95,6 +95,169 @@ def test_librarian_manual_checkin_records_verifier(api):
         }
 
 
+def test_librarian_can_check_in_with_the_fallback_code(api):
+    client, _ = api
+    booking_id, _, headers, student_token, librarian_id = _booking(api)
+    issued = client.post(
+        f"/api/v1/bookings/{booking_id}/check-in-token",
+        headers={"Authorization": f"Bearer {student_token}"},
+    )
+    assert issued.status_code == 201, issued.text
+    fallback_code = issued.json()["fallback_code"]
+
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        headers=headers,
+        json={"booking_id": booking_id, "manual_code": fallback_code},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["verified_by_user_id"] == librarian_id
+    with Session(client.app.state.test_engine) as db:
+        record = db.scalar(select(CheckIn).where(CheckIn.booking_id == booking_id))
+        token = db.scalar(
+            select(CheckInToken).where(
+                CheckInToken.booking_id == booking_id,
+                CheckInToken.fallback_code_hash.is_not(None),
+                CheckInToken.revoked_at.is_(None),
+            )
+        )
+        assert record.method == "manual"
+        assert token.used_at is not None
+        assert token.fallback_code_hash != fallback_code
+
+
+def test_fallback_code_cannot_be_used_for_another_booking(api):
+    client, _ = api
+    booking_id, _, headers, student_token, _ = _booking(api)
+    issued = client.post(
+        f"/api/v1/bookings/{booking_id}/check-in-token",
+        headers={"Authorization": f"Bearer {student_token}"},
+    )
+    assert issued.status_code == 201, issued.text
+    with Session(client.app.state.test_engine) as db:
+        student = db.scalar(select(User).where(User.email == "student@uth.edu.vn"))
+        other_booking = Booking(
+            user_id=student.user_id,
+            room_id=1,
+            start_time=datetime.now(timezone.utc) - timedelta(minutes=1),
+            end_time=datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+        db.add(other_booking)
+        db.commit()
+        other_booking_id = other_booking.booking_id
+
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        headers=headers,
+        json={
+            "booking_id": other_booking_id,
+            "manual_code": issued.json()["fallback_code"],
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_manual_code"
+    with Session(client.app.state.test_engine) as db:
+        assert db.get(Booking, other_booking_id).status == "booked"
+        assert db.scalar(
+            select(CheckIn).where(CheckIn.booking_id == other_booking_id)
+        ) is None
+
+
+def test_librarian_fallback_code_is_limited_and_audited(api):
+    client, _ = api
+    booking_id, _, headers, student_token, _ = _booking(api)
+    issued = client.post(
+        f"/api/v1/bookings/{booking_id}/check-in-token",
+        headers={"Authorization": f"Bearer {student_token}"},
+    )
+    assert issued.status_code == 201, issued.text
+    correct_code = issued.json()["fallback_code"]
+    wrong_code = "ZZZZZ" if correct_code != "ZZZZZ" else "YYYYY"
+
+    for _ in range(4):
+        response = client.post(
+            "/api/v1/check-in/librarian",
+            headers=headers,
+            json={"booking_id": booking_id, "manual_code": wrong_code},
+        )
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "invalid_manual_code"
+
+    refreshed = client.post(
+        f"/api/v1/bookings/{booking_id}/check-in-token",
+        headers={"Authorization": f"Bearer {student_token}"},
+    )
+    assert refreshed.status_code == 201, refreshed.text
+    correct_code = refreshed.json()["fallback_code"]
+    wrong_code = "ZZZZZ" if correct_code != "ZZZZZ" else "YYYYY"
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        headers=headers,
+        json={"booking_id": booking_id, "manual_code": wrong_code},
+    )
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "manual_code_locked"
+
+    locked_response = client.post(
+        "/api/v1/check-in/librarian",
+        headers=headers,
+        json={"booking_id": booking_id, "manual_code": correct_code},
+    )
+    assert locked_response.status_code == 429
+    with Session(client.app.state.test_engine) as db:
+        token = db.scalar(
+            select(CheckInToken).where(
+                CheckInToken.booking_id == booking_id,
+                CheckInToken.fallback_code_hash.is_not(None),
+                CheckInToken.used_at.is_(None),
+                CheckInToken.revoked_at.is_(None),
+            )
+        )
+        attempts = db.scalars(
+            select(AuditLog).where(
+                AuditLog.action == "manual_checkin_code_failed",
+                AuditLog.entity_id == booking_id,
+            )
+        ).all()
+        assert token.fallback_attempts == 0
+        assert token.fallback_locked_until is not None
+        assert len(attempts) == 5
+        assert all(wrong_code not in str(item.changes) for item in attempts)
+
+
+def test_librarian_rejects_an_expired_fallback_code(api):
+    client, _ = api
+    booking_id, _, headers, student_token, _ = _booking(api)
+    issued = client.post(
+        f"/api/v1/bookings/{booking_id}/check-in-token",
+        headers={"Authorization": f"Bearer {student_token}"},
+    )
+    assert issued.status_code == 201, issued.text
+    with Session(client.app.state.test_engine) as db:
+        token = db.scalar(
+            select(CheckInToken).where(
+                CheckInToken.booking_id == booking_id,
+                CheckInToken.fallback_code_hash.is_not(None),
+            )
+        )
+        token.fallback_code_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        headers=headers,
+        json={
+            "booking_id": booking_id,
+            "manual_code": issued.json()["fallback_code"],
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "manual_code_expired"
+
+
 @pytest.mark.parametrize(("case", "expected_code"), [
     ("wrong", "invalid_qr_token"),
     ("expired", "checkin_token_expired"),
@@ -139,3 +302,56 @@ def test_anonymous_cannot_use_librarian_checkin(api):
         json={"booking_id": 1, "manual_code": "not-a-real-code"},
     )
     assert response.status_code == 401
+
+
+def test_librarian_qr_checkin_updates_actual_participant_count(api):
+    client, _ = api
+    booking_id, code, headers, _, librarian_id = _booking(api)
+    with Session(client.app.state.test_engine) as db:
+        booking = db.get(Booking, booking_id)
+        booking.participant_count = 10
+        db.commit()
+
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        headers=headers,
+        json={
+            "booking_id": booking_id,
+            "manual_code": code,
+            "actual_participant_count": 8,
+            "method": "qr",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["verified_by_user_id"] == librarian_id
+
+    with Session(client.app.state.test_engine) as db:
+        booking = db.get(Booking, booking_id)
+        record = db.scalar(select(CheckIn).where(CheckIn.booking_id == booking_id))
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.entity_type == "booking",
+                AuditLog.entity_id == booking_id,
+            )
+        )
+        assert booking.status == "checked_in"
+        assert booking.participant_count == 8
+        assert record.method == "qr"
+        assert audit.action == "librarian_qr_checkin"
+        assert audit.changes["participant_count"] == {"old": 10, "new": 8}
+
+
+def test_librarian_checkin_rejects_participant_count_over_capacity(api):
+    client, _ = api
+    booking_id, code, headers, _, _ = _booking(api)
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        headers=headers,
+        json={
+            "booking_id": booking_id,
+            "manual_code": code,
+            "actual_participant_count": 500,
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "participant_limit_exceeded"

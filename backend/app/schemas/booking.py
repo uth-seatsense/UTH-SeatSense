@@ -95,6 +95,13 @@ class AdminBookingCancelRead(BaseModel):
     reason: str
 
 
+class AdminBookingCompleteRead(BaseModel):
+    booking_id: int
+    status: Literal["completed"]
+    completed_at: datetime
+    handled_by_user_id: int
+
+
 class AvailabilitySlot(BaseModel):
     starts_at: datetime
     ends_at: datetime

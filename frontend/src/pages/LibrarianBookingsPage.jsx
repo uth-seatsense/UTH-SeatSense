@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { cancelAdminBooking, getAdminBookings } from "../services/api.js";
+import { cancelAdminBooking, completeAdminBooking, getAdminBookings } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { isStaffRole } from "../auth/roles.ts";
 
@@ -31,6 +31,7 @@ export default function LibrarianBookingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [completeTarget, setCompleteTarget] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -125,6 +126,24 @@ export default function LibrarianBookingsPage() {
     }
   }
 
+  async function submitEarlyCompletion() {
+    if (!completeTarget) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await completeAdminBooking(completeTarget.id);
+      const completedId = completeTarget.id;
+      setCompleteTarget(null);
+      setNotice(`Đã trả phòng sớm cho lượt đặt #${completedId}; phòng hiện đã trống.`);
+      await loadBookings();
+    } catch (completeError) {
+      setError(completeError.message || "Không hoàn tất trả phòng sớm.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main className="feature-page librarian-bookings-page">
       <header className="feature-heading">
@@ -180,7 +199,7 @@ export default function LibrarianBookingsPage() {
               {!loading && !error && result.items.length === 0 && <tr><td colSpan="6" className="librarian-booking-empty">Không có lượt đặt phù hợp bộ lọc.</td></tr>}
               {!loading && !error && result.items.map((booking) => (
                 <tr key={booking.id}>
-                  <td>#{booking.id}<small>{booking.campus_code}</small></td>
+                  <td>#{booking.id}<small>{booking.campus_code}{booking.participant_count ? ` · ${booking.participant_count} người` : ""}</small></td>
                   <td><strong>{booking.room_name}</strong><small>{booking.room_code}</small></td>
                   <td><strong>{booking.user_display_name}</strong><small>{booking.user_email}</small></td>
                   <td>{formatDateTime(booking.starts_at)}<small>đến {formatDateTime(booking.ends_at)}</small></td>
@@ -188,7 +207,15 @@ export default function LibrarianBookingsPage() {
                     <span className={`librarian-booking-status status-${booking.status}`}>{STATUS_LABELS[booking.status] ?? booking.status}</span>
                     {booking.cancellation_reason && <small className="librarian-cancellation-reason"><strong>Lý do hủy:</strong> {booking.cancellation_reason}</small>}
                   </td>
-                  <td>{booking.status === "booked" ? <button className="button button--quiet" type="button" onClick={() => { setCancelTarget(booking); setReason(""); }}>Hủy lượt</button> : <span className="librarian-booking-muted">—</span>}</td>
+                  <td>
+                    {booking.status === "booked" ? (
+                      <button className="button button--quiet" type="button" onClick={() => { setCancelTarget(booking); setReason(""); }}>Hủy lượt</button>
+                    ) : booking.status === "checked_in" ? (
+                      <button className="button button--quiet" type="button" onClick={() => setCompleteTarget(booking)}>Trả phòng sớm</button>
+                    ) : (
+                      <span className="librarian-booking-muted">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -215,6 +242,18 @@ export default function LibrarianBookingsPage() {
               <button className="button button--primary" disabled={busy || !reason.trim()} type="submit">{busy ? "Đang xử lý…" : "Xác nhận hủy"}</button>
             </div>
           </form>
+        </section>
+      </div>}
+
+      {completeTarget && <div className="librarian-cancel-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setCompleteTarget(null); }}>
+        <section className="feature-panel librarian-cancel-dialog" role="dialog" aria-modal="true" aria-labelledby="librarian-complete-title">
+          <h2 id="librarian-complete-title">Trả phòng sớm lượt đặt #{completeTarget.id}?</h2>
+          <p>{completeTarget.user_display_name} · {completeTarget.room_name}</p>
+          <p>Trạng thái lượt đặt sẽ chuyển sang Hoàn tất và giải phóng phòng ngay trên Tổng quan.</p>
+          <div className="librarian-cancel-actions">
+            <button className="button button--quiet" disabled={busy} onClick={() => setCompleteTarget(null)} type="button">Đóng</button>
+            <button className="button button--primary" disabled={busy} onClick={submitEarlyCompletion} type="button">{busy ? "Đang xử lý…" : "Xác nhận trả phòng"}</button>
+          </div>
         </section>
       </div>}
     </main>

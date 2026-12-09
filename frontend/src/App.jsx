@@ -60,7 +60,7 @@ function Application() {
               {label}
             </NavLink>
           ))}
-          {isStaff && <NavLink to="/librarian/bookings">Qu\u1ea3n l\u00fd ph\u00f2ng \u0111\u01b0\u1ee3c \u0111\u1eb7t</NavLink>}
+          {isStaff && <NavLink to="/librarian/bookings">Quản lý phòng được đặt</NavLink>}
           {isStaff && <NavLink to="/librarian/checkin">Check-in thủ công</NavLink>}
         </div>
         {path === "/login" && (

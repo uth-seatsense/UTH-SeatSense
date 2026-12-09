@@ -1232,3 +1232,29 @@
   font-size: 13px;
   line-height: 1.6;
 }
+.mb-fallback-code {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  margin: 14px 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: #eaf3ef;
+}
+.mb-fallback-code > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.mb-fallback-code > strong {
+  font-family: var(--font-mono, monospace);
+  font-size: 30px;
+  letter-spacing: 0.18em;
+}
+.mb-fallback-code > small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.mb-manual-checkin > button + button {
+  margin-left: 8px;
+}

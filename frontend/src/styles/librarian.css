@@ -69,7 +69,37 @@
 .librarian-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .librarian-section-heading p { margin: 0; color: var(--staff-muted); font-size: 13px; }
 .librarian-shell .librarian-booking-filters { padding: 14px 16px; margin-bottom: 14px; border-radius: 12px; background: var(--surface); grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.librarian-shell :is(input,select,textarea) { min-height: 48px; font: inherit; }
+.librarian-shell :is(input:not([type="checkbox"]),select,textarea) { min-height: 48px; font: inherit; }
+.librarian-qr-section {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.librarian-qr-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--staff-text);
+  cursor: pointer;
+}
+.librarian-qr-toggle input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.librarian-qr-toggle small {
+  font-weight: 400;
+  color: var(--staff-muted);
+}
 .librarian-shell .button { min-height: 44px; }
 .librarian-shell .librarian-booking-table-wrap { border: 1px solid var(--outline); border-radius: 12px; }
 .librarian-shell .librarian-booking-table { min-width: 820px; }

@@ -311,3 +311,33 @@ def test_librarian_cannot_cancel_checked_in_or_no_show(
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == expected_code
+
+
+def test_librarian_can_complete_checked_in_booking_early(admin_booking_context):
+    client, factory, ids, current_actor = admin_booking_context
+    current_actor["user"] = actor(factory, ids["librarian"], "librarian")
+
+    response = client.post("/api/v1/admin/bookings/503/complete")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["booking_id"] == 503
+    assert payload["status"] == "completed"
+    assert payload["handled_by_user_id"] == ids["librarian"]
+
+    with factory() as db:
+        booking = db.get(Booking, 503)
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.entity_type == "booking",
+                AuditLog.entity_id == 503,
+                AuditLog.action == "staff_complete_booking",
+            )
+        )
+        assert booking is not None and booking.status == "completed"
+        assert audit is not None
+        assert audit.changes == {"status": {"old": "checked_in", "new": "completed"}}
+
+    # Cannot complete a booking that is not checked_in
+    conflict = client.post("/api/v1/admin/bookings/501/complete")
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "booking_not_checked_in"

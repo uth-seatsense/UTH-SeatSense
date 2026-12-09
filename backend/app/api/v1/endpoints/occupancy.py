@@ -81,6 +81,7 @@ class RoomOccupancyStatus(OccupancyStatusFields):
     room_id: int
     room_code: str
     room_name: str
+    room_type: str | None = None
     campus_code: str | None = None
     campus_name: str | None = None
     capacity: int
@@ -90,6 +91,9 @@ class RoomOccupancyStatus(OccupancyStatusFields):
     over_capacity: bool | None
     updated_at: datetime | None
     occupancy_status: RoomDataStatus
+    count_source: Literal["cv", "booking"] | None = None
+    booking_status: Literal["available", "awaiting_checkin", "in_use"] | None = None
+    active_booking_ends_at: AwareDatetime | None = None
 
 
 class RoomOccupancyStatusResponse(BaseModel):

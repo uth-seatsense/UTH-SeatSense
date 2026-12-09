@@ -9,17 +9,40 @@ vi.mock("../src/services/api.js", () => ({ librarianCheckIn: vi.fn() }));
 vi.mock("../src/components/CountingSessionPanel.jsx", () => ({
   default: () => <section>Counting sessions</section>,
 }));
+vi.mock("../src/components/QrScanner.tsx", () => ({
+  default: ({ onScan, buttonLabel }: { onScan: (value: string) => void; buttonLabel?: string }) => (
+    <button
+      type="button"
+      onClick={() => onScan(JSON.stringify({ booking_id: 77, qr_token: "v1.scanned-qr" }))}
+    >
+      {buttonLabel ?? "Quét QR"}
+    </button>
+  ),
+}));
 
 beforeEach(() => {
   vi.mocked(useAuth, { partial: true }).mockReturnValue({ user: { role: "librarian" } });
   vi.mocked(librarianCheckIn).mockReset();
 });
 
+it("normalizes a short fallback code before submitting", async () => {
+  vi.mocked(librarianCheckIn).mockResolvedValue({
+    booking_id: 42, checked_in_at: "2026-12-04T03:00:00Z",
+  });
+  render(<LibrarianCheckinPage />);
+  submit("a b7k2");
+  await screen.findByRole("status");
+  expect(librarianCheckIn).toHaveBeenCalledWith({
+    bookingId: 42,
+    manualCode: "AB7K2",
+  });
+});
+
 function submit(code = "v1.valid-code") {
   fireEvent.change(screen.getByRole("spinbutton", { name: "ID lượt đặt" }), {
     target: { value: "42" },
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Mã xác nhận nhận phòng" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Mã QR hoặc mã dự phòng" }), {
     target: { value: code },
   });
   fireEvent.click(screen.getByRole("button", { name: "Xác minh check-in" }));
@@ -90,5 +113,44 @@ describe("manual check-in", () => {
     submit();
     expect((screen.getByRole("button", { name: "Đang xác minh…" }) as HTMLButtonElement).disabled).toBe(true);
     expect(librarianCheckIn).toHaveBeenCalledOnce();
+  });
+
+  it("auto-submits immediately when QR scan completes in auto mode", async () => {
+    vi.mocked(librarianCheckIn).mockResolvedValue({
+      booking_id: 77,
+      checked_in_at: "2026-12-04T03:00:00Z",
+    });
+    render(<LibrarianCheckinPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Quét QR bằng camera" }));
+    expect((await screen.findByRole("status")).textContent).toContain("#77");
+    expect(librarianCheckIn).toHaveBeenCalledWith({
+      bookingId: 77,
+      manualCode: "v1.scanned-qr",
+      method: "qr",
+    });
+  });
+
+  it("populates fields for review and sends actualParticipantCount when auto-submit is unchecked", async () => {
+    vi.mocked(librarianCheckIn).mockResolvedValue({
+      booking_id: 77,
+      checked_in_at: "2026-12-04T03:00:00Z",
+    });
+    render(<LibrarianCheckinPage />);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Tự động xác nhận ngay khi quét QR/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Quét QR bằng camera" }));
+    expect(librarianCheckIn).not.toHaveBeenCalled();
+    expect((screen.getByRole("spinbutton", { name: "ID lượt đặt" }) as HTMLInputElement).value).toBe("77");
+    expect((screen.getByRole("textbox", { name: "Mã QR hoặc mã dự phòng" }) as HTMLTextAreaElement).value).toBe("v1.scanned-qr");
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: /Số người thực tế/ }), {
+      target: { value: "9" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Xác minh check-in" }));
+    expect((await screen.findByRole("status")).textContent).toContain("#77");
+    expect(librarianCheckIn).toHaveBeenCalledWith({
+      bookingId: 77,
+      manualCode: "v1.scanned-qr",
+      actualParticipantCount: 9,
+    });
   });
 });
