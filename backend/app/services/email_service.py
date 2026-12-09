@@ -1,6 +1,9 @@
 from email.message import EmailMessage
 import smtplib
 import ssl
+from urllib.parse import urlsplit
+
+import httpx
 
 from app.core.config import Settings
 
@@ -14,6 +17,17 @@ class OtpDeliveryFailed(Exception):
 
 
 def _configuration_ready(settings: Settings) -> bool:
+    if settings.otp_email_api_url:
+        url = urlsplit(settings.otp_email_api_url)
+        return bool(
+            settings.email_domain_allowlist()
+            and settings.otp_hash_secret
+            and len(settings.otp_hash_secret.get_secret_value()) >= 32
+            and url.scheme == "https" and url.hostname
+            and not url.username and not url.password and not url.fragment
+            and settings.otp_email_api_key
+            and len(settings.otp_email_api_key.get_secret_value()) >= 32
+        )
     return bool(
         settings.email_domain_allowlist()
         and settings.otp_hash_secret
@@ -28,6 +42,19 @@ def _configuration_ready(settings: Settings) -> bool:
 def send_otp_email(settings: Settings, email: str, otp: str) -> None:
     if not _configuration_ready(settings):
         raise AuthenticationUnavailable
+
+    if settings.otp_email_api_url:
+        try:
+            response = httpx.post(
+                settings.otp_email_api_url,
+                headers={"Authorization": "Bearer " + settings.otp_email_api_key.get_secret_value()},
+                json={"email": email, "otp": otp, "ttl_minutes": settings.otp_ttl_minutes},
+                timeout=25, follow_redirects=False,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError:
+            raise OtpDeliveryFailed from None
+        return
 
     message = EmailMessage()
     message["Subject"] = "Mã xác minh UTH-SeatSense"

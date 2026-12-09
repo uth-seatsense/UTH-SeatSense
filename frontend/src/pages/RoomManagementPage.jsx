@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { createRoom, getRooms, updateRoom } from "../services/api.js";
 
 const EMPTY_ROOM = {
@@ -11,7 +12,9 @@ function Icon({ children }) {
   return <span className="material-symbols-outlined" aria-hidden="true">{children}</span>;
 }
 
-export default function RoomManagementPage() {
+export default function RoomManagementPage({ onSaved, onBusyChange }) {
+  const [searchParams] = useSearchParams();
+  const requestedRoomId = searchParams.get("roomId");
   const [rooms, setRooms] = useState([]);
   const [roomId, setRoomId] = useState("");
   const [form, setForm] = useState(EMPTY_ROOM);
@@ -30,15 +33,30 @@ export default function RoomManagementPage() {
   const campuses = [...new Set(["CS1", "CS3", ...rooms.map((room) => room.campus_code)])];
 
   useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+
+  useEffect(() => {
     const controller = new AbortController();
     getRooms({ signal: controller.signal })
-      .then((items) => { if (!controller.signal.aborted) setRooms(items); })
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setRooms(items);
+        const requested = items.find((room) => String(room.id) === requestedRoomId);
+        if (requested) {
+          setRoomId(String(requested.id));
+          setForm({ ...requested, status: requested.status ?? "active" });
+          setEditing(true);
+          setReviewing(false);
+          setError("");
+        }
+      })
       .catch((err) => {
         if (!controller.signal.aborted) setLoadError(err.message || "Không tải được danh sách phòng.");
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [retry]);
+  }, [retry, requestedRoomId]);
 
   useEffect(() => {
     if (editing) editorRef.current?.focus();
@@ -92,6 +110,7 @@ export default function RoomManagementPage() {
       setNotice(`Đã lưu phòng ${room.code}. Thay đổi được ghi vào nhật ký.`);
       setEditing(false);
       returnFocus.current?.focus();
+      onSaved?.();
     } catch (err) {
       setError(err.message || "Không lưu được phòng. Vui lòng thử lại.");
     } finally {

@@ -1,0 +1,45 @@
+.room-management-dialog {
+  box-sizing: border-box;
+  width: min(1100px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  min-height: 0;
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--outline);
+  border-radius: 18px;
+  color: var(--text);
+  box-shadow: 0 24px 80px #102f3b40;
+}
+.room-management-dialog::backdrop {
+  background: #102b3866;
+  backdrop-filter: blur(4px);
+}
+.room-management-dialog-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--outline);
+  background: var(--surface-card);
+}
+.room-management-dialog-bar > span { color: var(--muted); font-size: 13px; }
+.room-management-dialog-bar button { display: inline-flex; align-items: center; gap: 8px; }
+.room-management-dialog .feature-page { width: auto; margin: 0; padding: 20px 24px 24px; }
+.room-management-dialog .feature-heading h1 { font-size: 24px; }
+.room-management-dialog .admin-room-overview,
+.room-management-dialog .admin-scope-note,
+.room-management-dialog .admin-room-help { display: none; }
+.room-management-dialog .admin-room-grid { grid-template-columns: minmax(0, 1fr); }
+.room-management-dialog .admin-room-grid.is-editing { grid-template-columns: minmax(0, 1fr) minmax(300px, .85fr); }
+@media (max-width: 760px) {
+  .room-management-dialog { width: calc(100% - 16px); max-height: calc(100dvh - 16px); border-radius: 12px; }
+  .room-management-dialog-bar { padding: 10px 16px; }
+  .room-management-dialog .feature-page { padding: 16px; }
+  .room-management-dialog .admin-room-grid.is-editing { grid-template-columns: minmax(0, 1fr); }
+}

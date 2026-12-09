@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import BookingPage from "../src/pages/BookingPage";
 import { AuthProvider } from "../src/auth/AuthContext.jsx";
 import { ApiError } from "../src/services/api.js";
+import * as api from "../src/services/api.js";
 import {
   createBooking,
   getBookableRooms,
@@ -52,9 +53,9 @@ const rooms = [
   },
 ];
 
-function renderBookingPage() {
+function renderBookingPage(path = "/booking") {
   return render(
-    <MemoryRouter initialEntries={["/booking"]}>
+    <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
         <Routes>
           <Route path="/booking" element={<BookingPage />} />
@@ -100,6 +101,35 @@ beforeEach(() => {
 });
 
 describe("BookingPage", () => {
+  it("loads the requested date from a chat calendar link", async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const date = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+    renderBookingPage(`/booking?date=${date}`);
+    await screen.findByRole("button", { name: /PCD1/ });
+    expect((document.getElementById("booking-date") as HTMLInputElement).value).toBe(date);
+    await waitFor(() => expect(getBookingAvailability).toHaveBeenCalledWith(
+      3, date, expect.any(AbortSignal),
+    ));
+  });
+
+  it.each(["2030-02-31", "invalid", "2000-01-01", "2099-01-01"])("ignores invalid or out-of-range dates: %s", async (date) => {
+    renderBookingPage(`/booking?date=${date}`);
+    await screen.findByRole("button", { name: /PCD1/ });
+    expect((document.getElementById("booking-date") as HTMLInputElement).value).not.toBe(date);
+  });
+
+  it("selects a room requested by the chat booking link", async () => {
+    const lookup = vi.spyOn(api, "getRoomById").mockResolvedValue(rooms[1]);
+    try {
+      renderBookingPage("/booking?roomId=4");
+      const button = await screen.findByRole("button", { name: /PCD2/ });
+      await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
+      expect(lookup).toHaveBeenCalledWith(4, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    } finally {
+      lookup.mockRestore();
+    }
+  });
   it("allows clearing the participant field without inserting zero", async () => {
     renderBookingPage();
     await screen.findByRole("button", { name: /PCD1/ });

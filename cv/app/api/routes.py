@@ -1,5 +1,6 @@
 import json
 import os
+from hmac import compare_digest
 from pathlib import Path
 from fastapi import APIRouter, Request, UploadFile, File, Form, HTTPException
 from fastapi.responses import Response, FileResponse
@@ -35,13 +36,18 @@ def configuration(request: Request):
     jobs = request.app.state.jobs
     backend_url = os.environ.get("BACKEND_URL", "").strip()
     api_key = os.environ.get("CV_API_KEY", "").strip()
-    return {
+    config = {
         "model_available": jobs.model.is_file(),
         "device": jobs.device,
         "max_upload_mb": 200,
         "backend_sync_url_configured": bool(backend_url),
         "backend_sync_enabled": bool(backend_url and api_key),
     }
+    launch_token = os.environ.get("CV_LAUNCH_TOKEN")
+    supplied_token = request.headers.get("X-CV-Launch-Token")
+    if launch_token and supplied_token:
+        config["autostart_webcam"] = compare_digest(launch_token.encode(), supplied_token.encode())
+    return config
 
 
 def find_job(request, identity):

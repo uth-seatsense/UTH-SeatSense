@@ -7,9 +7,9 @@
   gap: 18px;
   min-height: 78px;
   padding: 14px 28px;
-  border-bottom: 1px solid #d1d5e1;
-  background: #fff;
-  color: #163451;
+  border-bottom: 1px solid var(--outline);
+  background: var(--surface-card);
+  color: var(--text);
 }
 .uth-topbar a {
   text-decoration: none;
@@ -24,14 +24,14 @@
   gap: 8px;
   min-height: 42px;
   padding: 8px 12px;
-  border: 1px solid #d1d5e1;
+  border: 1px solid var(--outline);
   border-radius: 9px;
-  color: #163451;
+  color: var(--text);
   font-size: 13px;
   white-space: nowrap;
 }
 .uth-topbar-links .material-symbols-outlined {
-  color: #008b80;
+  color: var(--action);
 }
 .uth-topbar-links a:hover {
   background: #edf8f5;
@@ -50,24 +50,24 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #626b79;
+  color: var(--muted);
   cursor: pointer;
 }
 .uth-topbar-bell:hover,
 .uth-topbar-bell[aria-expanded="true"],
 .uth-topbar-logout:hover {
   background: #edf8f5;
-  color: #008b80;
+  color: var(--action);
 }
 .uth-topbar-account {
   display: flex;
   align-items: center;
   gap: 8px;
-  border-left: 1px solid #d1d5e1;
+  border-left: 1px solid var(--outline);
   padding-left: 16px;
 }
 .uth-topbar-login {
-  color: #008b80;
+  color: var(--action);
   font-size: 14px;
   white-space: nowrap;
 }
@@ -77,8 +77,8 @@
   right: 0;
   width: 300px;
   padding: 20px;
-  background: #fff;
-  border: 1px solid #d1d5e1;
+  background: var(--surface-card);
+  border: 1px solid var(--outline);
   border-radius: 12px;
   box-shadow: 0 12px 40px #16345120;
 }
@@ -87,14 +87,14 @@
   font-size: 16px;
 }
 .uth-topbar-popover p {
-  color: #667180;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.7;
 }
 .uth-topbar-popover a {
   display: block;
   margin-top: 12px;
-  color: #008b80;
+  color: var(--action);
   font-size: 13px;
 }
 .uth-topbar-error {

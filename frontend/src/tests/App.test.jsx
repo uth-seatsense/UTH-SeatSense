@@ -20,6 +20,23 @@ describe("Dashboard", () => {
     expect(markup).toContain("Đang cập nhật...");
     expect(markup).toContain("Đang tải dữ liệu khu vực...");
     expect(markup).not.toContain(">80<");
+    expect(markup).not.toContain("chat-launcher");
+  });
+
+  it("shows the chat launcher only for an authenticated user", () => {
+    vi.stubEnv("VITE_USE_MOCK", "true");
+    sessionStorage.setItem("seatsense_mock_user", JSON.stringify({
+      id: 99, role: "student", display_name: "Chat test", email: "chat@uth.edu.vn",
+    }));
+    try {
+      const markup = renderToStaticMarkup(
+        createElement(StaticRouter, { location: "/health" }, createElement(App)),
+      );
+      expect(markup).toContain("chat-launcher");
+    } finally {
+      sessionStorage.removeItem("seatsense_mock_user");
+      vi.stubEnv("VITE_USE_MOCK", "false");
+    }
   });
 });
 

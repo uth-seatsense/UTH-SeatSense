@@ -60,7 +60,7 @@ describe("shared sidebar", () => {
         .getAttribute("href"),
     ).toBe("/librarian/checkin");
     expect(screen.getByRole("link", { name: "Thống kê & báo cáo" }).getAttribute("href")).toBe("/librarian/reports");
-    expect(screen.getByRole("link", { name: "Phòng & sức chứa" }).getAttribute("href")).toBe("/admin/rooms");
+    expect(screen.queryByRole("link", { name: "Phòng & sức chứa" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Đặt phòng học" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Lịch đặt" })).toBeNull();
   });

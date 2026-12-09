@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, SecretStr, model_validator
 from sqlalchemy.engine import URL
@@ -32,6 +34,13 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = Field(default=None, repr=False)
     smtp_from_email: str | None = None
     smtp_starttls: bool = True
+    otp_email_api_url: str | None = None
+    otp_email_api_key: SecretStr | None = Field(default=None, repr=False)
+    yolo_api_url: str | None = None
+    yolo_api_key: SecretStr | None = Field(default=None, repr=False)
+    cv_webcam_assignments: str = "{}"
+    cv_webcam_public: bool = False
+    cv_webcam_public_actor_id: int | None = None
     booking_min_duration_minutes: int = Field(default=30, ge=15, le=120)
     booking_max_duration_minutes: int = Field(default=120, ge=30, le=240)
     booking_max_advance_days: int = Field(default=7, ge=1, le=30)
@@ -42,6 +51,7 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = Field(default=None, repr=False)
     llm_model: str = Field(default="gpt-4.1-mini", min_length=1, max_length=100)
     chat_enabled: bool = False
+    chat_mode: Literal["scripted", "llm"] = "scripted"
     chat_rate_limit_per_minute: int = Field(default=15, ge=1, le=120)
     chat_timeout_seconds: float = Field(default=15, ge=1, le=60)
 

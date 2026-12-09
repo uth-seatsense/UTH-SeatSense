@@ -2,6 +2,7 @@
 import csv
 import json
 import time
+import os
 from datetime import datetime, timezone
 from threading import Lock
 import cv2
@@ -10,7 +11,8 @@ from app.detection.detector import PersonDetector
 from app.detection.tracker import PersonTracker
 from app.counting.line_counter import LineCounter
 from app.schemas.count_result import CountResult, CrossingEvent
-from app.services.backend_sender import send_count_record
+from app.services.backend_ingest import BackendCountSender, BackendIngestError
+from app.event_client import EventClient
 
 # //sửa dùng 416px và 5 FPS cho webcam
 class WebcamSession:
@@ -25,6 +27,15 @@ class WebcamSession:
         self.index = 0
         self.peak = 0
         self.streams = {}
+        self.sender = BackendCountSender(batch_size=1, timeout=10)
+        self.event_client = None
+        room_id = os.getenv('CV_ROOM_ID', '').strip()
+        if self.sender.enabled and room_id:
+            if (os.getenv('CV_ROOM_CODE') != self.options['room_id']
+                    or self.counter is None or self.options['initial_occupancy'] is None):
+                raise ValueError('Live sync requires matching CV_ROOM_CODE, line and verified initial occupancy')
+            self.event_client = EventClient(room_id=int(room_id), device_id=self.options['camera_id'],
+                queue_path=job['directory']/'event-queue.json', retry_delays=(), timeout=10, total_timeout=10)
         try:
             for name in ['counts.csv','backend_counts.jsonl','results.jsonl','events.jsonl']:
                 self.streams[name] = (job['directory']/name).open('w',encoding='utf-8',newline='')
@@ -49,7 +60,16 @@ class WebcamSession:
         raw = None if initial is None else initial+self.counter.in_count-self.counter.out_count
         payload = CountResult(session_id=self.job['id'],camera_id=self.options['camera_id'],room_id=self.options['room_id'],source_type='webcam',frame_index=self.index,timestamp_ms=timestamp,recorded_at=datetime.now(timezone.utc),people_count=len(detections),tracked_count=sum(d['track_id'] is not None for d in detections),line_enabled=self.counter is not None,in_count=self.counter.in_count if self.counter else None,out_count=self.counter.out_count if self.counter else None,initial_occupancy=initial,estimated_occupancy=None if raw is None else max(0,raw),occupancy_underflow=raw is not None and raw<0).model_dump(mode='json')
         record = dict(payload,detections=detections,frame_width=frame.shape[1],frame_height=frame.shape[0],processing_ms=round((time.perf_counter()-start)*1000,3))
-        send_count_record(payload)
+        if self.event_client:
+            try:
+                for event in events:
+                    self.event_client.enqueue_crossing(event['direction'], event_time=datetime.now(timezone.utc))
+                self.event_client.flush()
+                if len(self.event_client.queue):
+                    raise BackendIngestError('Crossing events have not been acknowledged')
+            except Exception:
+                raise BackendIngestError('Could not sync crossing events') from None
+        self.sender.add(payload)
         self.csv.writerow(payload)
         self.streams['backend_counts.jsonl'].write(json.dumps(payload)+'\n')
         self.streams['results.jsonl'].write(json.dumps(record)+'\n')
@@ -61,6 +81,12 @@ class WebcamSession:
         return record, events
 
     def close(self):
+        self.sender.flush()
+        if self.event_client:
+            try:
+                self.event_client.flush()
+            except Exception:
+                pass
         for stream in self.streams.values():
             stream.close()
         summary = dict(session_id=self.job['id'],status='completed',source_type='webcam',frames_processed=self.index,peak_count=self.peak)
@@ -68,6 +94,7 @@ class WebcamSession:
                        in_count=self.counter.in_count if self.counter else None,
                        out_count=self.counter.out_count if self.counter else None)
         (self.job['directory']/'summary.json').write_text(json.dumps(summary),encoding='utf-8')
+        self.detector.close()
         self.detector = None
         self.tracker = None
         return summary
