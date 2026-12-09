@@ -28,6 +28,7 @@ private data class TestHttpRequest(
     val path: String,
     val headers: Map<String, String>,
     val body: String,
+    val query: String = "",
 ) {
     fun header(name: String): String? = headers[name.lowercase()]
 }
@@ -35,6 +36,7 @@ private data class TestHttpRequest(
 private data class TestHttpResponse(
     val statusCode: Int,
     val body: ByteArray,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 private class LocalHttpTestServer {
@@ -76,7 +78,9 @@ private class LocalHttpTestServer {
             val headerLines = rawHeader.toString(Charsets.US_ASCII).split("\r\n")
             val requestLineParts = headerLines.firstOrNull().orEmpty().split(" ")
             val method = requestLineParts.getOrElse(0) { "GET" }
-            val path = requestLineParts.getOrElse(1) { "/" }.substringBefore('?')
+            val fullTarget = requestLineParts.getOrElse(1) { "/" }
+            val path = fullTarget.substringBefore('?')
+            val query = fullTarget.substringAfter('?', "")
 
             val headers = mutableMapOf<String, String>()
             for (line in headerLines.drop(1)) {
@@ -95,6 +99,7 @@ private class LocalHttpTestServer {
                 path = path,
                 headers = headers,
                 body = bodyBytes.toString(Charsets.UTF_8),
+                query = query,
             )
 
             val response = routes[path]?.invoke(request)
@@ -102,15 +107,26 @@ private class LocalHttpTestServer {
 
             val statusText = when (response.statusCode) {
                 200 -> "OK"
+                201 -> "Created"
                 202 -> "Accepted"
+                204 -> "No Content"
                 401 -> "Unauthorized"
                 404 -> "Not Found"
+                409 -> "Conflict"
+                413 -> "Payload Too Large"
+                422 -> "Unprocessable Entity"
+                429 -> "Too Many Requests"
+                503 -> "Service Unavailable"
+                504 -> "Gateway Timeout"
                 else -> "OK"
             }
             val headerBlock = buildString {
                 append("HTTP/1.1 ").append(response.statusCode).append(' ').append(statusText).append("\r\n")
                 append("Content-Type: application/json; charset=utf-8\r\n")
                 append("Content-Length: ").append(response.body.size).append("\r\n")
+                for ((name, value) in response.headers) {
+                    append(name).append(": ").append(value).append("\r\n")
+                }
                 append("Connection: close\r\n\r\n")
             }
             val output = client.getOutputStream()
@@ -944,5 +960,186 @@ class ApiClientTest {
             assertEquals("invalid_qr_token", failure.code)
             assertFalse(failure.requiresRelogin)
         }
+    }
+
+    @Test
+    fun sendChat_postsTrimmedMessageAndCappedHistory_andParsesActions() = runBlocking {
+        var capturedRequest: TestHttpRequest? = null
+        server.route("/api/v1/chat") { req ->
+            capturedRequest = req
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "answer": "Lịch phòng PCD1 ngày 10/12/2026 còn trống 08:00–11:00.",
+                  "suggested_actions": [
+                    {
+                      "type": "view_availability",
+                      "label": "Mở lịch đặt phòng",
+                      "url": "/booking?roomId=5&date=2026-12-10",
+                      "room_id": 5,
+                      "date": "2026-12-10"
+                    }
+                  ],
+                  "room_links": [
+                    {
+                      "room_id": 5,
+                      "label": "PCD1",
+                      "url": "/booking?roomId=5",
+                      "data_status": "fresh",
+                      "available_seats": 12,
+                      "recorded_at": "2026-12-09T10:30:00Z"
+                    }
+                  ],
+                  "warnings": ["Dữ liệu mang tính tham khảo."],
+                  "tools_used": ["get_room_availability"]
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("chat_token_123"), baseUrl)
+        val rawHistory = buildList {
+            add(ChatHistoryItem("system", "should-be-filtered"))
+            add(ChatHistoryItem("user", "   "))
+            for (i in 1..12) {
+                val role = if (i % 2 == 1) "user" else "assistant"
+                val content = if (i == 12) "x".repeat(4500) else "msg-$i"
+                add(ChatHistoryItem(role, content))
+            }
+        }
+
+        val result = client.sendChat("  Ngày mai PCD1 trống giờ nào?  ", rawHistory)
+
+        val request = capturedRequest ?: fail("Expected POST /api/v1/chat") as Nothing
+        assertEquals("POST", request.method)
+        assertEquals("Bearer chat_token_123", request.header("authorization"))
+        val sentJson = JSONObject(request.body)
+        assertEquals("Ngày mai PCD1 trống giờ nào?", sentJson.getString("message"))
+        val sentHistory = sentJson.getJSONArray("history")
+        assertEquals(10, sentHistory.length())
+        assertEquals("msg-3", sentHistory.getJSONObject(0).getString("content"))
+        assertEquals(4000, sentHistory.getJSONObject(9).getString("content").length)
+
+        assertEquals("Lịch phòng PCD1 ngày 10/12/2026 còn trống 08:00–11:00.", result.answer)
+        assertEquals(1, result.suggestedActions.size)
+        assertEquals("view_availability", result.suggestedActions[0].type)
+        assertEquals(5, result.suggestedActions[0].roomId)
+        assertEquals("2026-12-10", result.suggestedActions[0].date)
+        assertEquals(1, result.roomLinks.size)
+        assertEquals(12, result.roomLinks[0].availableSeats)
+        assertEquals(listOf("Dữ liệu mang tính tham khảo."), result.warnings)
+        assertEquals(listOf("get_room_availability"), result.toolsUsed)
+    }
+
+    @Test
+    fun sendChat_handles401_429WithRetryAfter_503Disabled_andValidation() = runBlocking {
+        var nextResponse = TestHttpResponse(
+            429,
+            """{"detail":{"code":"chat_rate_limit_exceeded","message":"Too many chat requests"}}""".toByteArray(Charsets.UTF_8),
+            mapOf("Retry-After" to "45"),
+        )
+        server.route("/api/v1/chat") { nextResponse }
+
+        val client = ApiClient(InMemoryTokenStore("chat_token_123"), baseUrl)
+
+        try {
+            client.sendChat("Xem mật độ phòng CS1")
+            fail("Expected 429")
+        } catch (failure: ApiFailure) {
+            assertEquals(429, failure.statusCode)
+            assertEquals("chat_rate_limit_exceeded", failure.code)
+            assertEquals(45, failure.retryAfterSeconds)
+            assertFalse(failure.requiresRelogin)
+        }
+
+        nextResponse = TestHttpResponse(
+            401,
+            """{"error":{"code":"unauthorized","message":"Expired"}}""".toByteArray(Charsets.UTF_8),
+        )
+        try {
+            client.sendChat("Xem mật độ phòng CS1")
+            fail("Expected 401")
+        } catch (failure: ApiFailure) {
+            assertEquals(401, failure.statusCode)
+            assertTrue(failure.requiresRelogin)
+        }
+
+        nextResponse = TestHttpResponse(
+            503,
+            """{"error":{"code":"chat_disabled","message":"Disabled"}}""".toByteArray(Charsets.UTF_8),
+        )
+        try {
+            client.sendChat("Xem mật độ phòng CS1")
+            fail("Expected 503")
+        } catch (failure: ApiFailure) {
+            assertEquals(503, failure.statusCode)
+            assertEquals("Trợ lý AI hiện chưa được bật trên máy chủ.", failure.message)
+            assertFalse(failure.requiresRelogin)
+        }
+
+        nextResponse = TestHttpResponse(
+            200,
+            """{"answer":"   "}""".toByteArray(Charsets.UTF_8),
+        )
+        try {
+            client.sendChat("Xem mật độ phòng CS1")
+            fail("Expected 502 blank answer")
+        } catch (failure: ApiFailure) {
+            assertEquals(502, failure.statusCode)
+            assertEquals("chat_llm_invalid_response", failure.code)
+        }
+
+        try {
+            client.sendChat("   ")
+            fail("Expected 422 blank message")
+        } catch (failure: ApiFailure) {
+            assertEquals(422, failure.statusCode)
+            assertEquals("Vui lòng nhập câu hỏi trước khi gửi.", failure.message)
+        }
+    }
+
+    @Test
+    fun occupancy_parsesWebcamTelemetryFields_andServerPresetsContainCloudAndEmulator() = runBlocking {
+        server.route("/api/v1/occupancy/rooms/1/latest") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 1,
+                  "room_code": "B301A-L1",
+                  "camera_id": "web-B301A-L1-2-3bfe2c0a",
+                  "source_type": "webcam",
+                  "people_count": 4,
+                  "tracked_count": 4,
+                  "estimated_occupancy": 1,
+                  "available_seats": 59,
+                  "over_capacity": false,
+                  "occupancy_underflow": true,
+                  "recorded_at": "2026-12-09T03:52:36.858475Z",
+                  "received_at": "2026-12-09T03:52:37.155525Z",
+                  "is_stale": false,
+                  "occupancy_status": "fresh",
+                  "data_status": "fresh",
+                  "crowd_level": "low"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+        val detail = client.occupancy(1)
+        assertEquals("web-B301A-L1-2-3bfe2c0a", detail.cameraId)
+        assertEquals("webcam", detail.sourceType)
+        assertEquals(4, detail.peopleCount)
+        assertEquals(4, detail.trackedCount)
+        assertEquals(1, detail.currentCount)
+        assertEquals(59, detail.availableSeats)
+        assertEquals(true, detail.occupancyUnderflow)
+        assertEquals("fresh", detail.dataStatus)
+
+        assertEquals(2, ApiConfig.SERVER_PRESETS.size)
+        assertEquals(ApiConfig.CLOUD_BASE_URL, ApiConfig.SERVER_PRESETS[0].url)
+        assertEquals(ApiConfig.EMULATOR_LOCAL_BASE_URL, ApiConfig.SERVER_PRESETS[1].url)
     }
 }

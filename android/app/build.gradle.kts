@@ -20,7 +20,7 @@ val rawApiBaseUrl = providers.gradleProperty("seatsenseApiBaseUrl")
         },
     )
     .orElse(providers.environmentVariable("SEATSENSE_API_BASE_URL"))
-    .orElse("http://10.0.2.2:8000/api/v1/")
+    .orElse("https://uth-seatsense-api.onrender.com/api/v1/")
     .get()
     .trim()
 

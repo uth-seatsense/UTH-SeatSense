@@ -28,13 +28,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -494,7 +492,7 @@ fun LoginScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
             HorizontalDivider(color = UthLoginColors.OutlineSoft, thickness = 1.dp)
             Spacer(Modifier.height(18.dp))
             Text(
@@ -508,7 +506,7 @@ fun LoginScreen(
     }
 
     if (showServerDialog) {
-        ServerConfigDialog(
+        ApiServerEditDialog(
             currentUrl = apiBaseUrl,
             onDismiss = { showServerDialog = false },
             onSave = { updated ->
@@ -899,46 +897,4 @@ private fun RememberCheckbox(checked: Boolean) {
             )
         }
     }
-}
-
-@Composable
-private fun ServerConfigDialog(
-    currentUrl: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-) {
-    var draft by remember(currentUrl) { mutableStateOf(currentUrl) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Địa chỉ API Backend") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Emulator mặc định dùng http://10.0.2.2:8000/api/v1/. Điện thoại thật cùng Wi-Fi đổi sang IP máy tính chạy Docker.",
-                    fontSize = 12.sp,
-                    color = UthLoginColors.TextSecondary,
-                )
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    singleLine = true,
-                    label = { Text("API Base URL") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(draft) },
-                colors = ButtonDefaults.buttonColors(containerColor = UthLoginColors.Primary),
-            ) {
-                Text("Lưu")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Đóng")
-            }
-        },
-    )
 }

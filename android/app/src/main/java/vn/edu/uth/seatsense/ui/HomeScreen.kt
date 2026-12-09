@@ -68,7 +68,7 @@ import vn.edu.uth.seatsense.data.RoomOccupancyStatusItem
 import vn.edu.uth.seatsense.data.RoomOccupancyStatusOverview
 import java.io.IOException
 
-private data class HomeRoomUiItem(
+internal data class HomeRoomUiItem(
     val id: Int,
     val code: String,
     val name: String,
@@ -87,6 +87,158 @@ private data class HomeRoomUiItem(
     val recordedAt: String? = null,
 )
 
+internal data class CampusCameraSummary(
+    val totalCapacity: Int,
+    val totalPresent: Int?,
+    val totalAvailable: Int?,
+    val sensorStatus: String,
+    val overCapacity: Boolean,
+    val latestUpdatedAt: String?,
+    val totalMonitoredAreas: Int,
+    val freshMonitoredAreas: Int,
+    val lastRecordedPresent: Int?,
+)
+
+internal object HomeOccupancyHelper {
+    fun buildRoomsForCampus(
+        rooms: List<Room>,
+        selectedCampus: String,
+        campusStatusOverview: RoomOccupancyStatusOverview?,
+    ): List<HomeRoomUiItem> {
+        val statusById = campusStatusOverview?.rooms
+            ?.associateBy(RoomOccupancyStatusItem::roomId)
+            .orEmpty()
+        val roomTypeById = rooms.associate { it.id to it.roomType }
+        val baseRooms = rooms.filter {
+            (it.campusCode ?: "CS1").equals(selectedCampus, ignoreCase = true)
+        }
+        val mapped = baseRooms.map { room ->
+            val st = statusById[room.id]
+            val resolvedStatus = st?.dataStatus ?: st?.occupancyStatus ?: "insufficient"
+            HomeRoomUiItem(
+                id = room.id,
+                code = room.code,
+                name = room.name,
+                roomType = room.roomType,
+                campusCode = room.campusCode ?: selectedCampus,
+                building = room.building,
+                location = room.location,
+                capacity = room.capacity,
+                currentCount = st?.currentCount,
+                availableSeats = st?.availableSeats,
+                overCapacity = st?.overCapacity,
+                updatedAt = st?.updatedAt ?: st?.recordedAt,
+                isStale = st?.isStale ?: false,
+                occupancyStatus = resolvedStatus,
+                crowdLevel = st?.crowdLevel,
+                recordedAt = st?.recordedAt,
+            )
+        }
+        val items = if (mapped.isNotEmpty()) {
+            mapped
+        } else {
+            campusStatusOverview?.rooms.orEmpty().map { st ->
+                val resolvedStatus = st.dataStatus ?: st.occupancyStatus
+                HomeRoomUiItem(
+                    id = st.roomId,
+                    code = st.roomCode,
+                    name = st.roomName,
+                    roomType = roomTypeById[st.roomId] ?: "free_area",
+                    campusCode = st.campusCode ?: selectedCampus,
+                    building = st.campusName,
+                    location = null,
+                    capacity = st.capacity,
+                    currentCount = st.currentCount,
+                    availableSeats = st.availableSeats,
+                    overCapacity = st.overCapacity,
+                    updatedAt = st.updatedAt ?: st.recordedAt,
+                    isStale = st.isStale,
+                    occupancyStatus = resolvedStatus,
+                    crowdLevel = st.crowdLevel,
+                    recordedAt = st.recordedAt,
+                )
+            }
+        }
+        return items.sortedWith(
+            compareBy<HomeRoomUiItem> { if (it.roomType == "free_area") 0 else 1 }
+                .thenBy { it.id },
+        )
+    }
+
+    /** Camera/sensor-monitored rooms on a campus (self-study areas or any room receiving camera counts). */
+    fun monitoredRooms(roomsForCampus: List<HomeRoomUiItem>): List<HomeRoomUiItem> {
+        val cameraRooms = roomsForCampus.filter {
+            it.roomType == "free_area" || it.occupancyStatus != "insufficient" || it.currentCount != null
+        }
+        return cameraRooms.ifEmpty { roomsForCampus }
+    }
+
+    fun summarizeCampus(
+        roomsForCampus: List<HomeRoomUiItem>,
+        campusSummary: CampusOccupancySummary?,
+        campusStatusOverview: RoomOccupancyStatusOverview?,
+    ): CampusCameraSummary {
+        val monitored = monitoredRooms(roomsForCampus)
+        val freshRooms = monitored.filter {
+            it.occupancyStatus == "fresh" && it.currentCount != null
+        }
+        val latestUpdatedAt = campusSummary?.updatedAt
+            ?: monitored.mapNotNull { it.recordedAt ?: it.updatedAt }.maxOrNull()
+            ?: roomsForCampus.mapNotNull { it.recordedAt ?: it.updatedAt }.maxOrNull()
+            ?: campusStatusOverview?.updatedAt
+
+        if (freshRooms.isNotEmpty()) {
+            val allMonitoredFresh = freshRooms.size == monitored.size
+            val activeBasis = if (allMonitoredFresh) monitored else freshRooms
+            val totalCapacity = activeBasis.sumOf { it.capacity }
+            val totalPresent = activeBasis.sumOf { it.currentCount ?: 0 }
+            val totalAvailable = if (activeBasis.all { it.availableSeats != null }) {
+                activeBasis.sumOf { it.availableSeats ?: 0 }
+            } else {
+                (totalCapacity - totalPresent).coerceAtLeast(0)
+            }
+            val overCapacity = activeBasis.any { it.overCapacity == true } ||
+                (totalCapacity > 0 && totalPresent > totalCapacity)
+            return CampusCameraSummary(
+                totalCapacity = totalCapacity,
+                totalPresent = totalPresent,
+                totalAvailable = totalAvailable,
+                sensorStatus = "fresh",
+                overCapacity = overCapacity,
+                latestUpdatedAt = latestUpdatedAt,
+                totalMonitoredAreas = monitored.size,
+                freshMonitoredAreas = freshRooms.size,
+                lastRecordedPresent = totalPresent,
+            )
+        }
+
+        val sensorStatus = when {
+            monitored.any { it.occupancyStatus == "stale" } -> "stale"
+            monitored.any { it.occupancyStatus == "offline" || it.occupancyStatus == "disconnected" } -> "offline"
+            else -> when (campusSummary?.dataStatus) {
+                "disconnected" -> "offline"
+                else -> campusSummary?.dataStatus ?: "insufficient"
+            }
+        }
+        val lastRecordedPresent = monitored
+            .mapNotNull { it.currentCount }
+            .takeIf { it.isNotEmpty() && sensorStatus in setOf("stale", "offline") }
+            ?.sum()
+
+        return CampusCameraSummary(
+            totalCapacity = monitored.sumOf { it.capacity },
+            totalPresent = null,
+            totalAvailable = null,
+            sensorStatus = sensorStatus,
+            overCapacity = false,
+            latestUpdatedAt = latestUpdatedAt,
+            totalMonitoredAreas = monitored.size,
+            freshMonitoredAreas = 0,
+            lastRecordedPresent = lastRecordedPresent,
+        )
+    }
+}
+
 @Composable
 internal fun HomeTopBar(
     hasUnreadNotice: Boolean,
@@ -103,18 +255,19 @@ internal fun HomeTopBar(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .height(56.dp)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(SeatSenseColors.BgSoft),
                 ) {
@@ -122,15 +275,17 @@ internal fun HomeTopBar(
                         resId = R.drawable.ic_book,
                         contentDescription = "UTH-SeatSense",
                         tint = SeatSenseColors.BrandTeal,
-                        modifier = Modifier.size(width = 16.5.dp, height = 19.7.dp),
+                        modifier = Modifier.size(width = 16.dp, height = 19.dp),
                     )
                 }
                 Text(
                     text = "UTH-SeatSense",
                     color = SeatSenseColors.BrandTeal,
-                    fontSize = 18.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.4).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -148,7 +303,7 @@ internal fun HomeTopBar(
                         .clickable { onOpenMap() },
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -156,12 +311,12 @@ internal fun HomeTopBar(
                             resId = R.drawable.ic_map,
                             contentDescription = null,
                             tint = SeatSenseColors.BrandMintText,
-                            modifier = Modifier.size(13.5.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                         Text(
                             text = "Sơ đồ",
                             color = SeatSenseColors.BrandMintText,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -222,115 +377,38 @@ internal fun HomeScreen(
     val statusById = remember(campusStatusOverview) {
         campusStatusOverview?.rooms?.associateBy(RoomOccupancyStatusItem::roomId).orEmpty()
     }
-    val roomsForCampus = remember(rooms, selectedCampus, statusById, campusStatusOverview) {
-        val baseRooms = rooms.filter {
-            (it.campusCode ?: "CS1").equals(selectedCampus, ignoreCase = true)
-        }
-        val mapped = baseRooms.map { room ->
-            val st = statusById[room.id]
-            val resolvedStatus = st?.dataStatus ?: st?.occupancyStatus ?: "insufficient"
-            HomeRoomUiItem(
-                id = room.id,
-                code = room.code,
-                name = room.name,
-                roomType = room.roomType,
-                campusCode = room.campusCode ?: selectedCampus,
-                building = room.building,
-                location = room.location,
-                capacity = room.capacity,
-                currentCount = st?.currentCount,
-                availableSeats = st?.availableSeats,
-                overCapacity = st?.overCapacity,
-                updatedAt = st?.updatedAt ?: st?.recordedAt,
-                isStale = st?.isStale ?: false,
-                occupancyStatus = resolvedStatus,
-                crowdLevel = st?.crowdLevel,
-                recordedAt = st?.recordedAt,
-            )
-        }
-        if (mapped.isNotEmpty()) {
-            mapped
-        } else {
-            campusStatusOverview?.rooms.orEmpty().map { st ->
-                val resolvedStatus = st.dataStatus ?: st.occupancyStatus
-                HomeRoomUiItem(
-                    id = st.roomId,
-                    code = st.roomCode,
-                    name = st.roomName,
-                    roomType = "free_area",
-                    campusCode = st.campusCode ?: selectedCampus,
-                    building = st.campusName,
-                    location = null,
-                    capacity = st.capacity,
-                    currentCount = st.currentCount,
-                    availableSeats = st.availableSeats,
-                    overCapacity = st.overCapacity,
-                    updatedAt = st.updatedAt ?: st.recordedAt,
-                    isStale = st.isStale,
-                    occupancyStatus = resolvedStatus,
-                    crowdLevel = st.crowdLevel,
-                    recordedAt = st.recordedAt,
-                )
-            }
-        }
+    val roomsForCampus = remember(rooms, selectedCampus, campusStatusOverview) {
+        HomeOccupancyHelper.buildRoomsForCampus(
+            rooms = rooms,
+            selectedCampus = selectedCampus,
+            campusStatusOverview = campusStatusOverview,
+        )
     }
-
-    val totalCapacity = remember(roomsForCampus) { roomsForCampus.sumOf { it.capacity } }
-    val sensorStatus = remember(campusSummary, campusStatusOverview, roomsForCampus) {
-        when {
-            roomsForCampus.any { it.occupancyStatus == "offline" || it.occupancyStatus == "disconnected" } -> "offline"
-            roomsForCampus.any { it.occupancyStatus == "stale" } -> "stale"
-            roomsForCampus.isNotEmpty() && roomsForCampus.all { it.occupancyStatus == "fresh" } -> "fresh"
-            roomsForCampus.any { it.occupancyStatus == "fresh" } -> when (campusSummary?.dataStatus) {
-                "disconnected" -> "offline"
-                "stale" -> "stale"
-                else -> "insufficient"
-            }
-            else -> when (campusSummary?.dataStatus) {
-                "disconnected" -> "offline"
-                else -> campusSummary?.dataStatus ?: "insufficient"
-            }
-        }
+    val cs3FreeAreas = remember(roomsForCampus) {
+        roomsForCampus.filter { it.roomType == "free_area" }
     }
-    val allRoomsFresh = remember(roomsForCampus) {
-        roomsForCampus.isNotEmpty() && roomsForCampus.all {
-            it.occupancyStatus == "fresh" && it.currentCount != null
-        }
+    val primaryCs3Room = remember(cs3FreeAreas, roomsForCampus) {
+        cs3FreeAreas.firstOrNull() ?: roomsForCampus.firstOrNull()
     }
-    val totalPresent = remember(campusSummary, roomsForCampus, allRoomsFresh, sensorStatus) {
-        if (sensorStatus != "fresh" || !allRoomsFresh) {
-            null
-        } else {
-            campusSummary?.currentCount
-                ?: roomsForCampus.sumOf { it.currentCount ?: 0 }
-        }
+    val cameraSummary = remember(roomsForCampus, campusSummary, campusStatusOverview) {
+        HomeOccupancyHelper.summarizeCampus(
+            roomsForCampus = roomsForCampus,
+            campusSummary = campusSummary,
+            campusStatusOverview = campusStatusOverview,
+        )
     }
-    val totalAvailable = remember(roomsForCampus, totalPresent, totalCapacity, allRoomsFresh, sensorStatus) {
-        if (sensorStatus != "fresh" || !allRoomsFresh) {
-            null
-        } else if (roomsForCampus.all { it.availableSeats != null }) {
-            roomsForCampus.sumOf { it.availableSeats ?: 0 }
-        } else if (totalPresent != null) {
-            (totalCapacity - totalPresent).coerceAtLeast(0)
-        } else {
-            null
-        }
-    }
-    val campusOverCapacity = remember(roomsForCampus, totalPresent, totalCapacity, sensorStatus) {
-        sensorStatus == "fresh" && (
-            roomsForCampus.any { it.overCapacity == true } ||
-                (totalPresent != null && totalPresent > totalCapacity)
-            )
-    }
-    val latestUpdatedAt = campusSummary?.updatedAt
-        ?: roomsForCampus.mapNotNull { it.recordedAt ?: it.updatedAt }.maxOrNull()
-        ?: campusStatusOverview?.updatedAt
+    val totalCapacity = cameraSummary.totalCapacity
+    val sensorStatus = cameraSummary.sensorStatus
+    val totalPresent = cameraSummary.totalPresent
+    val totalAvailable = cameraSummary.totalAvailable
+    val campusOverCapacity = cameraSummary.overCapacity
+    val latestUpdatedAt = cameraSummary.latestUpdatedAt
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(SeatSenseColors.BgMint),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (error != null || notice != null) {
@@ -363,6 +441,8 @@ internal fun HomeScreen(
             RealtimeSensorBar(
                 dataStatus = sensorStatus,
                 updatedAt = latestUpdatedAt,
+                freshMonitoredAreas = cameraSummary.freshMonitoredAreas,
+                totalMonitoredAreas = cameraSummary.totalMonitoredAreas,
                 busy = busy,
                 onRefresh = onRefreshCampus,
             )
@@ -371,12 +451,15 @@ internal fun HomeScreen(
         item {
             CampusOverviewBentoCard(
                 selectedCampus = selectedCampus,
-                primaryCs3Room = if (selectedCampus == "CS3") roomsForCampus.firstOrNull() else null,
+                primaryCs3Room = if (selectedCampus == "CS3") primaryCs3Room else null,
                 totalCapacity = totalCapacity,
                 totalPresent = totalPresent,
                 totalAvailable = totalAvailable,
                 sensorStatus = sensorStatus,
                 overCapacity = campusOverCapacity,
+                freshMonitoredAreas = cameraSummary.freshMonitoredAreas,
+                totalMonitoredAreas = cameraSummary.totalMonitoredAreas,
+                lastRecordedPresent = cameraSummary.lastRecordedPresent,
             )
         }
 
@@ -404,14 +487,14 @@ internal fun HomeScreen(
                 }
             }
         } else {
-            if (roomsForCampus.size > 1) {
+            if (cs3FreeAreas.size > 1) {
                 item {
                     SectionRoomsHeader(
                         campusLabel = "Cơ sở 3",
-                        count = roomsForCampus.size,
+                        count = cs3FreeAreas.size,
                     )
                 }
-                items(roomsForCampus, key = HomeRoomUiItem::id) { item ->
+                items(cs3FreeAreas, key = HomeRoomUiItem::id) { item ->
                     val matchingRoom = rooms.firstOrNull { it.id == item.id }
                     RoomOccupancyCard(
                         item = item,
@@ -423,9 +506,9 @@ internal fun HomeScreen(
                         },
                     )
                 }
-            } else if (roomsForCampus.size == 1) {
+            } else if (primaryCs3Room != null) {
                 item {
-                    val onlyRoom = roomsForCampus.first()
+                    val onlyRoom = primaryCs3Room
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
@@ -460,7 +543,6 @@ internal fun HomeScreen(
                 }
             }
 
-            item { Cs3AiHourlyForecastCard(slots = MobileMockData.cs3HourlyAiForecast) }
             item { Cs3FreeRulesCard() }
             item { LibraryServiceHoursCard() }
         }
@@ -766,6 +848,8 @@ private fun CampusTabButton(
 private fun RealtimeSensorBar(
     dataStatus: String,
     updatedAt: String?,
+    freshMonitoredAreas: Int = 0,
+    totalMonitoredAreas: Int = 0,
     busy: Boolean,
     onRefresh: () -> Unit,
 ) {
@@ -776,7 +860,11 @@ private fun RealtimeSensorBar(
         else -> SeatSenseColors.TextMuted
     }
     val label = when (dataStatus) {
-        "fresh" -> "AI YOLOV8 REALTIME SENSOR"
+        "fresh" -> if (totalMonitoredAreas > 1 && freshMonitoredAreas in 1 until totalMonitoredAreas) {
+            "AI YOLOV8 • $freshMonitoredAreas/$totalMonitoredAreas CAMERA"
+        } else {
+            "AI YOLOV8 REALTIME SENSOR"
+        }
         "stale" -> "DỮ LIỆU CẢM BIẾN ĐÃ CŨ"
         "disconnected", "offline" -> "CAMERA MẤT KẾT NỐI"
         else -> "CHỜ TÍN HIỆU CẢM BIẾN"
@@ -872,6 +960,9 @@ private fun CampusOverviewBentoCard(
     totalAvailable: Int?,
     sensorStatus: String,
     overCapacity: Boolean = false,
+    freshMonitoredAreas: Int = 0,
+    totalMonitoredAreas: Int = 0,
+    lastRecordedPresent: Int? = null,
 ) {
     val appearance = SeatSenseFormatters.densityAppearance(
         currentCount = totalPresent,
@@ -1006,7 +1097,11 @@ private fun CampusOverviewBentoCard(
                 MetricTile(
                     label = "Tổng chỗ",
                     value = if (totalCapacity > 0) totalCapacity.toString() else "—",
-                    subLabel = "Thiết kế $selectedCampus",
+                    subLabel = if (totalMonitoredAreas > 1 && freshMonitoredAreas in 1 until totalMonitoredAreas) {
+                        "$freshMonitoredAreas/$totalMonitoredAreas camera"
+                    } else {
+                        "Thiết kế $selectedCampus"
+                    },
                     valueColor = SeatSenseColors.TextPrimary,
                     highlighted = false,
                     modifier = Modifier.weight(1f),
@@ -1016,8 +1111,9 @@ private fun CampusOverviewBentoCard(
                     value = if (isLiveOfficial) totalPresent?.toString() ?: "—" else "—",
                     subLabel = when {
                         isLiveOfficial -> "${appearance.percent}% sinh viên"
-                        sensorStatus == "stale" -> "Số liệu đã cũ"
-                        sensorStatus == "offline" || sensorStatus == "disconnected" -> "Mất kết nối"
+                        sensorStatus == "stale" -> lastRecordedPresent?.let { "Ghi nhận cuối: $it" } ?: "Số liệu đã cũ"
+                        sensorStatus == "offline" || sensorStatus == "disconnected" ->
+                            lastRecordedPresent?.let { "Ngắt • cuối: $it" } ?: "Mất kết nối"
                         else -> "Chờ dữ liệu"
                     },
                     valueColor = when {
@@ -1407,19 +1503,21 @@ private fun RoomOccupancyCard(
                         val displayTime = item.recordedAt ?: item.updatedAt
                         when (item.occupancyStatus) {
                             "offline", "disconnected" -> {
+                                val lastHint = item.currentCount?.let { " • cuối: $it người" }.orEmpty()
                                 Text(
-                                    text = "Camera mất kết nối",
+                                    text = "Camera mất kết nối$lastHint",
                                     color = SeatSenseColors.ErrorRed,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
                             "stale" -> {
+                                val lastHint = item.currentCount?.let { " • $it người" }.orEmpty()
                                 val staleTime = displayTime?.let {
                                     " • ${SeatSenseFormatters.formatLocalTimeHm(it)}"
                                 }.orEmpty()
                                 Text(
-                                    text = "Dữ liệu cũ$staleTime",
+                                    text = "Dữ liệu cũ$lastHint$staleTime",
                                     color = SeatSenseColors.WarnAmber,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1487,109 +1585,6 @@ private fun EmptyRoomsCard() {
             fontSize = 12.5.sp,
             modifier = Modifier.padding(16.dp),
         )
-    }
-}
-
-@Composable
-private fun Cs3AiHourlyForecastCard(slots: List<MobileMockData.HourlyForecastSlot>) {
-    Surface(
-        color = Color.White,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(15.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    DrawableIcon(
-                        resId = R.drawable.ic_tune,
-                        contentDescription = null,
-                        tint = SeatSenseColors.BrandTeal,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "Mật độ theo giờ (Hôm nay)",
-                        color = SeatSenseColors.TextPrimary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Surface(
-                    color = SeatSenseColors.BgSoft,
-                    shape = RoundedCornerShape(999.dp),
-                ) {
-                    Text(
-                        text = "Dữ liệu mẫu",
-                        color = SeatSenseColors.TextMuted,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
-                }
-            }
-
-            slots.forEach { slot ->
-                val tone = when {
-                    slot.percent >= 80 -> DensityTone.High
-                    slot.percent >= 55 -> DensityTone.Medium
-                    else -> DensityTone.Low
-                }
-                val barColor = progressBarColor(tone)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = slot.timeRange,
-                            color = SeatSenseColors.TextPrimary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Text(
-                            text = "${slot.percent}% · ${slot.densityLabel}",
-                            color = pillTextColor(tone),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(SeatSenseColors.BgTrack),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth((slot.percent / 100f).coerceIn(0f, 1f))
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(barColor),
-                        )
-                    }
-                    Text(
-                        text = slot.hint,
-                        color = SeatSenseColors.TextMuted,
-                        fontSize = 10.sp,
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1795,8 +1790,9 @@ private fun RoomDetailPollingDialog(
                 when (status) {
                     "offline", "disconnected" -> {
                         Surface(color = SeatSenseColors.ErrorBg, shape = RoundedCornerShape(8.dp)) {
+                            val refNote = count?.let { " Ghi nhận cuối: $it người." }.orEmpty()
                             Text(
-                                text = "Camera đếm người hiện đang mất kết nối. Số liệu trực tiếp tạm ngưng.",
+                                text = "Camera đếm người hiện đang mất kết nối. Số liệu trực tiếp tạm ngưng.$refNote",
                                 color = SeatSenseColors.ErrorText,
                                 fontSize = 11.5.sp,
                                 modifier = Modifier.padding(10.dp),
@@ -1822,6 +1818,48 @@ private fun RoomDetailPollingDialog(
                                 fontSize = 11.5.sp,
                                 modifier = Modifier.padding(10.dp),
                             )
+                        }
+                    }
+                }
+
+                if (detail?.cameraId != null || detail?.peopleCount != null || detail?.trackedCount != null) {
+                    Surface(
+                        color = SeatSenseColors.BgSoft,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            detail?.cameraId?.let { cam ->
+                                val sourceSuffix = detail?.sourceType?.let { " ($it)" }.orEmpty()
+                                Text(
+                                    text = "Nguồn camera: $cam$sourceSuffix",
+                                    color = SeatSenseColors.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (detail?.peopleCount != null || detail?.trackedCount != null) {
+                                val visibleText = detail?.peopleCount?.let { "Đang thấy trong khung hình: $it người" }
+                                val trackedText = detail?.trackedCount?.let { "Tracked: $it" }
+                                Text(
+                                    text = listOfNotNull(visibleText, trackedText).joinToString(" • "),
+                                    color = SeatSenseColors.BrandTeal,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (detail?.occupancyUnderflow == true) {
+                                Text(
+                                    text = "Lưu ý: Số lượt ra đang vượt mốc đếm ban đầu (underflow).",
+                                    color = SeatSenseColors.WarnText,
+                                    fontSize = 10.5.sp,
+                                )
+                            }
                         }
                     }
                 }

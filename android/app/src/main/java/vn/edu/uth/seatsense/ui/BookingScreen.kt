@@ -131,6 +131,7 @@ internal fun BookingScreen(
     topicRooms: List<Room>,
     existingBookings: List<Booking>,
     initialSelectedRoomId: Int?,
+    initialSelectedDate: String? = null,
     defaultStudentCode: String = "",
     busy: Boolean,
     error: String?,
@@ -162,7 +163,13 @@ internal fun BookingScreen(
 
     val today = remember { LocalDate.now() }
     val advanceDates = remember(today) { (0L..6L).map { today.plusDays(it) } }
-    var selectedDateIndex by remember { mutableIntStateOf(0) }
+    var selectedDateIndex by remember(advanceDates, initialSelectedDate) {
+        val parsedIndex = initialSelectedDate
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?.let { target -> advanceDates.indexOf(target).takeIf { idx -> idx >= 0 } }
+            ?: 0
+        mutableIntStateOf(parsedIndex)
+    }
     val selectedDate = advanceDates[selectedDateIndex]
 
     var serverBusySlots by remember { mutableStateOf<List<AvailabilitySlot>?>(null) }

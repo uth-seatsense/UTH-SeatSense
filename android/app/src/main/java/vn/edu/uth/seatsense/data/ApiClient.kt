@@ -79,6 +79,8 @@ data class RoomOccupancy(
     val crowdLevel: String? = null,
     val currentCount: Int? = estimatedOccupancy,
     val dataStatus: String? = occupancyStatus,
+    val sourceType: String? = null,
+    val occupancyUnderflow: Boolean? = null,
 )
 
 data class CampusOccupancySummary(
@@ -148,24 +150,72 @@ data class CheckInToken(
     val validFrom: String = "",
 )
 
+data class ChatHistoryItem(
+    val role: String,
+    val content: String,
+)
+
+data class ChatSuggestedAction(
+    val type: String,
+    val label: String,
+    val url: String,
+    val roomId: Int? = null,
+    val date: String? = null,
+)
+
+data class ChatRoomLink(
+    val roomId: Int,
+    val label: String,
+    val url: String,
+    val dataStatus: String? = null,
+    val availableSeats: Int? = null,
+    val recordedAt: String? = null,
+)
+
+data class ChatResponse(
+    val answer: String,
+    val suggestedActions: List<ChatSuggestedAction> = emptyList(),
+    val roomLinks: List<ChatRoomLink> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val toolsUsed: List<String> = emptyList(),
+)
+
 class ApiFailure(
     val statusCode: Int,
     val code: String,
     override val message: String,
+    val retryAfterSeconds: Int? = null,
 ) : Exception(message) {
     /** True when the caller should clear local auth state and return to Login. */
     val requiresRelogin: Boolean
         get() = statusCode == 401 && code !in NON_SESSION_401_CODES
 
     private companion object {
-        val NON_SESSION_401_CODES = setOf("invalid_qr_token", "checkin_token_expired", "invalid_otp")
+        val NON_SESSION_401_CODES = setOf(
+            "invalid_qr_token",
+            "checkin_token_expired",
+            "invalid_otp",
+        )
     }
 }
+
+data class ApiServerPreset(
+    val label: String,
+    val url: String,
+)
 
 /**
  * Helpers for normalizing and validating the configured API base URL.
  */
 object ApiConfig {
+    const val CLOUD_BASE_URL = "https://uth-seatsense-api.onrender.com/api/v1/"
+    const val EMULATOR_LOCAL_BASE_URL = "http://10.0.2.2:8000/api/v1/"
+
+    val SERVER_PRESETS = listOf(
+        ApiServerPreset("Cloud (Render)", CLOUD_BASE_URL),
+        ApiServerPreset("Docker máy ảo", EMULATOR_LOCAL_BASE_URL),
+    )
+
     fun defaultBaseUrl(): String = normalizeBaseUrl(BuildConfig.API_BASE_URL)
 
     fun normalizeBaseUrl(rawUrl: String): String {
@@ -436,6 +486,8 @@ class ApiClient(
                 ?: body.optionalString("density_level"),
             currentCount = count,
             dataStatus = resolvedStatus,
+            sourceType = body.optionalString("source_type"),
+            occupancyUnderflow = body.optionalBoolean("occupancy_underflow"),
         )
     }
 
@@ -538,6 +590,53 @@ class ApiClient(
         )
     }
 
+    /**
+     * Sends a student/librarian question and capped conversation history to `POST /api/v1/chat`.
+     */
+    suspend fun sendChat(
+        message: String,
+        history: List<ChatHistoryItem> = emptyList(),
+    ): ChatResponse {
+        val trimmedMessage = message.trim()
+        if (trimmedMessage.isEmpty()) {
+            throw ApiFailure(422, "validation_error", "Vui lòng nhập câu hỏi trước khi gửi.")
+        }
+        if (trimmedMessage.length > CHAT_MESSAGE_MAX_LENGTH) {
+            throw ApiFailure(
+                422,
+                "validation_error",
+                "Câu hỏi tối đa $CHAT_MESSAGE_MAX_LENGTH ký tự.",
+            )
+        }
+        val historyArray = JSONArray()
+        for (item in sanitizeChatHistory(history)) {
+            historyArray.put(
+                JSONObject()
+                    .put("role", item.role)
+                    .put("content", item.content),
+            )
+        }
+        val body = request(
+            method = "POST",
+            path = "chat",
+            body = JSONObject()
+                .put("message", trimmedMessage)
+                .put("history", historyArray),
+        )
+        return parseChatResponse(body)
+    }
+
+    internal fun sanitizeChatHistory(history: List<ChatHistoryItem>): List<ChatHistoryItem> =
+        history.mapNotNull { item ->
+            val role = item.role.trim().lowercase()
+            val content = item.content.trim()
+            if (role !in VALID_CHAT_ROLES || content.isEmpty()) {
+                null
+            } else {
+                ChatHistoryItem(role = role, content = content.take(CHAT_HISTORY_MAX_LENGTH))
+            }
+        }.takeLast(CHAT_HISTORY_LIMIT)
+
     private suspend fun request(
         method: String,
         path: String,
@@ -561,6 +660,10 @@ class ApiClient(
         builder.method(method, requestBody)
         httpClient.newCall(builder.build()).execute().use { httpResponse ->
             val statusCode = httpResponse.code
+            val retryAfterSeconds = httpResponse.header("Retry-After")
+                ?.trim()
+                ?.toIntOrNull()
+                ?.takeIf { it > 0 }
             val responseText = httpResponse.body?.string().orEmpty()
             val response = if (responseText.isBlank()) {
                 JSONObject()
@@ -572,17 +675,22 @@ class ApiClient(
                         statusCode,
                         "invalid_response",
                         "Máy chủ trả về dữ liệu JSON không hợp lệ.",
+                        retryAfterSeconds = retryAfterSeconds,
                     )
                 }
             }
             if (statusCode !in 200..299) {
-                throw parseApiFailure(statusCode, response)
+                throw parseApiFailure(statusCode, response, retryAfterSeconds)
             }
             response
         }
     }
 
-    private fun parseApiFailure(statusCode: Int, response: JSONObject): ApiFailure {
+    private fun parseApiFailure(
+        statusCode: Int,
+        response: JSONObject,
+        retryAfterSeconds: Int? = null,
+    ): ApiFailure {
         val payload = response.optJSONObject("error") ?: response.optJSONObject("detail")
         val rawDetailList = response.optJSONArray("detail")
         val details = payload?.optJSONArray("details") ?: rawDetailList
@@ -591,6 +699,9 @@ class ApiClient(
                 rawDetailList != null -> "validation_error"
                 statusCode == 401 -> "unauthorized"
                 statusCode == 422 -> "validation_error"
+                statusCode == 429 -> "chat_rate_limit_exceeded"
+                statusCode == 503 -> "service_unavailable"
+                statusCode == 504 -> "chat_timeout"
                 else -> "request_failed"
             }
         }
@@ -601,6 +712,9 @@ class ApiClient(
             ERROR_MESSAGES.containsKey(code) -> ERROR_MESSAGES.getValue(code)
             detailMessage != null && statusCode == 422 -> detailMessage
             statusCode == 401 -> ERROR_MESSAGES.getValue("unauthorized")
+            statusCode == 429 -> ERROR_MESSAGES.getValue("chat_rate_limit_exceeded")
+            statusCode == 503 -> serverMessage.ifBlank { "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại sau." }
+            statusCode == 504 -> ERROR_MESSAGES.getValue("chat_timeout")
             statusCode == 409 -> serverMessage.ifBlank { "Thao tác xung đột với dữ liệu hoặc trạng thái hiện tại." }
             statusCode == 422 -> ERROR_MESSAGES.getValue("validation_error")
             else -> serverMessage.ifBlank { "Yêu cầu thất bại (HTTP $statusCode)." }
@@ -609,6 +723,7 @@ class ApiClient(
             statusCode = statusCode,
             code = code,
             message = message,
+            retryAfterSeconds = retryAfterSeconds,
         )
     }
 
@@ -637,8 +752,80 @@ class ApiClient(
             "purpose" -> "Mục đích sử dụng phòng chưa hợp lệ."
             "room_id" -> "Mã phòng không hợp lệ."
             "booking_id", "qr_token" -> "Thông tin check-in QR không hợp lệ."
+            "message" -> "Câu hỏi không được để trống và tối đa $CHAT_MESSAGE_MAX_LENGTH ký tự."
+            "history" -> "Lịch sử hội thoại chưa hợp lệ."
             else -> if (issue.isNotBlank()) "Dữ liệu nhập chưa hợp lệ ($issue)." else null
         }
+    }
+
+    private fun parseChatResponse(body: JSONObject): ChatResponse {
+        val answer = body.optString("answer").trim()
+        if (answer.isEmpty()) {
+            throw ApiFailure(
+                502,
+                "chat_llm_invalid_response",
+                ERROR_MESSAGES.getValue("chat_llm_invalid_response"),
+            )
+        }
+        val actionsArray = body.optJSONArray("suggested_actions")
+        val suggestedActions = if (actionsArray != null) {
+            (0 until actionsArray.length()).mapNotNull { index ->
+                val item = actionsArray.optJSONObject(index) ?: return@mapNotNull null
+                val type = item.optionalString("type") ?: return@mapNotNull null
+                val label = item.optionalString("label") ?: return@mapNotNull null
+                val url = item.optString("url", "")
+                ChatSuggestedAction(
+                    type = type,
+                    label = label,
+                    url = url,
+                    roomId = item.optionalInt("room_id"),
+                    date = item.optionalString("date"),
+                )
+            }
+        } else {
+            emptyList()
+        }
+        val roomLinksArray = body.optJSONArray("room_links")
+        val roomLinks = if (roomLinksArray != null) {
+            (0 until roomLinksArray.length()).mapNotNull { index ->
+                val item = roomLinksArray.optJSONObject(index) ?: return@mapNotNull null
+                val roomId = item.optionalInt("room_id") ?: return@mapNotNull null
+                val label = item.optionalString("label") ?: return@mapNotNull null
+                ChatRoomLink(
+                    roomId = roomId,
+                    label = label,
+                    url = item.optString("url", ""),
+                    dataStatus = item.optionalString("data_status"),
+                    availableSeats = item.optionalInt("available_seats"),
+                    recordedAt = item.optionalString("recorded_at"),
+                )
+            }
+        } else {
+            emptyList()
+        }
+        val warningsArray = body.optJSONArray("warnings")
+        val warnings = if (warningsArray != null) {
+            (0 until warningsArray.length()).mapNotNull { index ->
+                warningsArray.optString(index).trim().takeIf { it.isNotEmpty() }
+            }
+        } else {
+            emptyList()
+        }
+        val toolsArray = body.optJSONArray("tools_used")
+        val toolsUsed = if (toolsArray != null) {
+            (0 until toolsArray.length()).mapNotNull { index ->
+                toolsArray.optString(index).trim().takeIf { it.isNotEmpty() }
+            }
+        } else {
+            emptyList()
+        }
+        return ChatResponse(
+            answer = answer,
+            suggestedActions = suggestedActions,
+            roomLinks = roomLinks,
+            warnings = warnings,
+            toolsUsed = toolsUsed,
+        )
     }
 
     private fun parseUserProfile(item: JSONObject): UserProfile = UserProfile(
@@ -696,6 +883,10 @@ class ApiClient(
         if (isNull(key)) null else optBoolean(key)
 
     private companion object {
+        const val CHAT_MESSAGE_MAX_LENGTH = 500
+        const val CHAT_HISTORY_MAX_LENGTH = 4000
+        const val CHAT_HISTORY_LIMIT = 10
+        val VALID_CHAT_ROLES = setOf("user", "assistant")
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         val ERROR_MESSAGES = mapOf(
             "email_not_allowed" to "Email này chưa nằm trong danh sách được phép.",
@@ -728,6 +919,13 @@ class ApiClient(
             "checkin_already_used" to "Mã check-in đã được sử dụng.",
             "checkin_signing_unavailable" to "Dịch vụ ký mã QR check-in chưa sẵn sàng trên máy chủ.",
             "occupancy_unavailable" to "Chưa có dữ liệu chỗ trống cho phòng này.",
+            "chat_disabled" to "Trợ lý AI hiện chưa được bật trên máy chủ.",
+            "chat_unavailable" to "Trợ lý AI hiện chưa sẵn sàng. Vui lòng thử lại sau.",
+            "chat_llm_unavailable" to "Dịch vụ trợ lý AI tạm thời gián đoạn. Vui lòng thử lại sau.",
+            "chat_llm_invalid_response" to "Trợ lý AI trả về dữ liệu không hợp lệ.",
+            "chat_tool_limit" to "Trợ lý AI xử lý quá giới hạn truy vấn. Vui lòng thử lại.",
+            "chat_timeout" to "Trợ lý AI phản hồi quá thời gian. Vui lòng thử lại.",
+            "chat_rate_limit_exceeded" to "Bạn gửi quá nhiều câu hỏi. Vui lòng đợi một phút rồi thử lại.",
             "service_unavailable" to "Hệ thống máy chủ hoặc cơ sở dữ liệu tạm thời gián đoạn.",
         )
     }

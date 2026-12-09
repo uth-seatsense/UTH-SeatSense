@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.edu.uth.seatsense.R
+import vn.edu.uth.seatsense.data.ApiConfig
 import vn.edu.uth.seatsense.data.AvailabilitySlot
 import vn.edu.uth.seatsense.data.Booking
 import java.time.Duration
@@ -681,16 +682,49 @@ internal fun ApiServerEditDialog(
     onSave: (String) -> Unit,
 ) {
     var draftUrl by remember(currentUrl) { mutableStateOf(currentUrl) }
+    val normalizedDraft = remember(draftUrl) {
+        runCatching { ApiConfig.normalizeBaseUrl(draftUrl) }.getOrNull()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Địa chỉ máy chủ API", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Máy ảo Android dùng http://10.0.2.2:8000/api/v1/. Điện thoại thật dùng IP Wi-Fi máy tính chạy Docker.",
+                    "Mặc định kết nối Cloud API (đồng bộ camera & web uth-seatsense.pages.dev). Nếu chạy Docker trên máy tính, chọn Docker máy ảo hoặc nhập IP Wi-Fi LAN.",
                     fontSize = 12.sp,
                     color = SeatSenseColors.TextSecondary,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ApiConfig.SERVER_PRESETS.forEach { preset ->
+                        val selected = normalizedDraft == preset.url
+                        Surface(
+                            color = if (selected) SeatSenseColors.BrandTeal else SeatSenseColors.BgSoft,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) SeatSenseColors.BrandTeal else SeatSenseColors.BorderSubtle,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { draftUrl = preset.url },
+                        ) {
+                            Text(
+                                text = preset.label,
+                                color = if (selected) Color.White else SeatSenseColors.TextSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = draftUrl,
                     onValueChange = { draftUrl = it },

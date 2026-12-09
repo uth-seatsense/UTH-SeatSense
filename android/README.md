@@ -45,9 +45,9 @@ docker compose up -d --no-deps --build backend
 1. Gradle property `-PseatsenseApiBaseUrl=...` lúc build
 2. Khóa `seatsense.api.base.url=...` trong `android/local.properties`
 3. Biến môi trường `SEATSENSE_API_BASE_URL`
-4. Mặc định cho Android Emulator: `http://10.0.2.2:8000/api/v1/`
+4. Mặc định cho toàn bộ thiết bị (Cloud API dùng chung với Web): `https://uth-seatsense-api.onrender.com/api/v1/`
 
-Ngoài ra, trên màn hình đăng nhập (nút tròn góc trên bên phải) hoặc trong tab **Cá nhân**, người dùng có thể đổi nhanh **API Base URL** mà không cần build lại APK.
+Ngoài ra, trên màn hình đăng nhập (nút tròn góc trên bên phải) hoặc trong tab **Cá nhân**, người dùng có thể bấm nút chọn nhanh giữa **Cloud (Render)** và **Docker máy ảo (`http://10.0.2.2:8000/api/v1/`)**, hoặc nhập IP Wi-Fi LAN cho điện thoại thật mà không cần build lại APK.
 
 > Chỉ bản `debug` bật `usesCleartextTraffic="true"` để gọi HTTP nội bộ; bản phát hành (`release`) yêu cầu HTTPS.
 
