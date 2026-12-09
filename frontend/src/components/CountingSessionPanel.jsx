@@ -13,7 +13,11 @@ export default function CountingSessionPanel() {
     getRooms({ signal: controller.signal })
       .then((items) => {
         if (!controller.signal.aborted) {
-          const active = items.filter((room) => room.is_active);
+          const active = items.filter(
+            (room) =>
+              room.is_active &&
+              !/\btest\b/i.test(`${room.code ?? ""} ${room.name ?? ""}`),
+          );
           setRooms(active);
           setRoomId(String(active[0]?.id ?? ""));
         }

@@ -17,14 +17,14 @@
 
 export const colors = {
   // Màu thương hiệu (kế thừa từ main.css :root)
-  primary:   "#002452",
-  secondary: "#0055c7",
-  muted:     "#747781",
-  outline:   "#d7dce8",
-  surface:   "#f7f8ff",
-  surfaceLow:   "#eff4ff",
-  surfaceCard:  "#ffffff",
-  surfaceContainer: "#e7efff",
+  primary:   "var(--primary)",
+  secondary: "var(--secondary)",
+  muted:     "var(--muted)",
+  outline:   "var(--outline)",
+  surface:   "var(--surface)",
+  surfaceLow:   "var(--surface-low)",
+  surfaceCard:  "var(--surface-card)",
+  surfaceContainer: "var(--surface-container)",
 
   // Màu trạng thái chung
   green:  "#07875c",
@@ -62,7 +62,7 @@ export const colors = {
 
 export const typography = {
   fontFamily:
-    "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    "var(--font-sans)",
   sizes: {
     xs:   "9px",
     sm:   "11px",

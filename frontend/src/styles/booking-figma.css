@@ -1,13 +1,13 @@
 ﻿.fp-shell {
-  --fp-teal: #008d80;
-  --fp-navy: #24344a;
-  --fp-line: #ced1df;
-  --fp-muted: #737985;
+  --fp-teal: var(--action);
+  --fp-navy: var(--text);
+  --fp-line: var(--outline);
+  --fp-muted: var(--muted);
   display: flex;
   min-height: 100vh;
-  background: #f8f9ff;
+  background: var(--surface);
   color: var(--fp-navy);
-  font-family: Inter, "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
 }
 .fp-shell * {
@@ -49,7 +49,7 @@
   padding: 26px 20px;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--surface-card);
   border-right: 1px solid var(--fp-line);
 }
 .fp-brand {
@@ -80,7 +80,7 @@
 .fp-brand small {
   display: block;
   margin-top: 5px;
-  color: #5c616c;
+  color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -96,13 +96,13 @@
   min-height: 50px;
   padding: 12px 14px;
   font-size: 18px;
-  color: #5e6470;
+  color: var(--muted);
   border-left: 4px solid transparent;
   border-radius: 9px;
 }
 .fp-sidebar nav a.active {
   border-left-color: var(--fp-teal);
-  background: #e5f5f2;
+  background: var(--surface-container);
   color: var(--fp-teal);
   font-weight: 650;
 }
@@ -129,7 +129,7 @@
   min-height: 48px;
   padding: 3px 28px;
   border-bottom: 1px solid var(--fp-line);
-  background: #fff;
+  background: var(--surface-card);
 }
 .fp-search {
   display: flex;
@@ -142,8 +142,8 @@
   padding: 8px 13px;
   border: 1px solid var(--fp-line);
   border-radius: 9px;
-  background: #f8f9ff;
-  color: #7c8391;
+  background: var(--surface);
+  color: var(--muted);
 }
 .fp-search input {
   width: 100%;
@@ -174,13 +174,13 @@
   font-size: 19px;
 }
 .fp-portal {
-  background: #e7efff;
-  color: #00786e !important;
+  background: var(--surface-low);
+  color: var(--action) !important;
   margin-left: 26px;
 }
 .fp-portal .material-symbols-outlined:last-child {
   font-size: 15px;
-  color: #7f8795;
+  color: var(--muted);
 }
 .fp-notification {
   position: relative;
@@ -191,7 +191,7 @@
   place-items: center;
   border: 0;
   background: none;
-  color: #606773;
+  color: var(--muted);
   padding: 8px;
 }
 .fp-notification-panel {
@@ -203,7 +203,7 @@
   padding: 20px;
   border: 1px solid var(--fp-line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--surface-card);
   box-shadow: 0 12px 35px #18312520;
   font-size: 12px;
   line-height: 1.8;
@@ -240,13 +240,13 @@
   cursor: pointer;
 }
 .fp-campus select option {
-  color: #24344a;
-  background: #fff;
+  color: var(--text);
+  background: var(--surface-card);
 }
 .fp-heading h1 {
   max-width: 1040px;
   margin: 0 0 14px;
-  color: var(--fp-teal);
+  color: var(--text);
   font-size: 36px;
   line-height: 1.23;
   letter-spacing: -0.85px;
@@ -278,11 +278,11 @@
   margin: 7px 0 0;
   font-size: 15px;
   line-height: 1.65;
-  color: #5f6572;
+  color: var(--muted);
 }
 .fp-filters {
   padding: 24px 22px 18px;
-  background: #fff;
+  background: var(--surface-card);
   border: 1px solid var(--fp-line);
   border-radius: 14px;
   box-shadow: 0 2px 3px #25315b06;
@@ -297,7 +297,7 @@
   display: flex;
   gap: 5px;
   align-items: center;
-  color: #5b606d;
+  color: var(--muted);
   font-size: 13px;
   font-weight: 650;
   margin-bottom: 9px;
@@ -309,8 +309,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  background: #e6eeff;
-  border: 1px solid #d7def0;
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
   border-radius: 9px;
   padding: 4px;
   width: max-content;
@@ -319,7 +319,7 @@
 .fp-date-tabs > button {
   border: 1px solid transparent;
   background: transparent;
-  color: #555f70;
+  color: var(--muted);
   border-radius: 6px;
   font-weight: 550;
   padding: 9px 13px;
@@ -327,7 +327,7 @@
   font-size: 14px;
 }
 .fp-date-tabs > button.active {
-  background: #fff;
+  background: var(--surface-card);
   border-color: var(--fp-teal);
   color: var(--fp-teal);
   box-shadow: 0 1px 2px #00766815;
@@ -338,7 +338,7 @@
   place-items: center;
   width: 45px;
   min-height: 36px;
-  color: #626e7e;
+  color: var(--muted);
   border: 1px solid transparent;
   border-radius: 6px;
 }
@@ -362,7 +362,7 @@
 }
 .fp-date-custom.active {
   border-color: var(--fp-teal);
-  background: #fff;
+  background: var(--surface-card);
 }
 .fp-date-custom:focus-within {
   outline: 3px solid #62d9c6;
@@ -379,7 +379,7 @@
   border: 1px solid var(--fp-line);
   border-radius: 8px;
   padding: 10px 14px;
-  background: #fff;
+  background: var(--surface-card);
   color: var(--fp-navy);
   font-weight: 500;
 }
@@ -388,7 +388,7 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  border-top: 1px solid #d9dce6;
+  border-top: 1px solid var(--outline);
   margin-top: 23px;
   padding-top: 10px;
 }
@@ -397,7 +397,7 @@
   gap: 5px;
   align-items: center;
   font-size: 12px;
-  color: #5b6170;
+  color: var(--muted);
   font-weight: 600;
   margin-right: 4px;
 }
@@ -413,7 +413,7 @@
   border-radius: 30px;
   font-size: 12px;
   font-weight: 550;
-  color: #5a6070;
+  color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -444,12 +444,12 @@
   padding: 26px 27px 27px;
   border: 1px solid var(--fp-line);
   border-radius: 14px;
-  background: #fff;
+  background: var(--surface-card);
   box-shadow: 0 2px 3px #25315b0b;
   min-width: 0;
 }
 .fp-room-card.selected {
-  border: 2px solid #009c8c;
+  border: 2px solid var(--action);
   padding: 25px 26px 26px;
   box-shadow: 0 3px 5px #203d2c1a;
 }
@@ -512,7 +512,7 @@
   font-size: 11px;
   letter-spacing: 0.2px;
   color: var(--fp-teal);
-  background: #e8efff;
+  background: var(--surface-low);
   padding: 5px 8px;
   border-radius: 4px;
   font-weight: 700;
@@ -539,13 +539,13 @@
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: #626876;
+  color: var(--muted);
   line-height: 1.8;
 }
 .fp-room-capacity .material-symbols-outlined,
 .fp-room-location .material-symbols-outlined {
   font-size: 15px;
-  color: #7e8490;
+  color: var(--muted);
 }
 .fp-room-capacity b {
   color: var(--fp-navy);
@@ -579,7 +579,7 @@
   align-items: center;
   gap: 6px;
   padding: 9px 10px;
-  background: #eff3ff;
+  background: var(--surface-low);
   border-radius: 7px;
   font-size: 12px;
   line-height: 1.4;
@@ -592,12 +592,12 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  border-top: 1px solid #d9dce5;
+  border-top: 1px solid var(--outline);
   padding-top: 15px;
   margin-bottom: 12px;
   font-size: 12px;
   line-height: 1.6;
-  color: #616673;
+  color: var(--muted);
 }
 .fp-slot-heading strong {
   font-weight: 600;
@@ -624,7 +624,7 @@
   padding: 9px 4px;
   border: 1px solid var(--fp-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface-card);
   color: var(--fp-navy);
 }
 .fp-slots > button strong {
@@ -646,12 +646,12 @@
   color: #b2eee3;
 }
 .fp-slots > button:disabled {
-  background: #edf2ff;
-  border-color: #edf2ff;
-  color: #a1a8b4;
+  background: var(--surface-low);
+  border-color: var(--surface-low);
+  color: var(--muted);
 }
 .fp-slots > button:disabled small {
-  color: #a1a8b4;
+  color: var(--muted);
 }
 .fp-slots > button.past strong {
   text-decoration: line-through;
@@ -662,13 +662,13 @@
 }
 .fp-no-slots {
   font-size: 12px;
-  color: #8a715d;
+  color: var(--muted);
   margin: 12px 0 0;
 }
 .fp-reservation {
   border: 1px solid var(--fp-line);
   border-radius: 14px;
-  background: #fff;
+  background: var(--surface-card);
   box-shadow: 0 3px 5px #25315b15;
   overflow: hidden;
 }
@@ -676,7 +676,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #00897d;
+  background: var(--action);
   color: #fff;
   padding: 21px 22px;
 }
@@ -707,17 +707,17 @@
 .fp-selected-room {
   position: relative;
   padding: 18px 15px 12px;
-  border: 1px solid #d9dce7;
+  border: 1px solid var(--outline);
   border-radius: 9px;
-  background: #eff2ff;
+  background: var(--surface-low);
   font-size: 12px;
-  color: #626875;
+  color: var(--muted);
   min-width: 0;
 }
 .fp-selected-room .fp-selected-eyebrow {
   font-size: 10px;
   letter-spacing: 0.5px;
-  color: #858b99;
+  color: var(--muted);
   font-weight: 650;
   margin: 3px 48px 6px 0;
 }
@@ -757,7 +757,7 @@
   grid-column: 1 / -1;
   gap: 6px;
   font-size: 10px;
-  color: #7e8592;
+  color: var(--muted);
   font-weight: 600;
   min-width: 0;
 }
@@ -768,8 +768,8 @@
   border: 1px solid var(--fp-line);
   border-radius: 4px;
   padding: 5px;
-  color: #465064;
-  background: #fff;
+  color: var(--muted);
+  background: var(--surface-card);
   font-family: inherit;
   font-size: 12px;
   line-height: 1.5;
@@ -785,7 +785,7 @@
   max-width: none;
   margin: 12px 0 0;
   padding-top: 10px;
-  border-top: 1px solid #d7dce9;
+  border-top: 1px solid var(--outline);
   font-size: 11px;
   line-height: 1.7;
 }
@@ -814,7 +814,7 @@
   font-size: 11px;
   font-weight: 400;
   max-width: 125px;
-  color: #8a8e9a;
+  color: var(--muted);
 }
 .fp-field > input,
 .fp-field > select,
@@ -827,13 +827,13 @@
   padding: 11px 14px;
   border: 1px solid var(--fp-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface-card);
   color: var(--fp-navy);
   font-size: 14px;
 }
 .fp-field > input[readonly] {
-  color: #7e8491;
-  background: #fcfcff;
+  color: var(--muted);
+  background: var(--surface);
   font-size: 13px;
 }
 .fp-number {
@@ -858,7 +858,7 @@
 }
 .fp-number small {
   font-size: 11px;
-  color: #8a8e9a;
+  color: var(--muted);
   white-space: nowrap;
 }
 .fp-number.fp-number-invalid {
@@ -924,7 +924,7 @@
 .fp-form-note {
   font-size: 10px;
   line-height: 1.7;
-  color: #8a8e9a;
+  color: var(--muted);
   margin: -8px 0 0;
 }
 .fp-form-note a {
@@ -935,8 +935,8 @@
   margin-top: auto;
   padding: 20px 16px;
   border-top: 1px solid var(--fp-line);
-  background: #fff;
-  color: #898d99;
+  background: var(--surface-card);
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -945,7 +945,7 @@
   border: 1px solid #dce0ec;
   border-radius: 9px;
   background: #f2f5ff;
-  color: #738092;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.8;
 }
@@ -954,7 +954,7 @@
 }
 .fp-state button,
 .fp-error button {
-  background: white;
+  background: var(--surface-card);
   border: 1px solid currentColor;
   border-radius: 6px;
   padding: 5px 10px;
