@@ -53,7 +53,8 @@ def librarian_check_in(
             booking_id=payload.booking_id,
             qr_token=payload.manual_code,
             verified_by_user_id=user.user_id,
-            method="manual",
+            method=payload.method,
+            actual_participant_count=payload.actual_participant_count,
         )
     except BookingError as error:
         _raise_checkin_error(error)

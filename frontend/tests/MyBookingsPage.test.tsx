@@ -12,6 +12,7 @@ import MyBookingsPage, {
 } from "../src/pages/MyBookingsPage.tsx";
 import {
   cancelBooking,
+  createCheckInFallbackCode,
   createCheckInToken,
   getBookings,
 } from "../src/services/api.js";
@@ -23,6 +24,7 @@ vi.mock("../src/auth/AuthContext.jsx", () => ({
 vi.mock("../src/services/api.js", () => ({
   getBookings: vi.fn(),
   cancelBooking: vi.fn(),
+  createCheckInFallbackCode: vi.fn(),
   createCheckInToken: vi.fn(),
   isMockEnabled: () => false,
 }));
@@ -51,30 +53,52 @@ beforeEach(() => {
   vi.mocked(createCheckInToken).mockResolvedValue({
     booking_id: 1,
     qr_token: "test-token",
+    valid_from: new Date(Date.now() + 90 * 60_000).toISOString(),
     expires_at: new Date(Date.now() + 120 * 60_000).toISOString(),
+  });
+  vi.mocked(createCheckInFallbackCode).mockResolvedValue({
+    booking_id: 1,
+    fallback_code: "A7K2P",
+    expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
   });
   vi.mocked(cancelBooking).mockResolvedValue(undefined);
 });
 describe("MyBookingsPage", () => {
-  it("copies the actual check-in token, not the display ticket number", async () => {
+  it("shows a short backup code with the room and booking identifiers", async () => {
+    vi.mocked(getBookings).mockResolvedValue([booking("booked", -1)]);
+    vi.mocked(createCheckInToken).mockResolvedValue({
+      booking_id: 1,
+      qr_token: "test-token",
+      valid_from: new Date(Date.now() - 60_000).toISOString(),
+      expires_at: new Date(Date.now() + 14 * 60_000).toISOString(),
+      fallback_code: "A7K2P",
+      fallback_code_expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+    });
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Sao chép mã check-in" }, { timeout: 5000 }));
-    await screen.findByText("Đã sao chép mã check-in.");
-    expect(writeText).toHaveBeenCalledWith("test-token");
-    expect((screen.getByRole("textbox", { name: "Mã xác nhận nhận phòng" }) as HTMLTextAreaElement).value).toBe("test-token");
+    expect(await screen.findByText("A7K2P")).toBeTruthy();
+    expect(screen.getByText(/Phòng:/)).toBeTruthy();
+    expect(screen.getByText(/ID lượt đặt:/).textContent).toContain("#1");
+    fireEvent.click(screen.getByRole("button", { name: "Sao chép mã dự phòng" }));
+    await screen.findByText("Đã sao chép mã dự phòng.");
+    expect(writeText).toHaveBeenCalledWith("A7K2P");
   });
 
-  it("keeps the token selectable when automatic clipboard access fails", async () => {
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: vi.fn().mockRejectedValue(new Error("Clipboard denied")) },
+  it("requests a fallback code on demand during the check-in window", async () => {
+    vi.mocked(getBookings).mockResolvedValue([booking("booked", -1)]);
+    vi.mocked(createCheckInToken).mockResolvedValue({
+      booking_id: 1,
+      qr_token: "test-token",
+      valid_from: new Date(Date.now() - 60_000).toISOString(),
+      expires_at: new Date(Date.now() + 14 * 60_000).toISOString(),
     });
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Sao chép mã check-in" }, { timeout: 5000 }));
-    await screen.findByText(/Không thể sao chép tự động/);
-    expect((screen.getByRole("textbox", { name: "Mã xác nhận nhận phòng" }) as HTMLTextAreaElement).value).toBe("test-token");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Tạo mã dự phòng" }),
+    );
+    expect(createCheckInFallbackCode).toHaveBeenCalledWith(1);
+    expect(await screen.findByText("A7K2P")).toBeTruthy();
   });
 
   it("shows booking statuses and an active QR", async () => {

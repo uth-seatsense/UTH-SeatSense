@@ -65,14 +65,46 @@ export function getOccupancyConnectionStatus({ error, isLoading, occupancy, upda
 function Metric({ label, value, unit, icon, tone, note, progress }) {
   return <section className="dash-metric"><div className="dash-metric-head"><span>{label}</span><Icon className={tone}>{icon}</Icon></div><div className={`dash-metric-value ${tone}`}>{value}<small>{unit}</small></div>{progress != null ? <><span className="dash-density-pill">{progress < 50 ? "Thoáng đãng" : progress < 80 ? "Vừa phải" : "Đông"}</span><div className="dash-progress"><i style={{ width: `${Math.min(progress, 100)}%` }} /></div></> : <p>{note}</p>}</section>;
 }
+function formatShortTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(date);
+}
 export function RoomRow({ room, onSelect }) {
   const count = Number.isInteger(room.current_count) ? room.current_count : null;
   const capacity = Number.isInteger(room.capacity) && room.capacity > 0 ? room.capacity : null;
   const percent = count != null && capacity ? Math.round(count / capacity * 100) : null;
-  // Classify using the raw count so rounding cannot turn a nearly full room into a full one.
-  const tone = percent == null ? "unknown" : count >= capacity ? "full" : percent >= 70 ? "busy" : "free";
-  const status = percent == null ? "Chưa có dữ liệu" : count > capacity ? "Vượt sức chứa" : count === capacity ? "Đã đầy" : percent >= 70 ? "Đông" : percent >= 40 ? "Thoáng" : "Rất thoáng";
-  return <article className="dash-room-row"><div className="dash-room-details"><button className="dash-room-name" type="button" onClick={() => onSelect(room)}><strong>{room.room_name}</strong><span>{room.category ?? room.room_code}</span><small>Sức chứa {capacity ?? "—"} chỗ • {room.description ?? room.room_code}</small></button></div><div className="dash-room-count"><strong>{count ?? "—"} / {capacity ?? "—"}</strong><span>{percent == null ? "—" : `${percent}%`}</span><div className={`dash-progress ${tone}`}><i style={{ width: `${Math.min(Math.max(percent ?? 0, 0), 100)}%` }} /></div></div><span className={`dash-room-status ${tone}`}>{status}</span></article>;
+  const bookingStatus = room.booking_status;
+  const isBookingTracked =
+    percent != null &&
+    (bookingStatus === "available" ||
+      bookingStatus === "awaiting_checkin" ||
+      bookingStatus === "in_use");
+
+  let tone;
+  let status;
+  if (isBookingTracked) {
+    if (bookingStatus === "in_use") {
+      tone = "full";
+      status = count > capacity ? "Vượt sức chứa" : "Đang sử dụng";
+    } else if (bookingStatus === "awaiting_checkin") {
+      tone = "busy";
+      status = "Chờ check-in";
+    } else {
+      tone = "free";
+      status = "Phòng trống";
+    }
+  } else {
+    // Classify using the raw count so rounding cannot turn a nearly full room into a full one.
+    tone = percent == null ? "unknown" : count >= capacity ? "full" : percent >= 70 ? "busy" : "free";
+    status = percent == null ? "Chưa có dữ liệu" : count > capacity ? "Vượt sức chứa" : count === capacity ? "Đã đầy" : percent >= 70 ? "Đông" : percent >= 40 ? "Thoáng" : "Rất thoáng";
+  }
+  const endTimeText =
+    isBookingTracked && room.active_booking_ends_at
+      ? ` · Đến ${formatShortTime(room.active_booking_ends_at)}`
+      : "";
+  return <article className="dash-room-row"><div className="dash-room-details"><button className="dash-room-name" type="button" onClick={() => onSelect(room)}><strong>{room.room_name}</strong><span>{room.category ?? room.room_code}</span><small>Sức chứa {capacity ?? "—"} chỗ • {room.description ?? room.room_code}{endTimeText}</small></button></div><div className="dash-room-count"><strong>{count ?? "—"} / {capacity ?? "—"}</strong><span>{percent == null ? "—" : `${percent}%`}</span><div className={`dash-progress ${tone}`}><i style={{ width: `${Math.min(Math.max(percent ?? 0, 0), 100)}%` }} /></div></div><span className={`dash-room-status ${tone}`}>{status}</span></article>;
 }
 
 export default function DashboardPage() {
