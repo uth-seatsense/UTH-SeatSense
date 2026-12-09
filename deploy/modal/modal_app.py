@@ -113,10 +113,27 @@ def mail_relay():
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, "Invalid OTP email request") from None
         message = EmailMessage()
-        message["Subject"] = "Mã xác minh UTH-SeatSense"
+        message["Subject"] = "M\u00e3 x\u00e1c minh UTH-SeatSense"
         message["From"] = os.environ["SMTP_FROM_EMAIL"]
         message["To"] = email
-        message.set_content(f"Mã xác minh của bạn là {otp}. Mã có hiệu lực trong {ttl} phút và chỉ sử dụng được một lần.")
+        message.set_content(
+            f"M\u00e3 x\u00e1c minh UTH-SeatSense c\u1ee7a b\u1ea1n l\u00e0 {otp}. "
+            f"M\u00e3 c\u00f3 hi\u1ec7u l\u1ef1c trong {ttl} ph\u00fat "
+            f"v\u00e0 ch\u1ec9 d\u00f9ng m\u1ed9t l\u1ea7n. Kh\u00f4ng chia s\u1ebb m\u00e3 n\u00e0y."
+        )
+        message.add_alternative(f"""<!doctype html>
+<html lang="vi"><body style="margin:0;background:#f2f5fb;font-family:Arial,Helvetica,sans-serif;color:#173654">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2f5fb;padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="520" cellspacing="0" cellpadding="0" style="width:100%;max-width:520px;background:#fff;border:1px solid #dce5ef;border-radius:16px;overflow:hidden">
+<tr><td style="background:#17436f;padding:24px 28px;color:#fff"><span style="font-size:22px;font-weight:700">UTH-SeatSense</span><span style="font-size:13px;color:#d9e8f8"> &#183; H&#7895; tr&#7907; th&#432; vi&#7879;n</span></td></tr>
+<tr><td style="padding:28px"><h1 style="margin:0 0 18px;font-size:22px;color:#173654">X&#225;c th&#7921;c email &#273;&#259;ng k&#253;</h1>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6">Xin ch&#224;o,</p>
+<p style="margin:0 0 22px;font-size:14px;line-height:1.7">Nh&#7853;p m&#227; d&#432;&#7899;i &#273;&#226;y v&#224;o trang x&#225;c th&#7921;c &#273;&#7875; ho&#224;n t&#7845;t &#273;&#259;ng k&#253; t&#224;i kho&#7843;n UTH-SeatSense:</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:22px 12px;background:#eef6fc;border:1px solid #d5e5f1;border-radius:12px;color:#1680bd;font-family:Consolas,monospace;font-size:32px;font-weight:700;letter-spacing:9px">{otp}</td></tr></table>
+<p style="margin:20px 0 12px;font-size:13px;line-height:1.7">M&#227; c&#243; hi&#7879;u l&#7921;c trong <strong>{ttl} ph&#250;t</strong> v&#224; ch&#7881; s&#7917; d&#7909;ng &#273;&#432;&#7907;c m&#7897;t l&#7847;n. Kh&#244;ng chia s&#7867; m&#227; n&#224;y v&#7899;i ng&#432;&#7901;i kh&#225;c.</p>
+<p style="margin:0;font-size:12px;line-height:1.6;color:#78899a">N&#7871;u b&#7841;n kh&#244;ng y&#234;u c&#7847;u m&#227; &#273;&#259;ng nh&#7853;p UTH-SeatSense, h&#227;y b&#7887; qua email n&#224;y.</p></td></tr>
+<tr><td style="border-top:1px solid #e8edf3;padding:18px;text-align:center;color:#8291a0;font-size:11px">Email t&#7921; &#273;&#7897;ng t&#7915; h&#7879; th&#7889;ng UTH-SeatSense.</td></tr>
+</table></td></tr></table></body></html>""", subtype="html")
         try:
             with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "587")), timeout=10) as smtp:
                 smtp.starttls(context=ssl.create_default_context())

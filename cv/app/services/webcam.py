@@ -2,7 +2,6 @@
 import csv
 import json
 import time
-import os
 from datetime import datetime, timezone
 from threading import Lock
 import cv2
@@ -11,7 +10,7 @@ from app.detection.detector import PersonDetector
 from app.detection.tracker import PersonTracker
 from app.counting.line_counter import LineCounter
 from app.schemas.count_result import CountResult, CrossingEvent
-from app.services.backend_ingest import BackendCountSender, BackendIngestError
+from app.services.backend_ingest import BackendCountSender, BackendIngestError, resolve_room_id
 from app.event_client import EventClient
 
 # //sửa dùng 416px và 5 FPS cho webcam
@@ -23,18 +22,19 @@ class WebcamSession:
         self.detector = PersonDetector(manager.model, manager.device, self.options['confidence'], image_size=416)
         self.tracker = PersonTracker(5)
         self.counter = LineCounter(self.options['line_config']) if self.options['line_config'] else None
+        self.initial_occupancy = self.options['initial_occupancy']
         self.started = time.monotonic()
         self.index = 0
         self.peak = 0
         self.streams = {}
         self.sender = BackendCountSender(batch_size=1, timeout=10)
         self.event_client = None
-        room_id = os.getenv('CV_ROOM_ID', '').strip()
-        if self.sender.enabled and room_id:
-            if (os.getenv('CV_ROOM_CODE') != self.options['room_id']
-                    or self.counter is None or self.options['initial_occupancy'] is None):
-                raise ValueError('Live sync requires matching CV_ROOM_CODE, line and verified initial occupancy')
-            self.event_client = EventClient(room_id=int(room_id), device_id=self.options['camera_id'],
+        room_code = self.options['room_id']
+        if self.sender.enabled:
+            if room_code not in {'B301A-L1', 'B301A-L2', 'CS3-TK1'} or self.counter is None:
+                raise ValueError('Live sync requires a configured room code and counting line')
+            room_id = resolve_room_id(self.sender.backend_url, room_code)
+            self.event_client = EventClient(room_id=room_id, device_id=self.options['camera_id'],
                 queue_path=job['directory']/'event-queue.json', retry_delays=(), timeout=10, total_timeout=10)
         try:
             for name in ['counts.csv','backend_counts.jsonl','results.jsonl','events.jsonl']:
@@ -56,7 +56,10 @@ class WebcamSession:
         ids = self.tracker.update(boxes,frame)
         detections = [dict(track_id=ids.get(i),confidence=round(float(score),4),bbox_xyxy=[round(float(v),2) for v in xyxy]) for i,(xyxy,score) in enumerate(zip(boxes.xyxy,boxes.conf)) if float(score)>=self.detector.confidence]
         events = self.counter.update(detections,frame.shape[1],frame.shape[0],timestamp) if self.counter else []
-        initial = self.options['initial_occupancy']
+        if self.initial_occupancy is None:
+            # Use people visible in the first frame as the session baseline.
+            self.initial_occupancy = len(detections)
+        initial = self.initial_occupancy
         raw = None if initial is None else initial+self.counter.in_count-self.counter.out_count
         payload = CountResult(session_id=self.job['id'],camera_id=self.options['camera_id'],room_id=self.options['room_id'],source_type='webcam',frame_index=self.index,timestamp_ms=timestamp,recorded_at=datetime.now(timezone.utc),people_count=len(detections),tracked_count=sum(d['track_id'] is not None for d in detections),line_enabled=self.counter is not None,in_count=self.counter.in_count if self.counter else None,out_count=self.counter.out_count if self.counter else None,initial_occupancy=initial,estimated_occupancy=None if raw is None else max(0,raw),occupancy_underflow=raw is not None and raw<0).model_dump(mode='json')
         record = dict(payload,detections=detections,frame_width=frame.shape[1],frame_height=frame.shape[0],processing_ms=round((time.perf_counter()-start)*1000,3))

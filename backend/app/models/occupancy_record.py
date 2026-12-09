@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Float,
     DateTime,
     ForeignKey,
     Index,
@@ -53,3 +54,4 @@ class OccupancyRecord(Base):
     device_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     over_capacity: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     occupancy_level: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    density_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)

@@ -60,6 +60,10 @@ def occupancy_history(
     ).all()
     if len(records) > 50000:
         raise api_error(422, "history_too_large", "Narrow the time range or increase interval")
+    averages = db.execute(
+        select(func.avg(OccupancyRecord.current_count), func.avg(OccupancyRecord.density_ratio))
+        .where(*filters)
+    ).one()
     # Keep the latest observation in each chart bucket; interval is in minutes.
     buckets: dict[int, OccupancyRecord] = {}
     for record in records:
@@ -73,6 +77,8 @@ def occupancy_history(
         room_id=room_id, room_code=room.code, start_time=start_time, end_time=end_time,
         records=[OccupancyHistoryRecord.model_validate(record) for record in points[offset:offset + limit]],
         limit=limit, offset=offset, total=len(points),
+        average_count=float(averages[0]) if averages[0] is not None else None,
+        average_density_ratio=float(averages[1]) if averages[1] is not None else None,
     )
 
 
