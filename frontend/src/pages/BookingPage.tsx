@@ -3,6 +3,7 @@ import AppTopbar from "../components/AppTopbar.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { getRoomById } from "../services/api.js";
 import "../styles/booking-figma.css";
 import {
   createBooking,
@@ -58,10 +59,16 @@ export default function BookingPage() {
   const { user } = useAuth() as {
     user: { display_name?: string; email?: string; student_code?: string } | null;
   };
+  const [searchParams] = useSearchParams();
   const today = toDateInputValue(new Date());
   const maxDate = toDateInputValue(new Date(Date.now() + 7 * 86_400_000));
+  const requestedDate = searchParams.get("date") || "";
+  const validRequestedDate =
+    /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
+    toDateInputValue(new Date(`${requestedDate}T12:00:00`)) === requestedDate &&
+    requestedDate >= today && requestedDate <= maxDate;
   const [campus, setCampus] = useState("CS1");
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(validRequestedDate ? requestedDate : today);
   const [rooms, setRooms] = useState<BookingRoom[]>([]);
   const [roomId, setRoomId] = useState<number | null>(null);
   const [availabilityByRoom, setAvailabilityByRoom] = useState<
@@ -84,7 +91,33 @@ export default function BookingPage() {
   const [submitErrorCode, setSubmitErrorCode] = useState("");
   const [success, setSuccess] = useState("");
 
-  const [searchParams] = useSearchParams();
+  useEffect(() => {
+    if (validRequestedDate) {
+      setDate(requestedDate);
+      setStartTime("");
+    }
+  }, [requestedDate, validRequestedDate]);
+  const requestedRoomId = Number(searchParams.get("roomId")) || null;
+  useEffect(() => {
+    if (!requestedRoomId || !Number.isSafeInteger(requestedRoomId) || requestedRoomId < 1) return;
+    const controller = new AbortController();
+    getRoomById(requestedRoomId, { signal: controller.signal })
+      .then((room) => {
+        if (!controller.signal.aborted && ["CS1", "CS3"].includes(room?.campus_code)) {
+          setCampus(room.campus_code);
+        }
+      })
+      .catch(() => {
+        // The normal room list remains usable if a suggestion is no longer available.
+      });
+    return () => controller.abort();
+  }, [requestedRoomId]);
+  useEffect(() => {
+    if (requestedRoomId && rooms.some((room) => room.id === requestedRoomId)) {
+      setRoomId(requestedRoomId);
+      setStartTime("");
+    }
+  }, [requestedRoomId, rooms]);
   const [search, setSearch] = useState(searchParams.get("q") || "");
   useEffect(() => { setSearch(searchParams.get("q") || ""); }, [searchParams]);
   const [purpose, setPurpose] = useState<"group" | "research" | "discussion">(
@@ -326,8 +359,7 @@ export default function BookingPage() {
             <h1>
               {campus === "CS1"
                 ? "Cơ sở 1 (Số 2 Võ Oanh - Thư viện B301A)"
-                : "Cơ sở 3"}{" "}
-              - Đặt &amp; Quản lý Phòng Chuyên Đề
+                : "Cơ sở 3"}
             </h1>
             <span className="fp-room-count">
               <i />

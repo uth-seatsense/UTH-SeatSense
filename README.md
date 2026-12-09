@@ -272,7 +272,7 @@ OTP được gửi đến địa chỉ `@ut.edu.vn` người dùng nhập tại 
 
 #### 1. Chuẩn bị tài khoản gửi
 
-Dùng tài khoản Gmail/Google Workspace được phép gửi email bằng SMTP. Với tài khoản trường, hãy xác nhận với quản trị viên CNTT rằng SMTP được bật. Gmail dùng `smtp.gmail.com`, cổng `587` và STARTTLS; tài khoản Workspace có thể cần cấu hình riêng của trường ([hướng dẫn Gmail](https://support.google.com/mail/answer/7104828)).
+Dùng tài khoản Gmail/Google Workspace được phép gửi email bằng SMTP. Với tài khoản trường, hãy xác nhận với bộ phận CNTT rằng SMTP được bật. Gmail dùng `smtp.gmail.com`, cổng `587` và STARTTLS; tài khoản Workspace có thể cần cấu hình riêng của trường ([hướng dẫn Gmail](https://support.google.com/mail/answer/7104828)).
 
 #### 2. Tạo Google App Password
 
@@ -281,7 +281,7 @@ Dùng tài khoản Gmail/Google Workspace được phép gửi email bằng SMTP
 3. Mở trang [Google App Passwords](https://myaccount.google.com/apppasswords), xác minh tài khoản nếu được hỏi, rồi tạo App Password.
 4. Lưu mật khẩu ứng dụng 16 ký tự; Google chỉ hiển thị để sao chép lúc tạo. Không dùng mật khẩu Gmail thông thường hay mã 6 số đang hiện trong Google Authenticator. [Hướng dẫn chính thức](https://support.google.com/accounts/answer/185833).
 
-Nếu không có mục **App Passwords**, tài khoản có thể bị chính sách của trường hoặc Advanced Protection giới hạn. Hãy hỏi quản trị viên CNTT trường về quyền SMTP và phương thức gửi được phê duyệt. Không tắt bảo mật tài khoản để né giới hạn.
+Nếu không có mục **App Passwords**, tài khoản có thể bị chính sách của trường hoặc Advanced Protection giới hạn. Hãy hỏi bộ phận CNTT của trường về quyền SMTP và phương thức gửi được phê duyệt. Không tắt bảo mật tài khoản để né giới hạn.
 
 #### 3. Điền `.env`
 
@@ -316,7 +316,7 @@ Mở `http://localhost:3000/login`, nhập email trường đang dùng được,
 - `email_auth_unavailable`: thiếu `OTP_HASH_SECRET`, miền cho phép hoặc một trong các biến SMTP.
 - `otp_delivery_failed` / Gmail `535`: kiểm tra App Password, địa chỉ tài khoản gửi và quyền SMTP; không thay bằng mật khẩu đăng nhập Gmail.
 - Gmail nhận thư nhưng không thấy trong Inbox: kiểm tra Spam và xác nhận tài khoản trường cho phép gửi/relay SMTP.
-- Thư bị từ chối theo chính sách Workspace hoặc không có App Password: nhờ quản trị viên trường cấp cấu hình SMTP/relay được phép. Mã lỗi SMTP của Gmail có thể tra tại [trang hỗ trợ Gmail](https://support.google.com/mail/answer/3726730).
+- Thư bị từ chối theo chính sách Workspace hoặc không có App Password: nhờ bộ phận CNTT của trường cấp cấu hình SMTP/relay được phép. Mã lỗi SMTP của Gmail có thể tra tại [trang hỗ trợ Gmail](https://support.google.com/mail/answer/3726730).
 
 ### Tài khoản thủ thư để thử check-in thủ công (local)
 

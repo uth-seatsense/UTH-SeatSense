@@ -412,7 +412,7 @@ export default function ProfilePage() {
             <DisplayPreferences expanded />
           </section>
           <footer className="pf-footer">
-            © {new Date().getFullYear()} UTH-SeatSense · Hệ thống Quản trị Chỗ
+            © {new Date().getFullYear()} UTH-SeatSense · Hệ thống Quản lý Chỗ
             ngồi & Đặt phòng thông minh
           </footer>
         </main>

@@ -1,0 +1,175 @@
+"""Signed webcam sessions: room assignment stays on the server."""
+import base64
+import hashlib
+import hmac
+import json
+import time
+from uuid import uuid4
+
+import httpx
+from fastapi import APIRouter, Depends, Header, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.api.deps import get_auth_context, bearer_scheme
+from app.api.errors import api_error
+from app.core.config import settings
+from app.db.session import get_db, get_session_factory
+from app.models.counting_session import CountingSession
+from app.models.room import Room
+from app.models.user import User
+from app.schemas.count_event import CountEventCreate
+from app.schemas.cv_count import CVCountInput
+from app.services.cv_count_service import CVCountService
+from app.services.occupancy_service import OccupancyService
+
+router = APIRouter()
+ROOMS = frozenset({"B301A-L1", "B301A-L2", "CS3-TK1"})
+
+
+def get_operator(credentials=Depends(bearer_scheme), db: Session = Depends(get_db)):
+    if settings.cv_webcam_public:
+        actor = db.get(User, settings.cv_webcam_public_actor_id)
+        if actor is None or actor.is_active:
+            raise api_error(503, "cv_unavailable", "Public camera service actor is not configured")
+        return actor
+    return get_auth_context(credentials, db).user
+
+
+class Start(BaseModel):
+    initial_count: int = Field(ge=0, le=10000)
+    in_direction: str = "positive-to-negative"
+
+
+def _authorize(room_code, user):
+    if room_code not in ROOMS:
+        raise api_error(404, "room_not_found", "Unknown webcam room")
+    if settings.cv_webcam_public:
+        return
+    try:
+        assignments = json.loads(settings.cv_webcam_assignments)
+        allowed = assignments.get(user.email.lower(), [])
+        if not isinstance(allowed, list):
+            raise ValueError
+    except (ValueError, AttributeError):
+        raise api_error(503, "cv_unavailable", "Webcam assignments are not configured") from None
+    if room_code not in allowed:
+        raise api_error(403, "cv_room_forbidden", "This account is not assigned to this webcam room")
+
+
+def _key():
+    key = settings.cv_ingest_api_key
+    if not key or len(key.get_secret_value()) < 32:
+        raise api_error(503, "cv_unavailable", "Webcam signing is not configured")
+    return key.get_secret_value().encode()
+
+
+def _sign(claims):
+    payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).decode()
+    return payload + "." + hmac.new(_key(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def _claims(token, room_code, user):
+    try:
+        if not token or len(token) > 2048:
+            raise ValueError
+        payload, signature = token.split(".")
+        expected = hmac.new(_key(), payload.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+        if claims["room_code"] != room_code or claims["user_id"] != user.user_id or claims["expires"] <= time.time():
+            raise ValueError
+        return claims
+    except (ValueError, KeyError, TypeError):
+        raise api_error(401, "cv_session_invalid", "Invalid or expired webcam session") from None
+
+
+async def _model(method, path, **kwargs):
+    url, key = settings.yolo_api_url or "", settings.yolo_api_key
+    if not url.startswith("https://") or not url.endswith("/infer") or not key:
+        raise api_error(503, "cv_unavailable", "Remote inference is not configured")
+    try:
+        async with httpx.AsyncClient(timeout=45, follow_redirects=False) as client:
+            response = await client.request(method, url[:-6] + path,
+                headers={"Authorization": "Bearer " + key.get_secret_value(),
+                         **kwargs.pop("headers", {})}, **kwargs)
+        if response.status_code == 409:
+            raise api_error(409, "cv_session_expired", "Camera session ended; restart with a verified headcount")
+        response.raise_for_status()
+        return response.json() if response.content else None
+    except (httpx.HTTPError, ValueError):
+        raise api_error(503, "cv_inference_unavailable", "Remote inference is temporarily unavailable") from None
+
+
+@router.get("/{room_code}/config")
+def configuration(room_code: str, user: User = Depends(get_operator)):
+    _authorize(room_code, user)
+    return {"room_code": room_code, "inference": "Modal", "public": settings.cv_webcam_public,
+        "max_frame_bytes": 2*1024*1024}
+
+
+@router.post("/{room_code}/sessions", status_code=201)
+async def start(room_code: str, payload: Start, user: User = Depends(get_operator), db: Session = Depends(get_db)):
+    _authorize(room_code, user)
+    if payload.in_direction not in {"positive-to-negative", "negative-to-positive"}:
+        raise api_error(422, "invalid_direction", "Invalid IN direction")
+    room = db.scalar(select(Room).where(Room.code == room_code, Room.is_active.is_(True)))
+    if room is None:
+        raise api_error(404, "room_not_found", "Active room does not exist")
+    identity = str(uuid4())
+    room_id, user_id = room.id, user.user_id
+    camera_id = f"web-{room_code}-{user_id}-{identity[:8]}"
+    await _model("POST", "/webcam/sessions", json={"session_id": identity, "room_code": room_code,
+        "room_id": room_id, "camera_id": camera_id, **payload.model_dump()})
+    counting = OccupancyService.start_counting_session(db, room_id, payload.initial_count, user_id)
+    token = _sign(dict(identity=identity, room_code=room_code, room_id=room_id, user_id=user_id,
+        counting_session_id=counting.id, expires=int(time.time())+4*3600))
+    return {"session": token, "room_code": room_code, "camera_id": camera_id}
+
+
+def _persist(claims, result):
+    record = CVCountInput.model_validate(result["record"])
+    if record.room_id != claims["room_code"] or str(record.session_id) != claims["identity"]:
+        raise api_error(503, "cv_bad_response", "Remote room/session mismatch")
+    with get_session_factory()() as db:
+        active = db.scalar(select(CountingSession).where(CountingSession.id == claims["counting_session_id"],
+            CountingSession.room_id == claims["room_id"], CountingSession.ended_at.is_(None)))
+        if active is None:
+            raise api_error(409, "cv_session_replaced", "A newer counting session has replaced this camera")
+        for event in result["events"]:
+            if event["room_id"] != claims["room_id"] or event["session_id"] != claims["identity"]:
+                raise api_error(503, "cv_bad_response", "Remote event room/session mismatch")
+            OccupancyService().receive_count_event(db, CountEventCreate.model_validate(event))
+    CVCountService().save_many([record])
+    return {"room_code": claims["room_code"], "frame_index": record.frame_index,
+        "visible_people": record.people_count, "in_count": record.in_count, "out_count": record.out_count,
+        "estimated_occupancy": record.estimated_occupancy, "detections": result["detections"],
+        "frame_width": result["frame_width"], "frame_height": result["frame_height"]}
+
+
+@router.post("/{room_code}/frames")
+async def frame(room_code: str, request: Request, frame_index: int,
+    x_cv_session: str | None = Header(default=None), user: User = Depends(get_operator)):
+    _authorize(room_code, user)
+    claims = _claims(x_cv_session, room_code, user)
+    if frame_index < 0 or request.headers.get("Content-Type", "").split(";")[0] != "image/jpeg":
+        raise api_error(422, "invalid_frame", "A JPEG frame with a nonnegative index is required")
+    content = bytearray()
+    async for chunk in request.stream():
+        content.extend(chunk)
+        if len(content) > 2*1024*1024:
+            raise api_error(413, "frame_too_large", "Frame exceeds 2 MiB")
+    result = await _model("POST", f"/webcam/sessions/{claims['identity']}/frames",
+        params={"frame_index": frame_index}, content=bytes(content), headers={"Content-Type": "image/jpeg"})
+    return await run_in_threadpool(_persist, claims, result)
+
+
+@router.post("/{room_code}/stop", status_code=204)
+async def stop(room_code: str, x_cv_session: str | None = Header(default=None), user: User = Depends(get_operator)):
+    _authorize(room_code, user)
+    claims = _claims(x_cv_session, room_code, user)
+    await _model("DELETE", f"/webcam/sessions/{claims['identity']}")
+    return Response(status_code=204)

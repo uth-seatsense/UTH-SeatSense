@@ -15,6 +15,7 @@ from app.models.user import User
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.cv_count import ErrorEnvelope
 from app.services.chat_service import ChatService
+from app.services.scripted_chat_service import ScriptedChatService
 
 
 router = APIRouter()
@@ -71,7 +72,7 @@ def get_chat_rate_limiter() -> ChatRateLimiter:
 
 
 def get_chat_service(config: Settings = Depends(get_chat_settings)) -> ChatService:
-    return ChatService(config)
+    return ScriptedChatService(config) if config.chat_mode == "scripted" else ChatService(config)
 
 
 @router.post(
@@ -99,7 +100,9 @@ def chat(
 ) -> ChatResponse:
     if not config.chat_enabled:
         raise api_error(503, "chat_disabled", "The chat assistant is disabled")
-    if not config.llm_api_key or not config.llm_api_key.get_secret_value().strip():
+    if config.chat_mode == "llm" and (
+        not config.llm_api_key or not config.llm_api_key.get_secret_value().strip()
+    ):
         raise api_error(503, "chat_unavailable", "The chat assistant is not configured")
     limiter.check(user.user_id, config.chat_rate_limit_per_minute)
     return service.respond(db, user=user, request=payload)

@@ -1,6 +1,7 @@
 import UpcomingBookings from "../components/UpcomingBookings.jsx";
 import AppSidebar from "../components/AppSidebar.tsx";
 import AppTopbar from "../components/AppTopbar.tsx";
+import RoomManagementDialog from "../components/RoomManagementDialog.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getCurrentOccupancy, getDashboardSummary, getRoomOccupancyStatus, isMockEnabled } from "../services/api.js";
@@ -15,6 +16,7 @@ const CS1_AREAS = [
   { room_code: "PCD1", room_name: "Phòng Chuyên Đề 1" },
   { room_code: "PCD2", room_name: "Phòng Chuyên Đề 2" },
 ];
+const CS1_ROOM_CODES = new Set(CS1_AREAS.map((area) => area.room_code));
 const CAMPUSES = {
   cs1: { api: "CS1", label: "Cơ sở 1 (Võ Oanh - B.301A)", short: "Cơ sở 1 (Võ Oanh)" },
   cs3: { api: "CS3", label: "Cơ sở 3 (Tòa K - Lầu 1)", short: "Cơ sở 3 (Tòa K)" },
@@ -63,13 +65,14 @@ export function getOccupancyConnectionStatus({ error, isLoading, occupancy, upda
 function Metric({ label, value, unit, icon, tone, note, progress }) {
   return <section className="dash-metric"><div className="dash-metric-head"><span>{label}</span><Icon className={tone}>{icon}</Icon></div><div className={`dash-metric-value ${tone}`}>{value}<small>{unit}</small></div>{progress != null ? <><span className="dash-density-pill">{progress < 50 ? "Thoáng đãng" : progress < 80 ? "Vừa phải" : "Đông"}</span><div className="dash-progress"><i style={{ width: `${Math.min(progress, 100)}%` }} /></div></> : <p>{note}</p>}</section>;
 }
-function RoomRow({ room, onSelect }) {
+export function RoomRow({ room, onSelect }) {
   const count = Number.isInteger(room.current_count) ? room.current_count : null;
-  const capacity = Number.isInteger(room.capacity) ? room.capacity : null;
+  const capacity = Number.isInteger(room.capacity) && room.capacity > 0 ? room.capacity : null;
   const percent = count != null && capacity ? Math.round(count / capacity * 100) : null;
-  const available = room.available_seats ?? (count != null && capacity ? Math.max(capacity - count, 0) : null);
-  const status = percent == null ? "Chưa có dữ liệu" : percent >= 70 ? "Đang dùng" : percent >= 40 ? "Thoáng" : "Rất thoáng";
-  return <article className="dash-room-row"><button className="dash-room-name" type="button" onClick={() => onSelect(room)}><strong>{room.room_name}</strong><span>{room.category ?? room.room_code}</span><small>Sức chứa {capacity ?? "—"} chỗ • {room.description ?? room.room_code}</small></button><div className="dash-room-count"><strong>{count ?? "—"} / {capacity ?? "—"}</strong><span>{percent == null ? "—" : `${percent}%`}</span><div className="dash-progress"><i style={{ width: `${percent ?? 0}%` }} /></div></div><span className={`dash-room-status ${percent == null ? "unknown" : percent >= 70 ? "busy" : "free"}`}>{status}</span></article>;
+  // Classify using the raw count so rounding cannot turn a nearly full room into a full one.
+  const tone = percent == null ? "unknown" : count >= capacity ? "full" : percent >= 70 ? "busy" : "free";
+  const status = percent == null ? "Chưa có dữ liệu" : count > capacity ? "Vượt sức chứa" : count === capacity ? "Đã đầy" : percent >= 70 ? "Đông" : percent >= 40 ? "Thoáng" : "Rất thoáng";
+  return <article className="dash-room-row"><div className="dash-room-details"><button className="dash-room-name" type="button" onClick={() => onSelect(room)}><strong>{room.room_name}</strong><span>{room.category ?? room.room_code}</span><small>Sức chứa {capacity ?? "—"} chỗ • {room.description ?? room.room_code}</small></button></div><div className="dash-room-count"><strong>{count ?? "—"} / {capacity ?? "—"}</strong><span>{percent == null ? "—" : `${percent}%`}</span><div className={`dash-progress ${tone}`}><i style={{ width: `${Math.min(Math.max(percent ?? 0, 0), 100)}%` }} /></div></div><span className={`dash-room-status ${tone}`}>{status}</span></article>;
 }
 
 export default function DashboardPage() {
@@ -88,6 +91,7 @@ export default function DashboardPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const search = "";
   const [selectedRoom, setSelectedRoom] = useState(null);
+  const [roomManagerOpen, setRoomManagerOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,21 +149,34 @@ export default function DashboardPage() {
   const rooms = useMemo(() => {
     const source = roomStatus?.rooms?.length ? roomStatus.rooms : usingDemo ? DEMO_ROOMS[campus] : [];
     if (campus !== "cs1") return source;
-    return CS1_AREAS.map((area) => ({
+    const configuredAreas = CS1_AREAS.map((area) => ({
       ...source.find((room) => room.room_code === area.room_code),
       ...area,
     }));
+    const additionalRooms = source
+      .filter((room) => room.room_id != null && !CS1_ROOM_CODES.has(room.room_code))
+      .map((room) => ({
+        ...room,
+        category: room.category ?? "Phòng bổ sung",
+        description:
+          room.description ??
+          (room.capacity_confirmed === false
+            ? "Sức chứa chưa xác nhận"
+            : room.room_code),
+      }));
+    return [...configuredAreas, ...additionalRooms];
   }, [roomStatus, usingDemo, campus]);
   const visibleRooms = useMemo(() => rooms.filter((room) => `${room.room_name} ${room.room_code} ${room.category ?? ""} ${room.description ?? ""}`.toLocaleLowerCase("vi").includes(search.trim().toLocaleLowerCase("vi"))), [rooms, search]);
-  const capacity = rooms.reduce((sum, room) => sum + (room.capacity ?? 0), 0);
-  const completeCounts = rooms.length > 0 && rooms.every((room) => Number.isInteger(room.current_count));
+  const countedRooms = rooms.filter((room) => room.capacity_confirmed !== false);
+  const capacity = countedRooms.reduce((sum, room) => sum + (room.capacity ?? 0), 0);
+  const completeCounts = countedRooms.length > 0 && countedRooms.every((room) => Number.isInteger(room.current_count));
   const hasExcludedRooms = campus === "cs1" && roomStatus?.rooms?.some(
     (room) => !CS1_AREAS.some((area) => area.room_code === room.room_code),
   );
   const present = completeCounts
-    ? rooms.reduce((sum, room) => sum + room.current_count, 0)
+    ? countedRooms.reduce((sum, room) => sum + room.current_count, 0)
     : hasExcludedRooms ? null : occupancy?.count ?? null;
-  const available = completeCounts ? rooms.reduce((sum, room) => sum + (room.available_seats ?? Math.max((room.capacity ?? 0) - room.current_count, 0)), 0) : null;
+  const available = completeCounts ? countedRooms.reduce((sum, room) => sum + (room.available_seats ?? Math.max((room.capacity ?? 0) - room.current_count, 0)), 0) : null;
   const density = capacity && present != null ? Math.round(present / capacity * 100) : null;
   const updatedAt = occupancy?.updatedAt ?? roomStatus?.updated_at ?? roomStatus?.last_updated;
   const cameraDisconnected = occupancy?.dataStatus === "disconnected";
@@ -175,7 +192,8 @@ export default function DashboardPage() {
     <AppSidebar />
     <div className="dash-workspace uth-app-workspace"><AppTopbar />
     <main className="dash-main"><div className="dash-heading"><div className="dash-heading-main"><h1>Tổng quan Thư viện UTH</h1><span className={`dash-update ${connectionTone}`} role="status"><i />{connectionText}</span><button className="dash-refresh" type="button" aria-label="Làm mới dữ liệu" onClick={() => setRefreshKey((value) => value + 1)}><Icon>refresh</Icon></button></div><div className="dash-campus-switch" role="group" aria-label="Chọn cơ sở">{Object.entries(CAMPUSES).map(([id, item]) => <button type="button" key={id} className={campus === id ? "selected" : ""} aria-pressed={campus === id} onClick={() => { setCampus(id); setSelectedRoom(null); }}><Icon>domain</Icon>{item.label}</button>)}</div></div>
-      {error && <div className="dash-alert" role="alert"><Icon>error</Icon><span>{error}</span><button type="button" onClick={() => setRefreshKey((value) => value + 1)}>Thử lại</button></div>}{detailError && !error && <div className="dash-alert dash-warning" role="status"><Icon>info</Icon><span>{detailError} {"S\u1ed1 ng\u01b0\u1eddi t\u1ed5ng t\u1eeb API v\u1eabn hi\u1ec3n th\u1ecb ri\u00eang."}</span></div>}
+      {isStaff && <div className="dash-management-actions"><button type="button" className="dash-room-edit" aria-haspopup="dialog" onClick={() => setRoomManagerOpen(true)}><Icon>edit</Icon>Chỉnh sửa phòng &amp; sức chứa</button></div>}
+      {error && <div className="dash-alert" role="alert"><Icon>error</Icon><span>{error}</span><button type="button" onClick={() => setRefreshKey((value) => value + 1)}>Thử lại</button></div>}{detailError && !error && <div className="dash-alert dash-warning" role="status"><Icon>info</Icon><span>{detailError} {"S\u1ed1 ng\u01b0\u1eddi t\u1eeb API v\u1eabn hi\u1ec3n th\u1ecb ri\u00eang."}</span></div>}
       <section className="dash-metrics" aria-label="Thống kê thư viện"><Metric label="Sức chứa" value={capacity ? capacity.toLocaleString("vi-VN") : "—"} unit="chỗ" icon="chair_alt" tone="navy" note={campus === "cs1" ? "B301A Lầu 1, Lầu 2 & Chuyên đề" : "Không gian tự học Tòa K"} /><Metric label="Đang có mặt" value={present == null ? "—" : present.toLocaleString("vi-VN")} unit="sinh viên" icon="groups" tone="blue" note={usingDemo ? "AI đếm trực tiếp • dữ liệu mẫu" : cameraDisconnected ? "Camera ngắt kết nối • số cuối cùng từ API" : occupancy?.dataStatus === "stale" ? "Dữ liệu API đã cũ" : "Dữ liệu API cập nhật mỗi 30 giây"} /><Metric label="Còn trống" value={available != null ? available.toLocaleString("vi-VN") : "—"} unit="chỗ trống" icon="event_seat" tone="green" note="Sẵn sàng đón tiếp" /><Metric label="Mật độ trung bình" value={density == null ? "—" : `${density}%`} unit="" icon="speed" tone="navy" progress={density} /></section>
       {isStaff && <section className="dash-metrics" aria-label="Operational statistics" data-testid="dashboard-operations">
         <Metric label="Bookings" value={dashboardSummary?.booking_count?.toLocaleString("vi-VN") ?? "—"} unit="" icon="event" tone="navy" note="Last 7 days" />
@@ -188,7 +206,9 @@ export default function DashboardPage() {
       <aside className="dash-right-column"><section className="dash-panel dash-upcoming"><header className="dash-panel-heading"><div><Icon>event_available</Icon><h2>{isLibrarian ? "Quản lý phòng được đặt" : "Lịch đặt phòng sắp tới"}</h2></div><span className="dash-confirmed">{user ? "Tài khoản đã kết nối" : "Cần đăng nhập"}</span></header>{isLibrarian ? <div className="dash-booking-empty"><Icon>event_note</Icon><strong>Theo dõi và xử lý lượt đặt</strong><p>Xem danh sách đặt phòng trên toàn cơ sở, lọc theo ngày và trạng thái, hoặc hủy lượt chưa check-in.</p><Link to="/librarian/bookings" className="dash-primary-link">Mở quản lý lượt đặt</Link></div> : user ? <UpcomingBookings key={user.id ?? user.email} /> : <div className="dash-booking-empty"><Icon>account_circle</Icon><strong>Đăng nhập để xem lịch đặt</strong><p>Lịch đặt và mã check-in sẽ hiển thị tại đây.</p><Link to="/login" state={{ from: { pathname: "/dashboard" } }} className="dash-primary-link">Đăng nhập bằng OTP</Link></div>}{!isLibrarian && <Link to="/my-bookings" className="dash-secondary-link">Mở lịch đặt của tôi <Icon>arrow_forward</Icon></Link>}</section>
       <section id="notices" className="dash-panel dash-notices"><header className="dash-panel-heading"><div><Icon>campaign</Icon><h2>Thông báo thư viện</h2></div><span>Hôm nay</span></header>{NOTICES.map((notice) => <article className={`dash-notice ${notice.tone}`} key={notice.title}><strong>{notice.title}</strong><p>{notice.body}</p></article>)}</section></aside></div>
       <footer className="dash-footer">UTH-SeatSense · {occupancy?.location || "Thư viện UTH"} · {isMockEnabled() ? "Dữ liệu minh họa" : "Dữ liệu từ Backend API"}</footer>
-    </main></div></div>;
+    </main></div>
+    {isStaff && roomManagerOpen && <RoomManagementDialog onClose={() => setRoomManagerOpen(false)} onSaved={() => { setSelectedRoom(null); setRefreshKey((value) => value + 1); }} />}
+    </div>;
 }
 
 

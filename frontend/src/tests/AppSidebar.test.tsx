@@ -34,6 +34,9 @@ describe("shared sidebar", () => {
       screen.queryByRole("link", { name: "Check-in & vé điện tử" }),
     ).toBeNull();
     expect(
+      screen.queryByRole("link", { name: "Hỗ trợ & Hướng dẫn" }),
+    ).toBeNull();
+    expect(
       screen
         .getByRole("link", { name: "Cài đặt tài khoản" })
         .getAttribute("href"),
@@ -59,10 +62,47 @@ describe("shared sidebar", () => {
         .getByRole("link", { name: "Check-in thủ công" })
         .getAttribute("href"),
     ).toBe("/librarian/checkin");
-    expect(screen.getByRole("link", { name: "Thống kê & báo cáo" }).getAttribute("href")).toBe("/librarian/reports");
-    expect(screen.getByRole("link", { name: "Phòng & sức chứa" }).getAttribute("href")).toBe("/admin/rooms");
+    expect(
+      screen
+        .getByRole("link", { name: "Thống kê & báo cáo" })
+        .getAttribute("href"),
+    ).toBe("/librarian/reports");
+    expect(screen.queryByRole("link", { name: "Phòng & sức chứa" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Đặt phòng học" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Lịch đặt" })).toBeNull();
+  });
+
+  it("toggles the menu and closes it after choosing a link", () => {
+    vi.mocked(useAuth, { partial: true }).mockReturnValue({
+      user: {
+        id: 1,
+        email: "student@ut.edu.vn",
+        display_name: "Student",
+        role: "student",
+      },
+    });
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AppSidebar />
+      </MemoryRouter>,
+    );
+
+    const menuButton = screen.getByRole("button", { name: "Mở menu" });
+    expect(menuButton.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(menuButton);
+    expect(
+      screen
+        .getByRole("button", { name: "Đóng menu" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("link", { name: "Đặt phòng học" }));
+    expect(
+      screen
+        .getByRole("button", { name: "Mở menu" })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
   });
 
   it("signs out and opens login", async () => {

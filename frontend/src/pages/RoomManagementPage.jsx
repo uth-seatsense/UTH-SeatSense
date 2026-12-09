@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { createRoom, getRooms, updateRoom } from "../services/api.js";
 
 const EMPTY_ROOM = {
   code: "", name: "", room_type: "free_area", capacity: "",
   campus_code: "CS1", status: "active",
 };
+const MAX_ROOM_CAPACITY = 15;
 const STATUS = { active: "Đang hoạt động", maintenance: "Bảo trì", closed: "Đóng cửa" };
 
 function Icon({ children }) {
   return <span className="material-symbols-outlined" aria-hidden="true">{children}</span>;
 }
 
-export default function RoomManagementPage() {
+export default function RoomManagementPage({ onSaved, onBusyChange }) {
+  const [searchParams] = useSearchParams();
+  const requestedRoomId = searchParams.get("roomId");
   const [rooms, setRooms] = useState([]);
   const [roomId, setRoomId] = useState("");
   const [form, setForm] = useState(EMPTY_ROOM);
@@ -30,15 +34,30 @@ export default function RoomManagementPage() {
   const campuses = [...new Set(["CS1", "CS3", ...rooms.map((room) => room.campus_code)])];
 
   useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+
+  useEffect(() => {
     const controller = new AbortController();
     getRooms({ signal: controller.signal })
-      .then((items) => { if (!controller.signal.aborted) setRooms(items); })
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setRooms(items);
+        const requested = items.find((room) => String(room.id) === requestedRoomId);
+        if (requested) {
+          setRoomId(String(requested.id));
+          setForm({ ...requested, status: requested.status ?? "active" });
+          setEditing(true);
+          setReviewing(false);
+          setError("");
+        }
+      })
       .catch((err) => {
         if (!controller.signal.aborted) setLoadError(err.message || "Không tải được danh sách phòng.");
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [retry]);
+  }, [retry, requestedRoomId]);
 
   useEffect(() => {
     if (editing) editorRef.current?.focus();
@@ -56,6 +75,16 @@ export default function RoomManagementPage() {
     setForm(room ? { ...room, status: room.status ?? "active" } : { ...EMPTY_ROOM });
     setEditing(true);
     setReviewing(false);
+    setError("");
+    setNotice("");
+  }
+
+  function requestRoomClose(room, trigger) {
+    returnFocus.current = trigger;
+    setRoomId(String(room.id));
+    setForm({ ...room, status: "closed" });
+    setEditing(true);
+    setReviewing(true);
     setError("");
     setNotice("");
   }
@@ -85,13 +114,19 @@ export default function RoomManagementPage() {
           ...payload, code: form.code.trim(),
           room_type: form.room_type, campus_code: form.campus_code,
         });
-      setRooms((current) => [...current.filter((item) => item.id !== room.id), room]);
+      setRooms((current) => [
+        ...current.filter((item) => item.id !== room.id),
+        ...(room.status === "closed" ? [] : [room]),
+      ]);
       setRoomId(String(room.id));
       setForm({ ...room, status: room.status ?? "active" });
       setReviewing(false);
-      setNotice(`Đã lưu phòng ${room.code}. Thay đổi được ghi vào nhật ký.`);
+      setNotice(room.status === "closed"
+        ? `Đã ngừng sử dụng phòng ${room.code}. Lịch sử được giữ lại.`
+        : `Đã lưu phòng ${room.code}. Thay đổi được ghi vào nhật ký.`);
       setEditing(false);
       returnFocus.current?.focus();
+      onSaved?.();
     } catch (err) {
       setError(err.message || "Không lưu được phòng. Vui lòng thử lại.");
     } finally {
@@ -101,6 +136,12 @@ export default function RoomManagementPage() {
 
   function submit(event) {
     event.preventDefault();
+    const capacity = Number(form.capacity);
+    if (capacity > MAX_ROOM_CAPACITY &&
+      (!original || capacity !== Number(original.capacity))) {
+      setError(`Sức chứa mỗi phòng không được vượt quá ${MAX_ROOM_CAPACITY} chỗ.`);
+      return;
+    }
     if (original && (Number(form.capacity) !== Number(original.capacity) || form.status !== (original.status ?? "active"))) {
       setReviewing(true);
       setError("");
@@ -113,7 +154,7 @@ export default function RoomManagementPage() {
     <main className="feature-page admin-rooms-page">
       <header className="feature-heading admin-page-heading">
         <div>
-          <p className="eyebrow">QUẢN TRỊ / KHÔNG GIAN HỌC TẬP</p>
+          <p className="eyebrow">THỦ THƯ / KHÔNG GIAN HỌC TẬP</p>
           <h1>Phòng & sức chứa</h1>
           <p>Xem từng cơ sở. Chọn phòng. Điều chỉnh khi cần.</p>
         </div>
@@ -133,9 +174,9 @@ export default function RoomManagementPage() {
         <section className="admin-room-directory" aria-labelledby="admin-room-list-title">
           <div className="admin-directory-heading">
             <div><h2 id="admin-room-list-title">Danh sách không gian</h2><p>Thông tin phòng và sức chứa, không phải số người đang có mặt.</p></div>
-            <button className="button button--quiet" type="button" disabled={loading || busy || editing} onClick={() => {
+            <button className="button button--quiet" type="button" aria-label="Tải lại danh sách phòng" title="Tải lại danh sách phòng" disabled={loading || busy || editing} onClick={() => {
               setLoading(true); setLoadError(""); setNotice(""); setRetry((value) => value + 1);
-            }}><Icon>refresh</Icon>Tải lại</button>
+            }}><Icon>refresh</Icon></button>
           </div>
           {loading ? <p className="admin-empty-state" role="status">Đang tải danh sách phòng…</p> : !loadError && campuses.map((campus) => {
             const campusRooms = rooms.filter((room) => room.campus_code === campus);
@@ -146,7 +187,7 @@ export default function RoomManagementPage() {
                   <div className="admin-room-card-top"><span className="admin-room-code">{room.code}</span><span className={`admin-room-state state-${room.status ?? "active"}`}>{STATUS[room.status ?? "active"] ?? room.status}</span></div>
                   <h4>{room.name}</h4>
                   <p>{room.room_type === "topic_room" ? "Phòng chuyên đề · Có đặt trước" : "Khu tự học · Không gian chung"}</p>
-                  <div className="admin-room-card-footer"><span><Icon>event_seat</Icon><strong>{room.capacity}</strong> chỗ</span><button className="button button--quiet" type="button" disabled={busy} aria-label={`Chỉnh sửa ${room.code} · ${room.name}`} onClick={(event) => chooseRoom(String(room.id), event.currentTarget)}><Icon>edit</Icon>Chỉnh sửa</button></div>
+                  <div className="admin-room-card-footer"><span><Icon>event_seat</Icon><strong>{room.capacity}</strong> chỗ</span><div className="admin-room-card-actions"><button className="button button--quiet" type="button" disabled={busy} aria-label={`Chỉnh sửa ${room.code} · ${room.name}`} onClick={(event) => chooseRoom(String(room.id), event.currentTarget)}><Icon>edit</Icon>Chỉnh sửa</button><button className="button button--quiet" type="button" disabled={busy} aria-label={`Ngừng sử dụng ${room.code} · ${room.name}`} onClick={(event) => requestRoomClose(room, event.currentTarget)}><Icon>block</Icon>Ngừng sử dụng</button></div></div>
                 </article>)}
               </div>
               {!campusRooms.length && <p className="admin-empty-state">Chưa có phòng hoạt động trong danh sách cơ sở này.</p>}
@@ -162,7 +203,7 @@ export default function RoomManagementPage() {
             <fieldset className="admin-editor-fields" disabled={busy || reviewing}>
               <label className="form-field"><span>Mã phòng</span><input required pattern={".*\\S.*"} maxLength={50} value={form.code} disabled={Boolean(roomId)} onChange={(event) => field("code", event.target.value)} /></label>
               <label className="form-field"><span>Tên phòng</span><input required pattern={".*\\S.*"} maxLength={150} value={form.name} onChange={(event) => field("name", event.target.value)} /></label>
-              <label className="form-field"><span>Sức chứa</span><input aria-label="Sức chứa" aria-describedby="room-capacity-help" type="number" min={1} max={2147483647} step={1} required value={form.capacity} onChange={(event) => field("capacity", event.target.value)} /><small id="room-capacity-help">Tổng số chỗ của phòng, không phải số người hiện tại.</small></label>
+              <label className="form-field"><span>Sức chứa</span><input aria-label="Sức chứa" aria-describedby="room-capacity-help" type="number" min={1} max={Math.max(MAX_ROOM_CAPACITY, Number(original?.capacity) || 0)} step={1} required value={form.capacity} onChange={(event) => field("capacity", event.target.value)} /><small id="room-capacity-help">Tối đa {MAX_ROOM_CAPACITY} chỗ mỗi phòng.</small></label>
               <div className="admin-editor-pair">
                 <label className="form-field"><span>Cơ sở</span><select value={form.campus_code} disabled={Boolean(roomId)} onChange={(event) => field("campus_code", event.target.value)}><option value="CS1">Cơ sở 1</option><option value="CS3">Cơ sở 3</option></select></label>
                 <label className="form-field"><span>Loại phòng</span><select value={form.room_type} disabled={Boolean(roomId)} onChange={(event) => field("room_type", event.target.value)}><option value="free_area">Khu tự học</option><option value="topic_room">Phòng chuyên đề</option></select></label>
@@ -179,7 +220,7 @@ export default function RoomManagementPage() {
               {Number(form.capacity) !== Number(original?.capacity) && <div><dt>Sức chứa</dt><dd>{original?.capacity} → <strong>{form.capacity} chỗ</strong></dd></div>}
               {form.status !== (original?.status ?? "active") && <div><dt>Trạng thái</dt><dd>{STATUS[original?.status ?? "active"]} → <strong>{STATUS[form.status]}</strong></dd></div>}
             </dl>
-            {form.status !== "active" && <p>Phòng bảo trì hoặc đóng cửa sẽ không nằm trong danh sách phòng hoạt động sau khi tải lại.</p>}
+            {form.status === "closed" ? <p>Phòng sẽ bị ẩn khỏi danh sách hoạt động; lịch sử đặt và nhật ký vẫn được giữ lại.</p> : form.status === "maintenance" && <p>Phòng bảo trì sẽ không nằm trong danh sách phòng hoạt động sau khi tải lại.</p>}
             <div className="admin-review-actions"><button className="button button--quiet" type="button" disabled={busy} onClick={() => { setReviewing(false); setError(""); editorRef.current?.focus(); }}>Quay lại sửa</button><button className="button button--primary" type="button" disabled={busy} onClick={saveRoom}>{busy ? "Đang lưu…" : "Xác nhận lưu"}</button></div>
           </section>}
         </section> : <aside className="admin-room-help">

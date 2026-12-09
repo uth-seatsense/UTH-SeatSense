@@ -8,10 +8,14 @@ export default function AppSidebar() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const isStaff = isStaffRole(user?.role);
 
   return (
-    <aside className="uth-sidebar" aria-label="Menu UTH-SeatSense">
+    <aside
+      className={`uth-sidebar${menuOpen ? " is-open" : ""}`}
+      aria-label="Menu UTH-SeatSense"
+    >
       <Link className="uth-sidebar-brand" to="/dashboard">
         <span className="uth-sidebar-logo">
           <span className="material-symbols-outlined" aria-hidden="true">
@@ -20,116 +24,117 @@ export default function AppSidebar() {
         </span>
         <span>
           <strong>UTH-SeatSense</strong>
-          <small>Đại học Giao thông Vận tải TP.HCM</small>
+          <small>Trường Đại học Giao thông Vận tải TP.HCM</small>
         </span>
       </Link>
-      <nav className="uth-sidebar-nav" aria-label="Điều hướng chính">
-        <NavLink to="/dashboard" end>
-          <span className="material-symbols-outlined" aria-hidden="true">
-            dashboard
-          </span>
-          Tổng quan
-        </NavLink>
-        {!isStaff && <><NavLink to="/booking" end>
-          <span className="material-symbols-outlined" aria-hidden="true">
-            meeting_room
-          </span>
-          Đặt phòng học
-        </NavLink>
-        <NavLink to="/my-bookings" end>
-          <span className="material-symbols-outlined" aria-hidden="true">
-            history
-          </span>
-          Lịch đặt
-        </NavLink></>}
-        {isStaff && (
-          <>
-            <NavLink to="/librarian/bookings">
-              <span className="material-symbols-outlined" aria-hidden="true">
-                event_note
-              </span>
-              Lượt đặt phòng
-            </NavLink>
-            <NavLink to="/librarian/checkin">
-              <span className="material-symbols-outlined" aria-hidden="true">
-                how_to_reg
-              </span>
-              Check-in thủ công
-            </NavLink>
-            <NavLink to="/librarian/audit-logs">
-              <span className="material-symbols-outlined" aria-hidden="true">history</span>
-              Lịch sử thay đổi
-            </NavLink>
-            <NavLink to="/librarian/reports">
-              <span className="material-symbols-outlined" aria-hidden="true">bar_chart</span>
-              Thống kê & báo cáo
-            </NavLink>
-          </>
-        )}
-        {isStaff && (
-          <NavLink to="/admin/rooms">
-            <span className="material-symbols-outlined" aria-hidden="true">meeting_room</span>
-            Phòng & sức chứa
+      <button
+        className="uth-sidebar-menu-toggle"
+        type="button"
+        aria-label={menuOpen ? "Đóng menu" : "Mở menu"}
+        aria-expanded={menuOpen}
+        aria-controls="uth-sidebar-menu"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          {menuOpen ? "close" : "menu"}
+        </span>
+      </button>
+      <div
+        className="uth-sidebar-content"
+        id="uth-sidebar-menu"
+        onClick={() => setMenuOpen(false)}
+      >
+        <nav className="uth-sidebar-nav" aria-label="Điều hướng chính">
+          <NavLink to="/dashboard" end>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              dashboard
+            </span>
+            Tổng quan
           </NavLink>
-        )}
-      </nav>
-      <div className="uth-sidebar-bottom">
-        <Link
-          to="/dashboard#notices"
-          onClick={() =>
-            document
-              .getElementById("notices")
-              ?.scrollIntoView({ behavior: "smooth" })
-          }
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            help
-          </span>
-          Hỗ trợ & Hướng dẫn
-        </Link>
-        <NavLink
-          to="/profile#account-settings"
-          onClick={() =>
-            document
-              .getElementById("account-settings")
-              ?.scrollIntoView({ behavior: "smooth" })
-          }
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            settings
-          </span>
-          Cài đặt tài khoản
-        </NavLink>
-        {user ? (
-          <button
-            type="button"
-            className="uth-sidebar-logout"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await signOut();
-              } catch {
-                // AuthContext clears the local session even if the server is unavailable.
-              } finally {
-                navigate("/login", { replace: true });
-                setBusy(false);
-              }
-            }}
+          {!isStaff && (
+            <>
+              <NavLink to="/booking" end>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  meeting_room
+                </span>
+                Đặt phòng học
+              </NavLink>
+              <NavLink to="/my-bookings" end>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  history
+                </span>
+                Lịch đặt
+              </NavLink>
+            </>
+          )}
+          {isStaff && (
+            <>
+              <NavLink to="/librarian/bookings">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  event_note
+                </span>
+                Lượt đặt phòng
+              </NavLink>
+              <NavLink to="/librarian/checkin">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  how_to_reg
+                </span>
+                Check-in thủ công
+              </NavLink>
+              <NavLink to="/librarian/reports">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  bar_chart
+                </span>
+                Thống kê & báo cáo
+              </NavLink>
+            </>
+          )}
+        </nav>
+        <div className="uth-sidebar-bottom">
+          <NavLink
+            to="/profile#account-settings"
+            onClick={() =>
+              document
+                .getElementById("account-settings")
+                ?.scrollIntoView({ behavior: "smooth" })
+            }
           >
             <span className="material-symbols-outlined" aria-hidden="true">
-              logout
+              settings
             </span>
-            {busy ? "Đang đăng xuất..." : "Đăng xuất"}
-          </button>
-        ) : (
-          <Link to="/login">
-            <span className="material-symbols-outlined" aria-hidden="true">
-              login
-            </span>
-            Đăng nhập
-          </Link>
-        )}
+            Cài đặt tài khoản
+          </NavLink>
+          {user ? (
+            <button
+              type="button"
+              className="uth-sidebar-logout"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await signOut();
+                } catch {
+                  // AuthContext clears the local session even if the server is unavailable.
+                } finally {
+                  navigate("/login", { replace: true });
+                  setBusy(false);
+                }
+              }}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                logout
+              </span>
+              {busy ? "Đang đăng xuất..." : "Đăng xuất"}
+            </button>
+          ) : (
+            <Link to="/login">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                login
+              </span>
+              Đăng nhập
+            </Link>
+          )}
+        </div>
       </div>
     </aside>
   );

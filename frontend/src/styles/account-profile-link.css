@@ -8,7 +8,7 @@
   border-radius: 8px;
 }
 .account-profile-link:hover {
-  color: #008b80;
+  color: var(--action);
 }
 .account-profile-link__avatar {
   display: grid;
@@ -34,7 +34,7 @@
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #717784;
+  color: var(--muted);
   font-size: 12px;
 }
 @media (max-width: 760px) {

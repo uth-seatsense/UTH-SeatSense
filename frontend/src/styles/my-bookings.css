@@ -1,14 +1,14 @@
 ﻿.mb-shell {
-  --mb-teal: #006f65;
-  --mb-ink: #1c2928;
-  --mb-muted: #6d7e7c;
-  --mb-line: #d0dcd9;
-  --mb-bg: #f4f8f6;
+  --mb-teal: var(--action);
+  --mb-ink: var(--text);
+  --mb-muted: var(--muted);
+  --mb-line: var(--outline);
+  --mb-bg: var(--surface);
   display: flex;
   min-height: 100vh;
   background: var(--mb-bg);
   color: var(--mb-ink);
-  font-family: "Be Vietnam Pro", "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
 }
 .mb-shell * {
@@ -87,13 +87,13 @@
   align-items: center;
   gap: 13px;
   padding: 15px 12px;
-  color: #73807e;
+  color: var(--muted);
   font-size: 16px;
   border-radius: 8px;
 }
 .mb-sidebar nav a[aria-current] {
   background: #eaf1ee;
-  color: #4b7c74;
+  color: var(--muted);
   border-left: 4px solid #6a8e86;
   font-weight: 700;
 }
@@ -120,7 +120,7 @@
   align-items: center;
   gap: 16px;
   padding: 12px 26px;
-  background: #fff;
+  background: var(--surface-card);
   border-bottom: 1px solid var(--mb-line);
 }
 .mb-search {
@@ -150,7 +150,7 @@
   border: 1px solid var(--mb-line);
   border-radius: 9px;
   padding: 10px 14px;
-  color: #4e7971 !important;
+  color: var(--muted) !important;
   font-weight: 600;
 }
 .mb-checkin {
@@ -201,7 +201,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.5px;
-  color: #5e8178;
+  color: var(--muted);
   margin: 0 0 12px;
 }
 .mb-heading h1 {
@@ -218,7 +218,7 @@
 }
 .mb-live {
   font-size: 11px;
-  color: #4d766c;
+  color: var(--muted);
   white-space: nowrap;
   display: flex;
   align-items: center;
@@ -246,7 +246,7 @@
 .mb-ticket,
 .mb-panel {
   border: 1px solid #c6d5cf;
-  background: #fff;
+  background: var(--surface-card);
   border-radius: 13px;
   box-shadow: 0 2px 3px #173d2710;
   overflow: hidden;
@@ -294,7 +294,7 @@
 .mb-ticket-status small {
   font-size: 10px;
   font-weight: 500;
-  color: #788e84;
+  color: var(--muted);
 }
 .mb-ticket-details {
   padding: 27px 24px 20px;
@@ -308,7 +308,7 @@
   display: flex;
   gap: 5px;
   font-size: 13px;
-  color: #66746f;
+  color: var(--muted);
   line-height: 1.7;
   margin: 0 0 18px;
 }
@@ -332,7 +332,7 @@
 }
 .mb-session small {
   font-size: 11px;
-  color: #7d8d85;
+  color: var(--muted);
   margin-bottom: 6px;
 }
 .mb-session strong {
@@ -342,7 +342,7 @@
 .mb-session span {
   font-size: 11px;
   margin-top: 3px;
-  color: #687e73;
+  color: var(--muted);
 }
 .mb-ticket-perforation {
   position: relative;
@@ -393,7 +393,7 @@
   align-items: center;
   gap: 6px;
   font-size: 10px;
-  color: #7e8e87;
+  color: var(--muted);
   margin-top: 9px;
 }
 .mb-qr-panel > small .material-symbols-outlined {
@@ -405,12 +405,12 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: #83958b;
+  color: var(--muted);
   gap: 12px;
 }
 .mb-qr-unavailable > .material-symbols-outlined {
   font-size: 64px;
-  color: #a9bdb2;
+  color: var(--muted);
 }
 .mb-qr-unavailable p {
   font-size: 12px;
@@ -436,7 +436,7 @@
 .mb-scan-window small {
   display: block;
   font-size: 10px;
-  color: #6a8a7a;
+  color: var(--muted);
 }
 .mb-ticket-actions {
   margin-top: 24px;
@@ -451,7 +451,7 @@
   width: 100%;
   padding: 12px;
   border: 1px solid #d6504e;
-  background: #fff;
+  background: var(--surface-card);
   border-radius: 8px;
   color: #c33e3b;
   font-weight: 650 !important;
@@ -461,7 +461,7 @@
 }
 .mb-ticket-actions > p {
   font-size: 11px;
-  color: #809087;
+  color: var(--muted);
   line-height: 1.8;
   text-align: center;
   margin: 12px 0 0;
@@ -472,7 +472,7 @@
   background: #eff5f1;
   padding: 16px 20px;
   border-top: 1px solid var(--mb-line);
-  color: #61756b;
+  color: var(--muted);
 }
 .mb-ticket-footer .material-symbols-outlined {
   color: var(--mb-teal);
@@ -516,7 +516,7 @@
   margin-left: auto;
   border: 1px solid var(--mb-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface-card);
   color: var(--mb-teal);
   padding: 7px;
   display: grid;
@@ -531,7 +531,7 @@
 .mb-tabs button {
   border: 0;
   background: none;
-  color: #6d7b75;
+  color: var(--muted);
   padding: 9px 10px;
   border-radius: 8px;
   font-size: 11px;
@@ -556,7 +556,7 @@
   align-items: center;
   gap: 12px;
   padding: 15px 13px;
-  background: #fff;
+  background: var(--surface-card);
   border: 1px solid #dbe4df;
   border-radius: 10px;
   text-align: left;
@@ -573,7 +573,7 @@
   display: grid;
   place-items: center;
   background: #eaf1ec;
-  color: #5a8070;
+  color: var(--muted);
   border-radius: 8px;
   flex-shrink: 0;
 }
@@ -592,12 +592,12 @@
 }
 .mb-booking-summary > span {
   font-size: 10px;
-  color: #728279;
+  color: var(--muted);
   line-height: 1.6;
 }
 .mb-booking-summary small {
   font-size: 9px;
-  color: #90a096;
+  color: var(--muted);
   letter-spacing: 0.4px;
 }
 .mb-badge {
@@ -607,7 +607,7 @@
   padding: 6px 9px;
   white-space: nowrap;
   background: #eef2ef;
-  color: #78847d;
+  color: var(--muted);
 }
 .mb-status-booked {
   color: #00776b;
@@ -618,7 +618,7 @@
 }
 .mb-badge.mb-status-checked_in {
   background: #e7efdf;
-  color: #68804e;
+  color: var(--muted);
 }
 .mb-badge.mb-status-no_show {
   background: #fbede6;
@@ -626,7 +626,7 @@
 }
 .mb-badge.mb-status-cancelled {
   background: #f0efed;
-  color: #8b8982;
+  color: var(--muted);
 }
 .mb-list-footer {
   display: flex;
@@ -637,7 +637,7 @@
   padding-top: 16px;
   border-top: 1px solid var(--mb-line);
   font-size: 10px;
-  color: #819086;
+  color: var(--muted);
 }
 .mb-list-footer a {
   display: flex;
@@ -675,7 +675,7 @@
   position: absolute;
   top: 17px;
   left: 12px;
-  color: #5b8870;
+  color: var(--muted);
   font-size: 19px;
 }
 .mb-policy-grid h3 {
@@ -685,7 +685,7 @@
 }
 .mb-policy-grid p {
   font-size: 11px;
-  color: #758477;
+  color: var(--muted);
   line-height: 1.85;
   margin: 0;
 }
@@ -710,7 +710,7 @@
   justify-content: center;
   align-items: center;
   gap: 9px;
-  color: #99aaa0;
+  color: var(--muted);
   font-size: 11px;
   padding: 12px;
 }
@@ -724,7 +724,7 @@
   gap: 20px;
   border-top: 1px solid var(--mb-line);
   padding: 23px 26px;
-  color: #8a9990;
+  color: var(--muted);
   font-size: 10px;
 }
 .mb-site-footer a {
@@ -738,7 +738,7 @@
 .mb-empty {
   padding: 40px 20px;
   text-align: center;
-  color: #7c9084;
+  color: var(--muted);
   line-height: 1.8;
 }
 .mb-empty h2 {
@@ -773,7 +773,7 @@
 }
 .mb-error button {
   margin-left: 10px;
-  background: white;
+  background: var(--surface-card);
   border: 1px solid currentColor;
   border-radius: 5px;
   color: inherit;
@@ -794,7 +794,7 @@
   max-width: 430px;
   padding: 28px;
   border-radius: 16px;
-  background: white;
+  background: var(--surface-card);
   box-shadow: 0 20px 80px #12352733;
 }
 .mb-modal > .material-symbols-outlined {
@@ -807,7 +807,7 @@
 .mb-modal p {
   font-size: 13px;
   line-height: 1.8;
-  color: #718074;
+  color: var(--muted);
 }
 .mb-modal > div {
   display: flex;
@@ -819,7 +819,7 @@
   padding: 11px;
   border-radius: 8px;
   border: 1px solid var(--mb-line);
-  background: white;
+  background: var(--surface-card);
 }
 .mb-modal > div > .mb-cancel {
   border-color: #d6504e;
@@ -1206,7 +1206,7 @@
 .mb-manual-checkin {
   margin: 16px 0;
   padding: 16px;
-  border: 1px solid var(--border, #d1d5e1);
+  border: 1px solid var(--border, var(--outline));
   border-radius: 12px;
   min-width: 0;
 }
@@ -1220,7 +1220,7 @@
   width: 100%;
   min-width: 0;
   padding: 10px;
-  border: 1px solid var(--border, #d1d5e1);
+  border: 1px solid var(--border, var(--outline));
   border-radius: 8px;
   color: inherit;
   background: transparent;

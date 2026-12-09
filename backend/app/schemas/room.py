@@ -8,7 +8,7 @@ RoomStatus = Literal["active", "maintenance", "closed"]
 RoomName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)
 ]
-RoomCapacity = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
+RoomCapacity = Annotated[int, Field(strict=True, gt=0, le=15)]
 
 
 class RoomCreate(BaseModel):

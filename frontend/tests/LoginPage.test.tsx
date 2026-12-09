@@ -69,7 +69,7 @@ describe("LoginPage OTP flow", () => {
     expect(screen.getByRole("heading", { name: "Đăng nhập UTH-SeatSense" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Đăng nhập UTH-SeatSense" })).toBeTruthy();
     expect(screen.getByText("CỔNG THƯ VIỆN UTH")).toBeTruthy();
-    expect(screen.getByText("Dành cho sinh viên, thủ thư và quản trị viên.")).toBeTruthy();
+    expect(screen.getByText("Dành cho sinh viên và thủ thư.")).toBeTruthy();
     expect(screen.getByText(/Hệ thống tự xác định quyền/)).toBeTruthy();
     expect(screen.queryByText("Đăng nhập sinh viên")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();

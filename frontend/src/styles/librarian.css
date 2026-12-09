@@ -1,11 +1,11 @@
 .librarian-shell {
-  --staff-text: #171d1b;
-  --staff-muted: #52665f;
-  --staff-soft: #e9f5ef;
+  --staff-text: var(--text);
+  --staff-muted: var(--muted);
+  --staff-soft: var(--surface-container);
   min-height: 100vh;
   color: var(--staff-text);
   background: radial-gradient(ellipse at top right, var(--staff-soft), transparent 60%), var(--surface);
-  font-family: "Be Vietnam Pro", "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
 }
 :root[data-theme="dark"] .librarian-shell {
   --staff-text: #e1eeea;
@@ -26,15 +26,15 @@
 .librarian-toolbar .eyebrow { font-size: 12px; letter-spacing: .08em; color: var(--staff-muted); }
 .librarian-toolbar strong { font-size: 16px; }
 .librarian-shell .feature-page {
-  width: min(1280px, calc(100% - 64px));
+  width: calc(100% - 48px);
   margin: 0 auto;
   padding: 36px 0 48px;
 }
-.librarian-shell .feature-heading { margin-bottom: 28px; }
+.librarian-shell .feature-heading { margin-bottom: 20px; }
 .librarian-shell .feature-heading h1 { font-size: clamp(24px, 3vw, 32px); color: var(--staff-text); }
 .librarian-shell .feature-heading p,
 .librarian-shell .feature-panel > p { color: var(--staff-muted); line-height: 1.7; }
-.librarian-shell .feature-panel { padding: 24px; border-radius: 18px; box-shadow: none; }
+.librarian-shell .feature-panel { padding: 20px; border-radius: 18px; box-shadow: none; }
 .librarian-shell .counting-session-panel details > summary {
   display: flex;
   align-items: center;
@@ -51,12 +51,12 @@
 }
 .librarian-shell .counting-session-panel details > p { color: var(--staff-muted); line-height: 1.7; }
 .librarian-shell h2 { margin: 0 0 8px; font-size: 20px; }
-.librarian-workflow { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+.librarian-workflow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
 .librarian-workflow > :is(div,a) {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 24px;
+  padding: 16px 20px;
   border: 1px solid var(--outline);
   border-radius: 16px;
   background: var(--staff-soft);
@@ -66,15 +66,15 @@
 .librarian-workflow .material-symbols-outlined { font-size: 28px; color: var(--primary); }
 .librarian-workflow strong { font-size: 14px; }
 .librarian-workflow p { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--staff-muted); }
-.librarian-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.librarian-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .librarian-section-heading p { margin: 0; color: var(--staff-muted); font-size: 13px; }
-.librarian-shell .librarian-booking-filters { padding: 20px; border-radius: 12px; background: var(--surface); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.librarian-shell .librarian-booking-filters { padding: 14px 16px; margin-bottom: 14px; border-radius: 12px; background: var(--surface); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .librarian-shell :is(input,select,textarea) { min-height: 48px; font: inherit; }
 .librarian-shell .button { min-height: 44px; }
 .librarian-shell .librarian-booking-table-wrap { border: 1px solid var(--outline); border-radius: 12px; }
 .librarian-shell .librarian-booking-table { min-width: 820px; }
-.librarian-shell .librarian-booking-table th { padding: 16px; background: var(--surface); color: var(--staff-muted); white-space: nowrap; }
-.librarian-shell .librarian-booking-table td { padding: 20px 16px; border-color: var(--outline); }
+.librarian-shell .librarian-booking-table th { padding: 12px 16px; background: var(--surface); color: var(--staff-muted); white-space: nowrap; }
+.librarian-shell .librarian-booking-table td { padding: 14px 16px; border-color: var(--outline); }
 .librarian-shell .librarian-booking-table td small { color: var(--staff-muted); line-height: 1.6; }
 .librarian-shell .librarian-booking-table tbody tr:hover { background: var(--surface); }
 .librarian-shell :is(.librarian-booking-summary,.librarian-booking-pagination) { color: var(--staff-muted); font-size: 14px; }
@@ -94,7 +94,6 @@
 .librarian-checkin-guide ol { padding-left: 20px; display: grid; gap: 16px; margin: 24px 0; }
 .librarian-shell .audit-log-details { max-width: 400px; max-height: 280px; overflow: auto; margin: 8px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }
 .librarian-shell .audit-log-details li + li { margin-top: 4px; }
-.librarian-shell .uth-sidebar-brand small { font-size: 12px; }
 @media (min-width: 1200px) {
   .librarian-shell .librarian-booking-filters { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
 }

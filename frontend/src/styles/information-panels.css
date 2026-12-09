@@ -1,0 +1,139 @@
+/* Shared guidance panels, without recoloring error/success or occupancy states. */
+:is(:root, :root[data-theme]) :is(
+  .fp-policy,
+  .librarian-checkin-guide,
+  .booking-policy,
+  .mb-policy-grid article,
+  .dash-notice,
+  .notice-item,
+  .admin-scope-note,
+  .admin-help-note,
+  .reports-data-note,
+  .stale-warning--insufficient,
+  .stale-warning--stale,
+  .feedback--warning,
+  .dash-alert.dash-warning
+) {
+  background: var(--info-bg);
+  border: 1px solid var(--info-border);
+  border-inline-start: 3px solid var(--info-accent);
+  border-radius: 9px;
+  color: var(--info-text);
+}
+
+:is(:root, :root[data-theme]) :is(
+  .fp-policy,
+  .librarian-checkin-guide,
+  .booking-policy,
+  .mb-policy-grid article,
+  .dash-notice,
+  .notice-item,
+  .admin-scope-note,
+  .admin-help-note,
+  .reports-data-note,
+  .stale-warning--insufficient,
+  .stale-warning--stale,
+  .feedback--warning,
+  .dash-alert.dash-warning
+) :is(strong, h2, h3, p, li, small, span, a) {
+  color: inherit;
+}
+
+:is(:root, :root[data-theme]) :is(
+  .fp-policy,
+  .librarian-checkin-guide,
+  .booking-policy,
+  .mb-policy-grid article,
+  .admin-help-note,
+  .reports-data-note,
+  .dash-alert.dash-warning
+) .material-symbols-outlined {
+  color: var(--info-icon);
+}
+
+:is(:root, :root[data-theme]) :is(
+  .fp-policy,
+  .librarian-checkin-guide,
+  .booking-policy,
+  .mb-policy-grid article,
+  .dash-notice,
+  .notice-item,
+  .reports-data-note
+) :is(strong, h2, h3) {
+  color: var(--info-heading);
+}
+
+:is(:root, :root[data-theme]) .librarian-checkin-guide {
+  align-self: start;
+  padding: 28px;
+  border-radius: 16px;
+}
+
+:is(:root, :root[data-theme]) .librarian-checkin-guide > .material-symbols-outlined {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 18px;
+  place-items: center;
+  border: 1px solid var(--info-icon);
+  border-radius: 12px;
+  background: var(--info-icon-bg);
+  font-size: 26px;
+}
+
+:is(:root, :root[data-theme]) .librarian-checkin-guide > .eyebrow {
+  margin: 0 0 8px;
+  color: var(--info-heading);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+
+:is(:root, :root[data-theme]) .librarian-checkin-guide h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+:is(:root, :root[data-theme]) .librarian-checkin-guide ol {
+  counter-reset: checkin-step;
+  gap: 18px;
+  margin: 24px 0;
+  padding: 0;
+  list-style: none;
+}
+
+:is(:root, :root[data-theme]) .librarian-checkin-guide li {
+  position: relative;
+  min-height: 28px;
+  padding-left: 40px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+:is(:root, :root[data-theme]) .librarian-checkin-guide li::before {
+  counter-increment: checkin-step;
+  content: counter(checkin-step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--info-icon);
+  border-radius: 50%;
+  background: var(--info-icon-bg);
+  color: var(--info-icon);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+:is(:root, :root[data-theme]) .librarian-checkin-guide > p:last-child {
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--info-border);
+  font-size: 12px;
+  line-height: 1.8;
+}

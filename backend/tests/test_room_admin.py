@@ -35,7 +35,7 @@ PAYLOAD = {
 }
 PROTECTED = [
     ("POST", ROOMS, PAYLOAD),
-    ("PATCH", f"{ROOMS}/1", {"capacity": 20}),
+    ("PATCH", f"{ROOMS}/1", {"capacity": 15}),
     ("GET", AUDIT, None),
 ]
 
@@ -170,7 +170,7 @@ def test_disallowed_roles(api, method, path, body, token):
     "method,path,body,status",
     [
         ("POST", ROOMS, PAYLOAD, 201),
-        ("PATCH", f"{ROOMS}/1", {"capacity": 20}, 200),
+        ("PATCH", f"{ROOMS}/1", {"capacity": 15}, 200),
     ],
 )
 def test_librarian_accounts_can_manage_rooms(api, method, path, body, status):
@@ -187,7 +187,10 @@ def test_create_and_audit(api, room_type, campus_code):
     client, factory = api
     started = datetime.now(timezone.utc)
     response = client.post(
-        ROOMS, json={**PAYLOAD, "room_type": room_type, "campus_code": campus_code},
+        ROOMS, json={
+            **PAYLOAD, "capacity": 15,
+            "room_type": room_type, "campus_code": campus_code,
+        },
         headers=headers(),
     )
     assert response.status_code == 201, response.text
@@ -214,7 +217,8 @@ def test_create_and_audit(api, room_type, campus_code):
     ("room_type", "reading_room"), ("room_type", "other"),
     ("campus_code", "CS2"), ("campus_code", None),
     ("capacity", 0), ("capacity", -1), ("capacity", True),
-    ("capacity", 1.5), ("capacity", "12"), ("capacity", 2_147_483_648),
+    ("capacity", 1.5), ("capacity", "12"), ("capacity", 16),
+    ("capacity", 2_147_483_648),
     ("capacity", None), ("role", "librarian"), ("is_active", True),
 ])
 def test_invalid_create(api, field, value):
@@ -301,11 +305,11 @@ def test_unavailable_campus(api, missing):
 def test_update_is_partial_and_audited(api):
     client, factory = api
     response = client.patch(
-        f"{ROOMS}/1", headers=headers(), json={"name": " Renamed ", "capacity": 20}
+        f"{ROOMS}/1", headers=headers(), json={"name": " Renamed ", "capacity": 15}
     )
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["name"] == "Renamed" and result["capacity"] == 20
+    assert result["name"] == "Renamed" and result["capacity"] == 15
     assert result["code"] == "TOPIC-90"
     assert result["campus_code"] == "CS1" and result["room_type"] == "topic_room"
     with factory() as db:
@@ -318,7 +322,8 @@ def test_update_is_partial_and_audited(api):
 
 @pytest.mark.parametrize("payload", [
     {}, {"name": None}, {"capacity": None}, {"status": None}, {"name": " "},
-    {"capacity": 0}, {"capacity": True}, {"capacity": 2_147_483_648},
+    {"capacity": 0}, {"capacity": True}, {"capacity": 16},
+    {"capacity": 2_147_483_648},
     {"status": "inactive"}, {"code": "OTHER"}, {"room_type": "free_area"},
     {"campus_code": "CS3"}, {"is_active": False}, {"actor_id": 3},
 ])
@@ -406,7 +411,7 @@ def test_capacity_changes_only_future_calculations_not_saved_snapshots(api):
     before = client.get("/api/v1/occupancy/rooms/2/latest")
     assert before.status_code == 200, before.text
     assert before.json()["available_seats"] == 10
-    response = client.patch(f"{ROOMS}/2", headers=headers(), json={"capacity": 20})
+    response = client.patch(f"{ROOMS}/2", headers=headers(), json={"capacity": 15})
     assert response.status_code == 200, response.text
     after = client.get("/api/v1/occupancy/rooms/2/latest")
     assert after.status_code == 200, after.text
