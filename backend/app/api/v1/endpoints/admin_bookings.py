@@ -12,6 +12,7 @@ from app.models.user import User
 from app.schemas.booking import (
     AdminBookingCancelRead,
     AdminBookingCancelRequest,
+    AdminBookingCompleteRead,
     AdminBookingListResponse,
     AdminBookingRead,
 )
@@ -123,4 +124,30 @@ def cancel_booking_as_staff(
         cancelled_at=booking.updated_at,
         handled_by_user_id=user.user_id,
         reason=payload.reason,
+    )
+
+
+@router.post(
+    "/{booking_id}/complete",
+    response_model=AdminBookingCompleteRead,
+    summary="Complete a checked-in booking early as staff",
+)
+def complete_booking_as_staff(
+    booking_id: int = Path(gt=0),
+    user: User = Depends(require_roles("librarian")),
+    db: Session = Depends(get_db),
+) -> AdminBookingCompleteRead:
+    try:
+        booking = BookingService(settings).complete_by_staff(
+            db,
+            booking_id=booking_id,
+            actor_id=user.user_id,
+        )
+    except BookingError as error:
+        raise api_error(error.status_code, error.code, error.message) from None
+    return AdminBookingCompleteRead(
+        booking_id=booking.booking_id,
+        status="completed",
+        completed_at=booking.updated_at,
+        handled_by_user_id=user.user_id,
     )

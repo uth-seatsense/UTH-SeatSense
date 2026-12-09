@@ -2,10 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import LibrarianBookingsPage from "../pages/LibrarianBookingsPage.jsx";
-import { cancelAdminBooking, getAdminBookings } from "../services/api.js";
+import { cancelAdminBooking, completeAdminBooking, getAdminBookings } from "../services/api.js";
 
 vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: () => ({ user: { role: "librarian" } }) }));
-vi.mock("../services/api.js", () => ({ cancelAdminBooking: vi.fn(), getAdminBookings: vi.fn() }));
+vi.mock("../services/api.js", () => ({
+  cancelAdminBooking: vi.fn(),
+  completeAdminBooking: vi.fn(),
+  getAdminBookings: vi.fn(),
+}));
 
 const booking = {
   id: 42, room_name: "Phòng chuyên đề 1", room_code: "PCD1", campus_code: "CS1",
@@ -16,6 +20,7 @@ const booking = {
 beforeEach(() => {
   vi.mocked(getAdminBookings).mockResolvedValue({ items: [booking], total: 21 });
   vi.mocked(cancelAdminBooking).mockResolvedValue({ status: "cancelled" });
+  vi.mocked(completeAdminBooking).mockResolvedValue({ status: "completed" });
 });
 
 describe("staff booking integration", () => {
@@ -71,6 +76,20 @@ describe("staff booking integration", () => {
     await screen.findByText(/Đã hủy lượt đặt #42/);
     expect(cancelAdminBooking).toHaveBeenCalledWith(42, "Phòng cần bảo trì");
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(getAdminBookings).toHaveBeenCalledTimes(2);
+  });
+
+  it("allows staff to complete a checked-in booking early", async () => {
+    vi.mocked(getAdminBookings).mockResolvedValue({
+      items: [{ ...booking, status: "checked_in", participant_count: 8 }],
+      total: 1,
+    });
+    render(<MemoryRouter><LibrarianBookingsPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Trả phòng sớm" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Xác nhận trả phòng" }));
+    await screen.findByText(/Đã trả phòng sớm cho lượt đặt #42/);
+    expect(completeAdminBooking).toHaveBeenCalledWith(42);
     expect(getAdminBookings).toHaveBeenCalledTimes(2);
   });
 });

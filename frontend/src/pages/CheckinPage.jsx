@@ -1,84 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import QrScanner from "../components/QrScanner.tsx";
 import { checkIn } from "../services/api.js";
 import { parseCheckInQr } from "../services/checkin.js";
 
 export default function CheckinPage() {
-  const videoRef = useRef(null);
   const [qrValue, setQrValue] = useState("");
-  const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
 
-  useEffect(() => {
-    if (!scanning) return undefined;
-    let cancelled = false;
-    let stream;
-    let timer;
-    const video = videoRef.current;
-
-    async function startScanner() {
-      const BarcodeDetector = globalThis.BarcodeDetector;
-      if (!BarcodeDetector || !navigator.mediaDevices?.getUserMedia) {
-        setScanError(
-          "Trình duyệt chưa hỗ trợ quét QR bằng camera. Hãy dùng chức năng quét của điện thoại rồi dán nội dung mã vào ô bên dưới.",
-        );
-        setScanning(false);
-        return;
-      }
-
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        video.srcObject = stream;
-        await video.play();
-        const detector = new BarcodeDetector({ formats: ["qr_code"] });
-
-        async function detect() {
-          if (cancelled) return;
-          try {
-            const codes = await detector.detect(video);
-            if (codes.length > 0) {
-              setQrValue(codes[0].rawValue);
-              setScanError("");
-              setScanning(false);
-              return;
-            }
-            timer = window.setTimeout(detect, 350);
-          } catch (scanFailure) {
-            setScanError(`Không thể quét mã QR: ${scanFailure.message}`);
-            setScanning(false);
-          }
-        }
-        detect();
-      } catch (cameraError) {
-        setScanError(`Không mở được camera: ${cameraError.message}`);
-        setScanning(false);
-      }
-    }
-
-    startScanner();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      stream?.getTracks().forEach((track) => track.stop());
-      if (video) video.srcObject = null;
-    };
-  }, [scanning]);
-
-  async function submitCheckIn(event) {
-    event.preventDefault();
+  async function performCheckIn(rawValue) {
     setBusy(true);
     setError("");
     setResult(null);
     try {
-      const payload = parseCheckInQr(qrValue.trim());
+      const payload = parseCheckInQr(rawValue.trim());
       const checkedIn = await checkIn(payload);
       setResult(checkedIn);
       setQrValue("");
@@ -86,6 +22,19 @@ export default function CheckinPage() {
       setError(checkinError.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function submitCheckIn(event) {
+    event.preventDefault();
+    if (busy) return;
+    await performCheckIn(qrValue);
+  }
+
+  function handleQrScan(rawValue) {
+    setQrValue(rawValue);
+    if (!busy) {
+      void performCheckIn(rawValue);
     }
   }
 
@@ -102,32 +51,12 @@ export default function CheckinPage() {
       </header>
 
       <section className="feature-panel feature-form">
-        <button
-          className="button button--secondary"
-          disabled={scanning || busy}
-          onClick={() => {
-            setScanError("");
-            setScanning(true);
-          }}
-          type="button"
-        >
-          {scanning ? "Đang mở camera..." : "Quét bằng camera"}
-        </button>
-        {scanning && (
-          <video
-            aria-label="Khung hình quét mã QR"
-            autoPlay
-            className="qr-camera"
-            muted
-            playsInline
-            ref={videoRef}
-          />
-        )}
-        {scanError && (
-          <p className="feedback feedback--warning" role="status">
-            {scanError}
-          </p>
-        )}
+        <QrScanner
+          buttonLabel="Quét bằng camera"
+          disabled={busy}
+          helperText="Hệ thống sẽ tự động xác nhận check-in ngay khi đọc được mã QR hợp lệ."
+          onScan={handleQrScan}
+        />
         <form className="feature-form" onSubmit={submitCheckIn}>
           <label className="form-field">
             <span>Nội dung mã QR</span>

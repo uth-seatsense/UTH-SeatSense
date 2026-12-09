@@ -369,6 +369,54 @@ class BookingService:
         db.refresh(booking)
         return booking
 
+    def complete_by_staff(
+        self,
+        db: Session,
+        *,
+        booking_id: int,
+        actor_id: int,
+        now: datetime | None = None,
+    ) -> Booking:
+        current_time = _utc(now or datetime.now(timezone.utc))
+        booking = db.scalar(
+            select(Booking)
+            .where(Booking.booking_id == booking_id)
+            .with_for_update()
+        )
+        if booking is None:
+            raise BookingError("booking_not_found", "Booking does not exist", 404)
+        if booking.status != "checked_in":
+            raise BookingError(
+                "booking_not_checked_in",
+                "Only checked-in bookings can be completed early",
+                409,
+            )
+
+        previous_end_time = _utc(booking.end_time)
+        start_time = _utc(booking.start_time)
+        booking.status = "completed"
+        booking.updated_at = current_time
+        if start_time < current_time < previous_end_time:
+            booking.end_time = current_time
+
+        db.add(
+            AuditLog(
+                actor_id=actor_id,
+                action="staff_complete_booking",
+                entity_type="booking",
+                entity_id=booking.booking_id,
+                changes={"status": {"old": "checked_in", "new": "completed"}},
+                created_at=current_time,
+            )
+        )
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        db.refresh(booking)
+        return booking
+
     def occupied_intervals(
         self, db: Session, *, room_id: int, day: date,
         now: datetime | None = None,
