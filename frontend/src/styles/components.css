@@ -31,9 +31,9 @@
 
 /* Trạng thái: Chưa đủ dữ liệu */
 .stale-warning--insufficient {
-  border-color: var(--outline, #d7dce8);
-  background: var(--surface-low, #eff4ff);
-  color: #39475c;
+  border-color: var(--outline, var(--outline));
+  background: var(--surface-low, var(--surface-low));
+  color: var(--text);
 }
 
 .stale-warning__header {

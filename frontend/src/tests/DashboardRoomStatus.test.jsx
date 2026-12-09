@@ -1,0 +1,32 @@
+import { render, screen, cleanup } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { RoomRow } from "../pages/DashboardPage.jsx";
+import { MemoryRouter } from "react-router-dom";
+
+afterEach(cleanup);
+
+describe("dashboard room density", () => {
+  it.each([3, "demo-1"])("does not show per-room editing for room %s", (roomId) => {
+    render(<MemoryRouter><RoomRow room={{ room_id: roomId, room_name: "PCD1" }} onSelect={() => {}} /></MemoryRouter>);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it.each([
+    [0, 60, "Rất thoáng", "free", "0%"],
+    [30, 60, "Thoáng", "free", "50%"],
+    [45, 60, "Đông", "busy", "75%"],
+    [60, 60, "Đã đầy", "full", "100%"],
+    [100, 60, "Vượt sức chứa", "full", "100%"],
+    [null, 60, "Chưa có dữ liệu", "unknown", "0%"],
+    [10, 0, "Chưa có dữ liệu", "unknown", "0%"],
+    [199, 200, "Đông", "busy", "100%"],
+  ])("classifies %s people / %s seats", (count, capacity, label, tone, width) => {
+    const { container } = render(
+      <RoomRow room={{ current_count: count, capacity, room_name: "Test room" }} onSelect={() => {}} />,
+    );
+    expect(screen.getByText(label).classList.contains(tone)).toBe(true);
+    expect(container.querySelector(".dash-progress").classList.contains(tone)).toBe(true);
+    expect(container.querySelector(".dash-progress > i").style.width).toBe(width);
+    if (count === 100) expect(screen.getByText("167%")).toBeTruthy();
+  });
+});

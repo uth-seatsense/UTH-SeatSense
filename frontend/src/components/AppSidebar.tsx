@@ -66,12 +66,6 @@ export default function AppSidebar() {
             </NavLink>
           </>
         )}
-        {isStaff && (
-          <NavLink to="/admin/rooms">
-            <span className="material-symbols-outlined" aria-hidden="true">meeting_room</span>
-            Phòng & sức chứa
-          </NavLink>
-        )}
       </nav>
       <div className="uth-sidebar-bottom">
         <Link

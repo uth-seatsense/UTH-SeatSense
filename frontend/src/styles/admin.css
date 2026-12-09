@@ -1,13 +1,13 @@
 .admin-shell {
-  --staff-text: #163451;
-  --staff-muted: #626b79;
-  --staff-soft: #e8f6f3;
-  background: #f1f4fc;
+  --staff-text: var(--text);
+  --staff-muted: var(--muted);
+  --staff-soft: var(--surface-container);
+  background: var(--surface);
 }
 .admin-shell .feature-page { padding-top: 28px; }
 .admin-shell .feature-heading h1 { color: var(--staff-text); letter-spacing: -.035em; }
-.admin-shell .feature-panel { border-color: #d1d5e1; border-radius: 12px; background: #fff; }
-.admin-shell .librarian-workflow > :is(div,a) { border-color: #d1d5e1; border-radius: 12px; }
+.admin-shell .feature-panel { border-color: var(--outline); border-radius: 12px; background: var(--surface-card); }
+.admin-shell .librarian-workflow > :is(div,a) { border-color: var(--outline); border-radius: 12px; }
 .admin-room-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; gap: 24px; }
 .admin-room-grid.is-editing { grid-template-columns: minmax(0, 1fr) minmax(300px, .85fr); }
 .admin-panel-title { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; color: var(--primary); }
@@ -20,7 +20,7 @@
   width: 100%;
   gap: 10px;
   padding: 18px;
-  border: 1px solid #d1d5e1;
+  border: 1px solid var(--outline);
   border-radius: 10px;
   background: var(--surface-card);
   color: var(--staff-text);
