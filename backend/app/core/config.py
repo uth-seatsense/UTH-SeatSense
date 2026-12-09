@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = Field(default=None, repr=False)
     smtp_from_email: str | None = None
     smtp_starttls: bool = True
+    otp_email_api_url: str | None = None
+    otp_email_api_key: SecretStr | None = Field(default=None, repr=False)
+    yolo_api_url: str | None = None
+    yolo_api_key: SecretStr | None = Field(default=None, repr=False)
+    cv_webcam_assignments: str = "{}"
+    cv_webcam_public: bool = False
+    cv_webcam_public_actor_id: int | None = None
     booking_min_duration_minutes: int = Field(default=30, ge=15, le=120)
     booking_max_duration_minutes: int = Field(default=120, ge=30, le=240)
     booking_max_advance_days: int = Field(default=7, ge=1, le=30)
