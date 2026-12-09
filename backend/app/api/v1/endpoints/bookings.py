@@ -18,7 +18,7 @@ from app.schemas.booking import (
     BookingListResponse,
     BookingRead,
 )
-from app.schemas.checkin import CheckInTokenRead
+from app.schemas.checkin import CheckInFallbackCodeRead, CheckInTokenRead
 from app.schemas.room import RoomRead
 from app.services.booking_service import (
     BookingError,
@@ -177,7 +177,13 @@ def create_checkin_token(
     db: Session = Depends(get_db),
 ) -> CheckInTokenRead:
     try:
-        token, valid_from, expires_at = CheckInService(settings).issue_token(
+        (
+            token,
+            valid_from,
+            expires_at,
+            fallback_code,
+            fallback_code_expires_at,
+        ) = CheckInService(settings).issue_token(
             db, user_id=user.user_id, booking_id=booking_id
         )
     except BookingError as error:
@@ -186,5 +192,30 @@ def create_checkin_token(
         booking_id=booking_id,
         qr_token=token,
         valid_from=valid_from,
+        expires_at=expires_at,
+        fallback_code=fallback_code,
+        fallback_code_expires_at=fallback_code_expires_at,
+    )
+
+
+@router.post(
+    "/{booking_id}/check-in-code",
+    response_model=CheckInFallbackCodeRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_checkin_fallback_code(
+    booking_id: int = Path(gt=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CheckInFallbackCodeRead:
+    try:
+        code, expires_at = CheckInService(settings).issue_fallback_code(
+            db, user_id=user.user_id, booking_id=booking_id
+        )
+    except BookingError as error:
+        _raise_booking_error(error)
+    return CheckInFallbackCodeRead(
+        booking_id=booking_id,
+        fallback_code=code,
         expires_at=expires_at,
     )

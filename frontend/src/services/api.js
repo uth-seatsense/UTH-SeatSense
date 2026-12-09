@@ -67,6 +67,10 @@ const API_ERROR_MESSAGES = {
   checkin_window_not_open: "Chưa đến thời gian check-in.",
   checkin_window_closed: "Đã hết thời gian check-in.",
   invalid_qr_token: "Mã QR không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
+  invalid_manual_code: "Mã dự phòng không đúng hoặc đã hết hạn.",
+  manual_code_expired: "Mã dự phòng 5 ký tự đã hết hạn. Hãy tạo mã mới.",
+  manual_code_locked: "Đã nhập sai quá số lần cho phép. Vui lòng đợi 5 phút.",
+  checkin_token_not_available: "Vui lòng tải lại mã QR rồi thử tạo mã dự phòng.",
   checkin_token_expired: "Mã check-in đã hết hạn.",
   checkin_already_used: "Mã check-in đã được sử dụng.",
 };
@@ -151,6 +155,9 @@ export async function requestApi(
     // A rejected check-in code does not invalidate the staff login session.
     const isCheckInCodeError = [
       "invalid_qr_token",
+      "invalid_manual_code",
+      "manual_code_expired",
+      "manual_code_locked",
       "checkin_token_expired",
       "checkin_already_used",
     ].includes(code);
@@ -379,6 +386,12 @@ export function createCheckInToken(bookingId) {
   });
 }
 
+export function createCheckInFallbackCode(bookingId) {
+  return requestApi(`bookings/${bookingId}/check-in-code`, {
+    method: "POST",
+  });
+}
+
 export function checkIn({ bookingId, qrToken }) {
   return requestApi("check-in", {
     method: "POST",
@@ -386,10 +399,23 @@ export function checkIn({ bookingId, qrToken }) {
   });
 }
 
-export function librarianCheckIn({ bookingId, manualCode }) {
+export function librarianCheckIn({ bookingId, manualCode, actualParticipantCount, method }) {
+  const body = { booking_id: bookingId, manual_code: manualCode };
+  if (actualParticipantCount !== undefined && actualParticipantCount !== null) {
+    body.actual_participant_count = actualParticipantCount;
+  }
+  if (method) {
+    body.method = method;
+  }
   return requestApi("check-in/librarian", {
     method: "POST",
-    body: { booking_id: bookingId, manual_code: manualCode },
+    body,
+  });
+}
+
+export function completeAdminBooking(bookingId) {
+  return requestApi(`admin/bookings/${bookingId}/complete`, {
+    method: "POST",
   });
 }
 

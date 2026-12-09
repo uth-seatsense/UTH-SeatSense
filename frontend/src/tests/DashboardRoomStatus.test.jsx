@@ -29,4 +29,25 @@ describe("dashboard room density", () => {
     expect(container.querySelector(".dash-progress > i").style.width).toBe(width);
     if (count === 100) expect(screen.getByText("167%")).toBeTruthy();
   });
+
+  it.each([
+    [0, 12, "available", "Phòng trống", "free"],
+    [0, 12, "awaiting_checkin", "Chờ check-in", "busy"],
+    [8, 12, "in_use", "Đang sử dụng", "full"],
+  ])("renders booking-tracked topic room status %s/%s (%s)", (count, capacity, bookingStatus, label, tone) => {
+    render(
+      <MemoryRouter>
+        <RoomRow
+          room={{
+            current_count: count,
+            capacity,
+            room_name: "Phòng Chuyên Đề 1",
+            booking_status: bookingStatus,
+          }}
+          onSelect={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(label).classList.contains(tone)).toBe(true);
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 import AccountProfileLink from "./AccountProfileLink.jsx";
 import "../styles/app-topbar.css";
 import { getPersonalDashboard } from "../services/profileApi.js";
@@ -138,10 +139,10 @@ export default function AppTopbar() {
               Xem lịch đặt, trạng thái phòng và vé check-in trong mục Lịch đặt
               của tôi.
             </p>
-            <Link to="/my-bookings" onClick={() => setOpen(false)}>
-              Xem lịch đặt của tôi →
+            <Link to={isStaffRole(user?.role) ? "/librarian/bookings" : "/my-bookings"} onClick={() => setOpen(false)}>
+              {isStaffRole(user?.role) ? "Quản lý phòng được đặt →" : "Xem lịch đặt của tôi →"}
             </Link>
-            <Link to="/checkin" onClick={() => setOpen(false)}>
+            <Link to={isStaffRole(user?.role) ? "/librarian/checkin" : "/checkin"} onClick={() => setOpen(false)}>
               Mở trang check-in QR →
             </Link>
           </section>

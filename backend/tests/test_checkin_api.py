@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.db.base import Base
 from app.models.booking import Booking
 from app.models.check_in import CheckIn
+from app.models.checkin_token import CheckInToken
 from app.models.room import Room
 from app.models.user import User
 from app.services import checkin_service
@@ -82,6 +83,57 @@ def test_valid_qr_records_checkin_and_changes_booking(checkin_api) -> None:
     with sessions() as db:
         assert db.scalar(select(CheckIn).where(CheckIn.booking_id == 1)) is not None
         assert db.get(Booking, 1).status == "checked_in"
+
+
+def test_issued_qr_includes_a_hashed_five_character_fallback(checkin_api) -> None:
+    client, sessions, clock = checkin_api
+    response = client.post("/api/v1/bookings/1/check-in-token")
+
+    assert response.status_code == 201
+    body = response.json()
+    assert len(body["fallback_code"]) == 5
+    assert all(char in checkin_service.FALLBACK_CODE_ALPHABET for char in body["fallback_code"])
+    assert datetime.fromisoformat(body["fallback_code_expires_at"]) == (
+        clock["now"] + timedelta(minutes=5)
+    )
+    with sessions() as db:
+        token = db.scalar(select(CheckInToken).where(CheckInToken.booking_id == 1))
+        assert token.fallback_code_hash != body["fallback_code"]
+        assert token.fallback_attempts == 0
+
+
+def test_fallback_expiry_never_exceeds_the_qr_checkin_window(checkin_api) -> None:
+    client, _sessions, clock = checkin_api
+    clock["now"] = datetime(2030, 1, 1, 10, 14, tzinfo=timezone.utc)
+
+    response = client.post("/api/v1/bookings/1/check-in-token")
+
+    assert response.status_code == 201
+    assert datetime.fromisoformat(response.json()["fallback_code_expires_at"]) == (
+        datetime(2030, 1, 1, 10, 15, tzinfo=timezone.utc)
+    )
+
+
+def test_fallback_code_is_not_issued_before_the_checkin_window(checkin_api) -> None:
+    client, _sessions, clock = checkin_api
+    clock["now"] = datetime(2030, 1, 1, 9, 59, tzinfo=timezone.utc)
+
+    response = client.post("/api/v1/bookings/1/check-in-token")
+
+    assert response.status_code == 201
+    assert response.json()["fallback_code"] is None
+    assert response.json()["fallback_code_expires_at"] is None
+
+
+def test_fallback_code_can_be_issued_only_during_the_checkin_window(checkin_api) -> None:
+    client, _sessions, clock = checkin_api
+    clock["now"] = datetime(2030, 1, 1, 9, 59, tzinfo=timezone.utc)
+    assert client.post("/api/v1/bookings/1/check-in-token").status_code == 201
+
+    response = client.post("/api/v1/bookings/1/check-in-code")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "checkin_window_not_open"
 
 
 def test_invalid_or_tampered_qr_is_rejected(checkin_api) -> None:
