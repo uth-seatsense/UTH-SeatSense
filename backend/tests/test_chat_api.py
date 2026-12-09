@@ -115,7 +115,7 @@ def chat_api(monkeypatch):
             ))
 
     config = Settings(
-        chat_enabled=True, llm_api_key=SecretStr("unit-test-llm-key"),
+        chat_enabled=True, chat_mode="llm", llm_api_key=SecretStr("unit-test-llm-key"),
         chat_rate_limit_per_minute=120,
     )
     queued = []

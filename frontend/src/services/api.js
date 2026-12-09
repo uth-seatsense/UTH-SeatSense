@@ -193,6 +193,20 @@ export function requestLoginOtp(email) {
   });
 }
 
+export function sendChatMessage(message, history = [], { signal } = {}) {
+  return requestApi("chat", {
+    method: "POST",
+    signal,
+    body: {
+      message: message.trim(),
+      history: history
+        .filter((item) => ["user", "assistant"].includes(item.role) && item.content.trim())
+        .slice(-10)
+        .map(({ role, content }) => ({ role, content: content.trim().slice(0, 4000) })),
+    },
+  });
+}
+
 export async function verifyLoginOtp(email, otp) {
   const result = await requestApi("auth/login", {
     method: "POST",

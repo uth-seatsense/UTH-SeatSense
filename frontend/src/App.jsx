@@ -15,7 +15,6 @@ import BookingPage from "./pages/BookingPage.tsx";
 import HealthPage from "./pages/HealthPage.jsx";
 import LibrarianCheckinPage from "./pages/LibrarianCheckinPage.tsx";
 import LibrarianBookingsPage from "./pages/LibrarianBookingsPage.jsx";
-import RoomManagementPage from "./pages/RoomManagementPage.jsx";
 import AuditLogsPage from "./pages/AuditLogsPage.jsx";
 import ReportsPage from "./pages/ReportsPage.jsx";
 import { AuthProvider, useAuth } from "./auth/AuthContext.jsx";
@@ -24,6 +23,7 @@ import AppTopbar from "./components/AppTopbar.tsx";
 import { PreferencesSync } from "./preferences/preferences";
 import LibrarianLayout from "./components/LibrarianLayout.jsx";
 import { isStaffRole } from "./auth/roles.ts";
+import ChatWidget from "./components/ChatWidget.tsx";
 
 const navigation = [
   ["/dashboard", "T\u1ed5ng quan"],
@@ -64,7 +64,6 @@ function Application() {
           {isStaff && <NavLink to="/librarian/bookings">Qu\u1ea3n l\u00fd ph\u00f2ng \u0111\u01b0\u1ee3c \u0111\u1eb7t</NavLink>}
           {isStaff && <NavLink to="/librarian/checkin">Check-in thủ công</NavLink>}
           {isStaff && <NavLink to="/librarian/audit-logs">Nhật ký chỉnh sửa</NavLink>}
-          {isStaff && <NavLink to="/admin/rooms">Quản lý phòng</NavLink>}
         </div>
         {path === "/login" && (
           <NavLink className="app-navigation-login" to="/login" end>
@@ -121,7 +120,7 @@ function Application() {
         />
         <Route path="/admin/rooms" element={
           <ProtectedRoute>
-            {isStaff ? <RoomManagementPage /> : <Navigate to="/dashboard" replace />}
+            <Navigate to="/dashboard" replace />
           </ProtectedRoute>
         } />
         <Route path="/librarian/audit-logs" element={
@@ -153,6 +152,7 @@ function Application() {
           }
         />
       </Routes>
+      {user && <ChatWidget key={user.id} role={user.role} />}
     </>
   );
 }

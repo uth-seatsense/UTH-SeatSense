@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, SecretStr, model_validator
 from sqlalchemy.engine import URL
@@ -42,6 +44,7 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = Field(default=None, repr=False)
     llm_model: str = Field(default="gpt-4.1-mini", min_length=1, max_length=100)
     chat_enabled: bool = False
+    chat_mode: Literal["scripted", "llm"] = "scripted"
     chat_rate_limit_per_minute: int = Field(default=15, ge=1, le=120)
     chat_timeout_seconds: float = Field(default=15, ge=1, le=60)
 

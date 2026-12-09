@@ -1,4 +1,6 @@
 :root[data-theme="dark"] {
+  --text: #e1eeea;
+  --text-muted: #a0b6ae;
   color-scheme: dark;
   color: #e1eeea;
   background: #0b1916;
@@ -24,6 +26,13 @@
   --dark-warning-text: #f5cf83;
   --dark-error-bg: #402827;
   --dark-error-text: #ffb5ac;
+  --info-bg: #332c1c;
+  --info-border: #6d5933;
+  --info-text: #e0d5bc;
+  --info-heading: #f2cf87;
+  --info-icon: #74d6bd;
+  --info-accent: #d2a64f;
+  --info-icon-bg: #203f35;
 }
 
 :root[data-theme="dark"] :is(.dashboard-v2, .fp-shell, .pf-shell, .mb-shell) {
