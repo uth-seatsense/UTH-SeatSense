@@ -69,6 +69,8 @@ describe("shared application toolbar", () => {
       (html) => html.match(/<aside class="uth-sidebar"[\s\S]*?<\/aside>/)?.[0],
     );
     expect(sidebars[0]).toBeTruthy();
+    expect(sidebars[0]).toContain("Trường Đại học Giao thông Vận tải TP.HCM");
+    expect(sidebars[0]).toContain(">school</span>");
     sidebars.forEach((sidebar) => expect(sidebar).toBe(sidebars[0]));
     expect(markup[3].match(/<aside[\s\S]*?<\/aside>/)?.[0]).not.toContain(
       "Hồ sơ cá nhân",
@@ -81,6 +83,8 @@ describe("shared application toolbar", () => {
       <StaticRouter location="/login"><LoginPage /></StaticRouter>,
     );
     expect(markup).toContain("Đăng nhập UTH-SeatSense");
+    expect(markup).toContain("Trường Đại học Giao thông Vận tải TP.HCM");
+    expect(markup).toContain(">school</span>");
     expect(markup).not.toContain("display-preferences-theme");
   });
 

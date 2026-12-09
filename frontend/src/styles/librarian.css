@@ -94,7 +94,6 @@
 .librarian-checkin-guide ol { padding-left: 20px; display: grid; gap: 16px; margin: 24px 0; }
 .librarian-shell .audit-log-details { max-width: 400px; max-height: 280px; overflow: auto; margin: 8px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }
 .librarian-shell .audit-log-details li + li { margin-top: 4px; }
-.librarian-shell .uth-sidebar-brand small { font-size: 12px; }
 @media (min-width: 1200px) {
   .librarian-shell .librarian-booking-filters { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
 }

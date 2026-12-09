@@ -16,6 +16,7 @@ const CS1_AREAS = [
   { room_code: "PCD1", room_name: "Phòng Chuyên Đề 1" },
   { room_code: "PCD2", room_name: "Phòng Chuyên Đề 2" },
 ];
+const CS1_ROOM_CODES = new Set(CS1_AREAS.map((area) => area.room_code));
 const CAMPUSES = {
   cs1: { api: "CS1", label: "Cơ sở 1 (Võ Oanh - B.301A)", short: "Cơ sở 1 (Võ Oanh)" },
   cs3: { api: "CS3", label: "Cơ sở 3 (Tòa K - Lầu 1)", short: "Cơ sở 3 (Tòa K)" },
@@ -148,21 +149,34 @@ export default function DashboardPage() {
   const rooms = useMemo(() => {
     const source = roomStatus?.rooms?.length ? roomStatus.rooms : usingDemo ? DEMO_ROOMS[campus] : [];
     if (campus !== "cs1") return source;
-    return CS1_AREAS.map((area) => ({
+    const configuredAreas = CS1_AREAS.map((area) => ({
       ...source.find((room) => room.room_code === area.room_code),
       ...area,
     }));
+    const additionalRooms = source
+      .filter((room) => room.room_id != null && !CS1_ROOM_CODES.has(room.room_code))
+      .map((room) => ({
+        ...room,
+        category: room.category ?? "Phòng bổ sung",
+        description:
+          room.description ??
+          (room.capacity_confirmed === false
+            ? "Sức chứa chưa xác nhận"
+            : room.room_code),
+      }));
+    return [...configuredAreas, ...additionalRooms];
   }, [roomStatus, usingDemo, campus]);
   const visibleRooms = useMemo(() => rooms.filter((room) => `${room.room_name} ${room.room_code} ${room.category ?? ""} ${room.description ?? ""}`.toLocaleLowerCase("vi").includes(search.trim().toLocaleLowerCase("vi"))), [rooms, search]);
-  const capacity = rooms.reduce((sum, room) => sum + (room.capacity ?? 0), 0);
-  const completeCounts = rooms.length > 0 && rooms.every((room) => Number.isInteger(room.current_count));
+  const countedRooms = rooms.filter((room) => room.capacity_confirmed !== false);
+  const capacity = countedRooms.reduce((sum, room) => sum + (room.capacity ?? 0), 0);
+  const completeCounts = countedRooms.length > 0 && countedRooms.every((room) => Number.isInteger(room.current_count));
   const hasExcludedRooms = campus === "cs1" && roomStatus?.rooms?.some(
     (room) => !CS1_AREAS.some((area) => area.room_code === room.room_code),
   );
   const present = completeCounts
-    ? rooms.reduce((sum, room) => sum + room.current_count, 0)
+    ? countedRooms.reduce((sum, room) => sum + room.current_count, 0)
     : hasExcludedRooms ? null : occupancy?.count ?? null;
-  const available = completeCounts ? rooms.reduce((sum, room) => sum + (room.available_seats ?? Math.max((room.capacity ?? 0) - room.current_count, 0)), 0) : null;
+  const available = completeCounts ? countedRooms.reduce((sum, room) => sum + (room.available_seats ?? Math.max((room.capacity ?? 0) - room.current_count, 0)), 0) : null;
   const density = capacity && present != null ? Math.round(present / capacity * 100) : null;
   const updatedAt = occupancy?.updatedAt ?? roomStatus?.updated_at ?? roomStatus?.last_updated;
   const cameraDisconnected = occupancy?.dataStatus === "disconnected";

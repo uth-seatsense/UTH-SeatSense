@@ -70,6 +70,7 @@
 .admin-room-card-footer { align-items: center; }
 .admin-room-card-footer > span { display: inline-flex; align-items: center; gap: 5px; }
 .admin-room-card-footer .button { padding: 6px 10px; font-size: 13px; }
+.admin-room-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .admin-room-help { padding: 28px; border: 1px solid var(--outline); border-radius: 16px; background: var(--staff-soft); }
 .admin-room-help > .material-symbols-outlined { font-size: 36px; color: var(--primary); }
 .admin-room-help .eyebrow, .admin-editor-heading .eyebrow { font-size: 12px; color: var(--staff-muted); letter-spacing: .06em; }
