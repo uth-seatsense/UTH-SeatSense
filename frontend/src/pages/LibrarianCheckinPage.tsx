@@ -73,7 +73,7 @@ export default function LibrarianCheckinPage() {
   return (
     <main className="feature-page librarian-checkin-page">
       <header className="feature-heading">
-        <p className="eyebrow">Dành cho thủ thư và quản trị viên</p>
+        <p className="eyebrow">Dành cho thủ thư</p>
         <h1>Xác minh check-in thủ công</h1>
         <p>Nhập ID lượt đặt (không phải mã phòng) và mã xác nhận do sinh viên cung cấp trong lịch đặt để xác nhận sinh viên đã đến nhận phòng.</p>
       </header>

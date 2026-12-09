@@ -3,6 +3,7 @@ import {
   loadBookingReport, reportCsv, reportDateKey, reportPreset,
   reportRangeError, summarizeBookings,
 } from "../services/reports.js";
+import AuditLogsPanel from "../components/AuditLogsPanel.jsx";
 import "../styles/reports.css";
 
 const NUMBER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
@@ -153,6 +154,9 @@ export default function ReportsPage() {
           </div>
           <p className="reports-footnote">“Đã đến” gồm check-in và hoàn tất. “Giờ đã đặt” loại trừ hủy/vắng mặt, không đo thời gian ở lại thực tế.</p>
         </section>
+      </>}
+      <AuditLogsPanel />
+      {ready && <>
         <section className="reports-data-note">{icon("sensors_off")}<div><h2>Mật độ & thời gian lưu lại</h2><p>Chưa có dữ liệu lịch sử camera để tính tỷ lệ lấp đầy, lượt phục vụ tại khu tự học hoặc thời gian lưu lại trung bình. Những chỉ số này chưa được đưa vào báo cáo; xem Tổng quan để theo dõi số người hiện tại.</p></div></section>
         <p className="reports-print-note">Báo cáo theo giờ Việt Nam · Ngày xuất {dateLabel(reportDateKey())} · Nguồn: lượt đặt phòng UTH-SeatSense.</p>
       </>}

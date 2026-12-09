@@ -2,12 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "../pages/ReportsPage.jsx";
 import { loadBookingReport, reportDateKey } from "../services/reports.js";
+import { getAuditLogs } from "../services/api.js";
 
 vi.mock("../services/reports.js", async (importOriginal) => ({
   ...await importOriginal(), loadBookingReport: vi.fn(),
 }));
+vi.mock("../services/api.js", () => ({ getAuditLogs: vi.fn() }));
 
 beforeEach(() => {
+  vi.mocked(getAuditLogs).mockReset().mockResolvedValue({ items: [], total: 0 });
   vi.mocked(loadBookingReport).mockReset();
   const today = reportDateKey();
   vi.mocked(loadBookingReport).mockResolvedValue([{
@@ -22,8 +25,33 @@ describe("reports page", () => {
     await screen.findByText("Phòng chuyên đề 1");
     expect(screen.getByRole("heading", { name: "Thống kê & báo cáo" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Xu hướng lượt đặt theo ngày" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Nhật ký hoạt động" })).toBeTruthy();
+    const roomDetails = screen.getByRole("heading", { name: "Chi tiết lượt đặt theo phòng" });
+    const auditLogs = screen.getByRole("heading", { name: "Nhật ký hoạt động" });
+    expect(roomDetails.compareDocumentPosition(auditLogs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/Chưa có dữ liệu lịch sử camera/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Xuất CSV/ }).disabled).toBe(false);
+  });
+
+  it("omits building and location from room change details", async () => {
+    vi.mocked(getAuditLogs).mockResolvedValueOnce({
+      items: [{
+        log_id: 1, action: "update_room", actor_id: 2, actor_name: "Librarian",
+        entity_type: "room", entity_id: 3,
+        changes: {
+          before: { building: "Tòa nhà cũ", location: "Tầng 1", capacity: 12 },
+          after: { building: "Tòa nhà mới", location: "Tầng 2", capacity: 15 },
+        },
+        created_at: "2026-12-02T03:00:00Z",
+      }],
+      total: 1,
+    });
+    render(<ReportsPage />);
+    await screen.findByText("Cập nhật phòng");
+    fireEvent.click(screen.getByText("Xem thay đổi"));
+
+    expect(screen.getByText("Sức chứa: 12 → 15")).toBeTruthy();
+    expect(screen.queryByText(/Tòa nhà cũ|Tòa nhà mới|Tầng 1|Tầng 2/)).toBeNull();
   });
 
   it("applies campus and date filters explicitly and explains the CS3 empty state", async () => {

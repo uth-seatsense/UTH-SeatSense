@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getAuditLogs } from "../services/api.js";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 const ACTION_LABELS = {
   staff_cancel_booking: "Nhân viên hủy lượt đặt",
   manual_checkin: "Check-in thủ công",
@@ -9,15 +9,14 @@ const ACTION_LABELS = {
   update_room: "Cập nhật phòng",
 };
 const ENTITY_LABELS = { booking: "Lượt đặt", room: "Phòng" };
+const HIDDEN_CHANGE_FIELDS = new Set(["building", "location"]);
 const FIELD_LABELS = {
   amenities: "Tiện nghi",
-  building: "Tòa nhà",
   campus_code: "Cơ sở",
   capacity: "Sức chứa",
   code: "Mã phòng",
   equipment: "Thiết bị",
   is_active: "Đang hoạt động",
-  location: "Vị trí",
   name: "Tên phòng",
   reason: "Lý do",
   room_type: "Loại phòng",
@@ -47,9 +46,12 @@ function formatAuditValue(value, field) {
     return value.map((item) => formatAuditValue(item)).join(", ") || "—";
   }
   if (typeof value === "object") {
-    return Object.entries(value)
-      .map(([key, item]) => `${FIELD_LABELS[key] || key}: ${formatAuditValue(item, key)}`)
-      .join("; ");
+    const entries = Object.entries(value).filter(([key]) => !HIDDEN_CHANGE_FIELDS.has(key));
+    return entries.length
+      ? entries
+        .map(([key, item]) => `${FIELD_LABELS[key] || key}: ${formatAuditValue(item, key)}`)
+        .join("; ")
+      : "—";
   }
   return String(value);
 }
@@ -67,7 +69,9 @@ function formatAuditChanges(changes) {
     const after = changes.after && typeof changes.after === "object" ? changes.after : {};
     const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])];
     const lines = fields
-      .filter((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]))
+      .filter((field) =>
+        !HIDDEN_CHANGE_FIELDS.has(field) &&
+        JSON.stringify(before[field]) !== JSON.stringify(after[field]))
       .map((field) => {
         const label = FIELD_LABELS[field] || field;
         const hasBefore = Object.prototype.hasOwnProperty.call(before, field);
@@ -79,7 +83,7 @@ function formatAuditChanges(changes) {
     return lines.length ? lines : ["Không có thay đổi được ghi nhận."];
   }
 
-  return Object.entries(changes).map(([field, value]) => {
+  const lines = Object.entries(changes).filter(([field]) => !HIDDEN_CHANGE_FIELDS.has(field)).map(([field, value]) => {
     const label = FIELD_LABELS[field] || field;
     if (
       value &&
@@ -92,9 +96,10 @@ function formatAuditChanges(changes) {
     }
     return `${label}: ${formatAuditValue(value, field)}`;
   });
+  return lines.length ? lines : ["Không có thay đổi được ghi nhận."];
 }
 
-export default function AuditLogsPage() {
+export default function AuditLogsPanel() {
   const [roomId, setRoomId] = useState("");
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState({ items: [], total: 0 });
@@ -114,9 +119,12 @@ export default function AuditLogsPage() {
   }, [roomId, offset, retry]);
 
   return (
-    <main className="feature-page">
-      <header className="feature-heading"><p className="eyebrow">Dành cho thủ thư và quản trị viên</p>
-        <h1>Nhật ký hoạt động</h1><p>Theo dõi ai đã thực hiện thao tác nào và đối tượng bị tác động.</p>
+    <section className="reports-audit-logs" aria-labelledby="audit-logs-title">
+      <header className="reports-panel-heading">
+        <div>
+          <h2 id="audit-logs-title">Nhật ký hoạt động</h2>
+          <p>Theo dõi ai đã thực hiện thao tác nào và đối tượng bị tác động.</p>
+        </div>
       </header>
       <section className="feature-panel">
         <div className="audit-log-toolbar">
@@ -179,6 +187,6 @@ export default function AuditLogsPage() {
           </div>
         </footer>
       </section>
-    </main>
+    </section>
   );
 }

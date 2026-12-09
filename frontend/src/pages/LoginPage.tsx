@@ -145,11 +145,11 @@ export default function LoginPage() {
       <header className="lp-header">
         <div className="lp-brand">
           <div className="lp-brand-mark">
-            <span className="material-symbols-outlined">table_restaurant</span>
+            <span className="material-symbols-outlined">school</span>
           </div>
           <div className="lp-brand-copy">
             <strong>UTH-SeatSense</strong>
-            <small>Trường ĐH Giao thông Vận tải TP.HCM</small>
+            <small>Trường Đại học Giao thông Vận tải TP.HCM</small>
           </div>
         </div>
         <nav className="lp-header-nav" aria-label="Điều hướng phụ">
@@ -186,7 +186,7 @@ export default function LoginPage() {
 
           <h1 className="lp-title">Đăng nhập UTH-SeatSense</h1>
           <p className="lp-subtitle">
-            Dành cho sinh viên, thủ thư và quản trị viên.
+            Dành cho sinh viên và thủ thư.
           </p>
 
           {/* ?? Error alert ???????????????????????????????????????????? */}
@@ -353,7 +353,7 @@ export default function LoginPage() {
             <p>
               Sử dụng email trường để nhận mã OTP. Hệ thống tự xác định quyền
               truy cập theo tài khoản. Nếu cần cấp quyền thủ thư hoặc gặp sự cố
-              đăng nhập, vui lòng liên hệ quản trị viên.
+              đăng nhập, vui lòng liên hệ thủ thư phụ trách.
             </p>
           </div>
         </div>
@@ -363,7 +363,7 @@ export default function LoginPage() {
       <footer className="lp-footer">
         <span>
           © 2025 Trường Đại học Giao thông Vận tải TP.HCM (UTH) – Hệ thống
-          Quản trị Thư viện Thông minh UTH-SeatSense
+          Quản lý Thư viện Thông minh UTH-SeatSense
         </span>
         <nav className="lp-footer-links" aria-label="Điều hướng chân trang">
           <a href="#">Điều khoản dịch vụ</a>
