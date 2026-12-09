@@ -183,7 +183,9 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
                 ? "Trợ lý chưa được cấu hình trên máy chủ."
                 : code === "chat_llm_unavailable"
                   ? "Máy chủ chưa kết nối được với dịch vụ AI. Vui lòng thử lại sau."
-                  : "Trợ lý hiện chưa sẵn sàng. Vui lòng thử lại sau."
+                  : code === "chat_data_unavailable"
+                    ? "Chưa thể tra cứu dữ liệu thư viện. Bạn có thể hỏi tại quầy thủ thư để biết thêm chi tiết."
+                    : "Trợ lý hiện chưa sẵn sàng. Vui lòng thử lại sau."
             : "Không thể kết nối với trợ lý. Vui lòng kiểm tra mạng và thử lại.",
       );
       // Failed turns are not conversation context; keep the question available to retry.
