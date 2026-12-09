@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SeatSense · Camera phòng</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f7f7;color:#173532;font:16px system-ui,sans-serif}main{max-width:1000px;margin:32px auto;padding:0 20px}a{color:#087c6d}h1{margin-bottom:8px}section{background:white;border:1px solid #d6e3e0;border-radius:14px;padding:22px;margin:18px 0}.controls{display:flex;gap:14px;flex-wrap:wrap;align-items:end}label{display:grid;gap:6px;font-size:14px}input,select,button{font:inherit;border-radius:7px;padding:10px;border:1px solid #b8cfca}button{background:#087c6d;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}button.secondary{background:white;color:#175950}video{display:none}canvas{width:100%;background:#142d2a;border-radius:10px;margin-top:18px;aspect-ratio:4/3;object-fit:contain}.stats{display:flex;gap:25px;flex-wrap:wrap;margin-top:18px}.stats strong{font-size:26px;display:block}#status{white-space:pre-wrap;line-height:1.5}small{display:block;color:#536c66;line-height:1.5;margin-top:12px}[hidden]{display:none!important}.error{color:#a32c27}
+*{box-sizing:border-box}body{margin:0;background:#f3f7f7;color:#173532;font:16px system-ui,sans-serif}main{max-width:1000px;margin:32px auto;padding:0 20px}a{color:#087c6d}h1{margin-bottom:8px}section{background:white;border:1px solid #d6e3e0;border-radius:14px;padding:22px;margin:18px 0}.controls{display:flex;gap:14px;flex-wrap:wrap;align-items:end}label{display:grid;gap:6px;font-size:14px}input,select,button{font:inherit;border-radius:7px;padding:10px;border:1px solid #b8cfca}button{background:#087c6d;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}button.secondary{background:white;color:#175950}.preview{position:relative;overflow:hidden;width:100%;background:#142d2a;border-radius:10px;margin-top:18px;aspect-ratio:4/3}.preview video,.preview canvas{display:block;width:100%;height:100%}.preview canvas{position:absolute;inset:0;pointer-events:none}.preview.active::after{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:2px solid #32dbb3;pointer-events:none}.stats{display:flex;gap:25px;flex-wrap:wrap;margin-top:18px}.stats strong{font-size:26px;display:block}#status{white-space:pre-wrap;line-height:1.5}small{display:block;color:#536c66;line-height:1.5;margin-top:12px}[hidden]{display:none!important}.error{color:#a32c27}
 </style>
 </head>
 <body><main>
@@ -25,7 +25,7 @@
 <button id="start">Bắt đầu</button><button id="stop" class="secondary" disabled>Dừng</button>
 </div>
 <small>Ảnh webcam được gửi qua HTTPS tới Render và YOLO Modal để xử lý. Không ghi ảnh/video; số đếm, sự kiện và thời gian được lưu vào hệ thống. Máy này cần mở trang trong suốt phiên đếm.</small>
-<video id="video" muted playsinline></video><canvas id="preview" width="640" height="480"></canvas>
+<div id="previewBox" class="preview"><video id="video" muted playsinline></video><canvas id="preview" width="640" height="480"></canvas></div>
 <div class="stats"><div>Đang thấy<strong id="visible">—</strong></div><div>IN<strong id="in">—</strong></div><div>OUT<strong id="out">—</strong></div><div>Ước tính trong phòng<strong id="occupancy">—</strong></div><div>Frame đã lưu<strong id="frame">—</strong></div></div>
 <small>“Đang thấy” là người trong khung hình. Ước tính trong phòng = số ban đầu + IN − OUT. Đếm theo vạch không xác định ghế có người hay đồ vật.</small>
 </section>
@@ -37,7 +37,13 @@ const rooms={'B301A-L1':'Khu tự học tầng dưới · Cơ sở 1','B301A-L2'
 const code=location.pathname.replace(/\/$/,'').split('/').pop();
 const endpoint='/api/v1/webcam/'+encodeURIComponent(code);
 const video=el('video'),canvas=el('preview'),ctx=canvas.getContext('2d');
-let stream=null,session=null,running=false,index=0,generation=0;
+const previewBox=el('previewBox');
+const capture=document.createElement('canvas'),captureContext=capture.getContext('2d');
+let stream=null,session=null,running=false,index=0,generation=0,overlayTimer;
+function clearOverlay(){
+ clearTimeout(overlayTimer);
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+}
 const token=()=>sessionStorage.getItem('seatsense_access_token');
 function status(message,error=false){el('status').textContent=message;el('status').classList.toggle('error',error);}
 async function request(path,options={}){
@@ -63,7 +69,7 @@ async function cameras(permission){
 }
 function controls(active){for(const id of ['device','scan','initial','direction','start'])el(id).disabled=active;el('stop').disabled=!active;}
 async function stop(){
- running=false;generation++;stream?.getTracks().forEach(track=>track.stop());stream=null;video.srcObject=null;controls(false);
+ running=false;generation++;stream?.getTracks().forEach(track=>track.stop());stream=null;video.srcObject=null;clearOverlay();previewBox.classList.remove('active');controls(false);
  const previous=session;session=null;
  if(previous)try{await request(endpoint+'/stop',{method:'POST',headers:{'X-CV-Session':previous}});}catch{}
 }
@@ -72,24 +78,34 @@ async function start(){
  const initial=Number(el('initial').value),device=el('device').value;
  if(el('initial').value===''||!Number.isInteger(initial)||initial<0||initial>10000){status('Nhập số người ban đầu đã xác nhận.',true);return;}
  if(!device){status('Bấm Quét camera rồi chọn đúng webcam.',true);return;}
- controls(true);status('Đang mở camera và khởi tạo YOLO Modal…');
+ controls(true);el('stop').disabled=true;status('Đang mở camera và khởi tạo YOLO Modal…');
  try{
   stream=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:device},width:{ideal:640,max:1280},height:{ideal:480,max:720}},audio:false});
   video.srcObject=stream;await video.play();
+  previewBox.style.aspectRatio=video.videoWidth+' / '+video.videoHeight;
+  previewBox.classList.add('active');
   const result=await request(endpoint+'/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initial_count:initial,in_direction:el('direction').value})});
-  session=result.session;index=0;running=true;generation++;loop(generation);
+  session=result.session;index=0;running=true;generation++;el('stop').disabled=false;loop(generation);
  }catch(error){await stop();status(error.name==='NotAllowedError'?'Camera bị từ chối. Cho phép quyền camera cho trang này trong trình duyệt/Windows rồi thử lại.':error.message,true);}
 }
 async function loop(run){
  while(running&&run===generation){
-  const before=performance.now(),capture=document.createElement('canvas');capture.width=video.videoWidth;capture.height=video.videoHeight;capture.getContext('2d').drawImage(video,0,0);
+  const before=performance.now(),scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
+  const width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);
+  if(capture.width!==width||capture.height!==height){capture.width=width;capture.height=height;}
+  captureContext.drawImage(video,0,0,width,height);
   const blob=await new Promise(resolve=>capture.toBlob(resolve,'image/jpeg',0.75));
   try{
+   if(!running||run!==generation)return;
    if(!blob)throw new Error('Không chụp được frame webcam.');
    let data;for(let attempt=0;attempt<2;attempt++){try{data=await request(endpoint+'/frames?frame_index='+index,{method:'POST',headers:{'Content-Type':'image/jpeg','X-CV-Session':session},body:blob});break;}catch(error){if(attempt||![502,503,504].includes(error.status))throw error;await new Promise(resolve=>setTimeout(resolve,800));}}
    if(!running||run!==generation)return;
-   canvas.width=capture.width;canvas.height=capture.height;ctx.drawImage(capture,0,0);ctx.strokeStyle='#32dbb3';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(canvas.width/2,0);ctx.lineTo(canvas.width/2,canvas.height);ctx.stroke();
-   for(const item of data.detections){const [x1,y1,x2,y2]=item.bbox_xyxy;ctx.strokeRect(x1,y1,x2-x1,y2-y1);}
+   clearOverlay();
+   if(performance.now()-before<500){
+    canvas.width=width;canvas.height=height;ctx.strokeStyle='#32dbb3';ctx.lineWidth=2;
+    for(const item of data.detections){const [x1,y1,x2,y2]=item.bbox_xyxy;ctx.strokeRect(x1,y1,x2-x1,y2-y1);}
+    overlayTimer=setTimeout(clearOverlay,500);
+   }
    el('visible').textContent=data.visible_people;el('in').textContent=data.in_count;el('out').textContent=data.out_count;el('occupancy').textContent=data.estimated_occupancy;el('frame').textContent=data.frame_index;
    status(code+' · Đã lưu vào backend · '+new Date().toLocaleTimeString('vi-VN'));index++;
   }catch(error){if(run===generation){await stop();status(error.message+' Phiên đã dừng; kiểm tra số ban đầu trước khi bắt đầu lại.',true);}return;}

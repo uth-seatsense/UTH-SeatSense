@@ -118,7 +118,7 @@ describe("live dashboard occupancy", () => {
       screen.getByText("Còn trống").closest("section").textContent,
     ).toContain("40");
   });
-  it("shows only the four library areas and excludes test rooms from totals", async () => {
+  it("shows saved CS1 rooms, excludes unregistered test rows and only counts confirmed capacity", async () => {
     vi.mocked(getCurrentOccupancy).mockResolvedValue({ count: 108 });
     vi.mocked(getRoomOccupancyStatus).mockResolvedValue({
       rooms: [
@@ -127,6 +127,10 @@ describe("live dashboard occupancy", () => {
           current_count: 2, available_seats: 8,
         })),
         { room_code: "TEST", room_name: "Phòng test", capacity: 100, current_count: 100 },
+        {
+          room_id: 99, room_code: "NEW-CS1", room_name: "Phòng mới CS1",
+          capacity: 30, capacity_confirmed: false, current_count: null,
+        },
       ],
     });
     render(<MemoryRouter><DashboardPage /></MemoryRouter>);
@@ -135,13 +139,14 @@ describe("live dashboard occupancy", () => {
         .querySelector(".dash-metric-value").textContent,
     ).toBe("8sinh viên"));
     expect(screen.queryByRole("button", { name: /Phòng test/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Phòng mới CS1/ })).toBeTruthy();
     for (const name of [
       "Khu tự học tầng dưới", "Khu tự học tầng trên",
       "Phòng Chuyên Đề 1", "Phòng Chuyên Đề 2",
     ]) {
       expect(screen.getByRole("button", { name: new RegExp(name) })).toBeTruthy();
     }
-    expect(screen.getByText("4 khu vực")).toBeTruthy();
+    expect(screen.getByText("5 khu vực")).toBeTruthy();
     expect(screen.getByText("Sức chứa").closest("section")
       .querySelector(".dash-metric-value").textContent).toBe("40chỗ");
   });

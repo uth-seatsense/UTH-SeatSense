@@ -128,7 +128,7 @@ flowchart TD
     DASH_RETRY -->|Có| DASH_LOAD
     DASH_RETRY -->|Không| STAFF_HOME
 
-    STAFF_ACTION -->|Quản lý phòng| ROOM_PERMISSION{Được cấp quyền quản trị?}
+    STAFF_ACTION -->|Quản lý phòng| ROOM_PERMISSION{Thủ thư có quyền quản lý?}
     ROOM_PERMISSION -->|Không| ACCESS_DENIED
     ROOM_PERMISSION -->|Có| ROOM_CONFIG["Xem/cập nhật danh mục, cơ sở, loại phòng và sức chứa"]
     ROOM_CONFIG --> LIBRARY_CONFIRMED{Cấu hình dùng tại thư viện đã được xác nhận?}

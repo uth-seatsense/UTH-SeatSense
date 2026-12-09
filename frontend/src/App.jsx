@@ -15,7 +15,6 @@ import BookingPage from "./pages/BookingPage.tsx";
 import HealthPage from "./pages/HealthPage.jsx";
 import LibrarianCheckinPage from "./pages/LibrarianCheckinPage.tsx";
 import LibrarianBookingsPage from "./pages/LibrarianBookingsPage.jsx";
-import AuditLogsPage from "./pages/AuditLogsPage.jsx";
 import ReportsPage from "./pages/ReportsPage.jsx";
 import { AuthProvider, useAuth } from "./auth/AuthContext.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.tsx";
@@ -63,7 +62,6 @@ function Application() {
           ))}
           {isStaff && <NavLink to="/librarian/bookings">Qu\u1ea3n l\u00fd ph\u00f2ng \u0111\u01b0\u1ee3c \u0111\u1eb7t</NavLink>}
           {isStaff && <NavLink to="/librarian/checkin">Check-in thủ công</NavLink>}
-          {isStaff && <NavLink to="/librarian/audit-logs">Nhật ký chỉnh sửa</NavLink>}
         </div>
         {path === "/login" && (
           <NavLink className="app-navigation-login" to="/login" end>
@@ -123,11 +121,7 @@ function Application() {
             <Navigate to="/dashboard" replace />
           </ProtectedRoute>
         } />
-        <Route path="/librarian/audit-logs" element={
-          <ProtectedRoute>
-            {isStaff ? <AuditLogsPage /> : <Navigate to="/dashboard" replace />}
-          </ProtectedRoute>
-        } />
+        <Route path="/librarian/audit-logs" element={<Navigate to="/librarian/reports" replace />} />
         <Route path="/librarian/reports" element={<ReportsPage />} />
         </Route>
         <Route path="/checkin" element={<ProtectedRoute><CheckinPage /></ProtectedRoute>} />

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RoomManagementPage from "../pages/RoomManagementPage.jsx";
-import AuditLogsPage from "../pages/AuditLogsPage.jsx";
+import AuditLogsPanel from "../components/AuditLogsPanel.jsx";
 import { createRoom, getAuditLogs, getRooms, updateRoom } from "../services/api.js";
 
 vi.mock("../services/api.js", () => ({
@@ -58,11 +58,11 @@ describe("staff pages", () => {
     fireEvent.click(screen.getByRole("button", { name: /Thêm phòng/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Mã phòng" }), { target: { value: "NEW" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Tên phòng" }), { target: { value: "Khu mới" } });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Sức chứa" }), { target: { value: "60" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Sức chứa" }), { target: { value: "15" } });
     fireEvent.click(screen.getByRole("button", { name: "Tạo phòng" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Mã phòng đã tồn tại");
     expect(createRoom).toHaveBeenCalledWith({
-      code: "NEW", name: "Khu mới", capacity: 60, room_type: "free_area", campus_code: "CS1",
+      code: "NEW", name: "Khu mới", capacity: 15, room_type: "free_area", campus_code: "CS1",
     });
     expect(screen.queryByText(/Đã lưu phòng/)).toBeNull();
   });
@@ -118,7 +118,7 @@ describe("staff pages", () => {
       },
       created_at: "2026-12-02T03:00:00Z",
     }], total: 22 });
-    render(<AuditLogsPage />);
+    render(<AuditLogsPanel />);
     await screen.findByText("Check-in thủ công");
     await screen.findByText("Nhân viên hủy lượt đặt");
     expect(screen.getAllByText("Librarian Test")).toHaveLength(2);
@@ -129,9 +129,9 @@ describe("staff pages", () => {
     expect(screen.getByText("Lý do: Không tốt")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sau" }));
     await waitFor(() => expect(getAuditLogs).toHaveBeenLastCalledWith(
-      expect.objectContaining({ offset: 20 }),
+      expect.objectContaining({ offset: 10 }),
     ));
-    await screen.findByText("Trang 2 / 2");
+    await screen.findByText("Trang 2 / 3");
     fireEvent.change(screen.getByRole("spinbutton", { name: "Lọc theo ID phòng" }), {
       target: { value: "1" },
     });
