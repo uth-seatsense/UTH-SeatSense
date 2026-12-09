@@ -1,7 +1,7 @@
 # Scripted library chat
 
 `POST /api/v1/chat` keeps the existing authenticated request/response contract.
-Set `CHAT_ENABLED=true` and `CHAT_MODE=scripted` (the default mode).
+Set `CHAT_ENABLED=true` and `CHAT_MODE=scripted` (explicit opt-in).
 No LLM key or external provider is needed. `CHAT_MODE=llm` explicitly opts into
 the existing provider implementation and requires `LLM_API_KEY`.
 
