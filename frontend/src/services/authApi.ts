@@ -54,7 +54,7 @@ export async function requestLoginOtp(
     throw new ApiError(
       422,
       "email_not_allowed",
-      "Email kh\u00f4ng c\u00f3 trong danh s\u00e1ch \u0111\u0103ng nh\u1eadp th\u1eed.",
+      "Email không có trong danh sách đăng nhập thử.",
     );
   }
 
@@ -67,7 +67,7 @@ export async function requestLoginOtp(
     throw new ApiError(
       429,
       "otp_resend_too_soon",
-      "Vui l\u00f2ng \u0111\u1ee3i tr\u01b0\u1edbc khi g\u1eedi l\u1ea1i m\u00e3.",
+      "Vui lòng đợi trước khi gửi lại mã.",
     );
   }
   challenges.set(normalizedEmail, {
@@ -82,7 +82,7 @@ export async function requestLoginOtp(
     mockInbox: {
       to: normalizedEmail,
       subject:
-        "M\u00e3 x\u00e1c th\u1ef1c \u0111\u0103ng nh\u1eadp UTH-SeatSense",
+        "Mã xác thực đăng nhập UTH-SeatSense",
       otp: account.otp,
     },
   };
@@ -111,7 +111,7 @@ export async function verifyLoginOtp(
     throw new ApiError(
       401,
       "invalid_otp",
-      "Y\u00eau c\u1ea7u m\u00e3 OTP m\u1edbi tr\u01b0\u1edbc khi \u0111\u0103ng nh\u1eadp.",
+      "Yêu cầu mã OTP mới trước khi đăng nhập.",
     );
   }
   if (Date.now() >= challenge.expiresAt) {
@@ -119,14 +119,14 @@ export async function verifyLoginOtp(
     throw new ApiError(
       401,
       "otp_expired",
-      "M\u00e3 OTP \u0111\u00e3 h\u1ebft h\u1ea1n. H\u00e3y g\u1eedi l\u1ea1i m\u00e3 m\u1edbi.",
+      "Mã OTP đã hết hạn. Hãy gửi lại mã mới.",
     );
   }
   if (!/^\d{6}$/.test(otp) || otp !== account.otp) {
     throw new ApiError(
       401,
       "invalid_otp",
-      "M\u00e3 OTP kh\u00f4ng \u0111\u00fang. Vui l\u00f2ng ki\u1ec3m tra l\u1ea1i.",
+      "Mã OTP không đúng. Vui lòng kiểm tra lại.",
     );
   }
 
