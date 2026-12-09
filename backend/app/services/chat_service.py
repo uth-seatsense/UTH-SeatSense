@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import date as CalendarDate, datetime, timezone
 from time import monotonic
@@ -24,6 +25,7 @@ from app.services.occupancy_service import OccupancyService
 
 
 MAX_ITEMS = 20
+logger = logging.getLogger(__name__)
 MAX_LLM_ROUNDS = 3
 MAX_TOOL_CALLS = 8
 MAX_LLM_BYTES = 256 * 1024
@@ -122,6 +124,8 @@ def system_prompt(config: Settings, role: str) -> str:
         f"Nếu data_status là insufficient hoặc offline, phải báo '{UNAVAILABLE}', "
         "không suy diễn số người/chỗ trống. stale là dữ liệu cũ, không phải số hiện tại. "
         "Không yêu cầu hoặc tiết lộ API key, token, OTP, mã QR hay dữ liệu người khác. "
+        "Đáp lời chào tự nhiên. Nếu không gọi tool, chỉ chào, giải thích quy định đã cung cấp "
+        "hoặc hỏi lại; không khẳng định bất kỳ số liệu phòng, chỗ trống hay lịch đặt nào. "
         "Chỉ tư vấn trong phạm vi thư viện và hệ thống. " + faq(config)
     )
 
@@ -151,6 +155,74 @@ def tools_for_role(role: str) -> list[dict]:
     return tools
 
 
+def _responses_payload(model: str, messages: list[dict], tools: list[dict]) -> dict:
+    items = []
+    for message in messages:
+        role = message["role"]
+        if role == "tool":
+            items.append({"type": "function_call_output", "call_id": message["tool_call_id"],
+                          "output": message["content"]})
+            continue
+        if message.get("content"):
+            kind = "output_text" if role == "assistant" else "input_text"
+            items.append({"role": role, "content": [{"type": kind, "text": message["content"]}]})
+        for call in message.get("tool_calls", []):
+            items.append({"type": "function_call", "call_id": call["id"], **call["function"]})
+    # The gateway rejects some schema annotations; dispatch still validates
+    # every argument using the full Pydantic model.
+    wire_tools = []
+    for tool in tools:
+        function = tool["function"]
+        schema = function["parameters"]
+        allowed = {"type", "enum", "anyOf"}
+        parameters = {
+            **{key: value for key, value in schema.items() if key != "title"},
+            "properties": {
+                name: {key: value for key, value in prop.items() if key in allowed}
+                for name, prop in schema["properties"].items()
+            },
+        }
+        wire_tools.append({"type": "function", **function, "parameters": parameters})
+    return {
+        "model": model, "input": items, "stream": True, "store": False,
+        "tools": wire_tools,
+        "tool_choice": "auto",
+    }
+
+
+def _responses_message(body: bytes) -> LLMMessage:
+    # Only finalized output from a completed stream can dispatch tools.
+    completed = None
+    for frame in body.decode("utf-8").replace("\r\n", "\n").split("\n\n"):
+        data = "\n".join(line[5:].lstrip(" ") for line in frame.split("\n")
+                         if line.startswith("data:"))
+        if not data or data == "[DONE]":
+            continue
+        event = json.loads(data)
+        if event["type"] in {"error", "response.failed", "response.incomplete"}:
+            raise ValueError("Failed Responses stream")
+        if event["type"] == "response.completed":
+            completed = event["response"]
+    if not isinstance(completed, dict) or completed.get("status") != "completed":
+        raise ValueError("Missing completed response")
+    output = completed["output"]
+    if not isinstance(output, list) or not output:
+        raise ValueError("Invalid Responses output")
+    calls = [
+        {"id": item["call_id"], "type": "function",
+         "function": {"name": item["name"], "arguments": item["arguments"]}}
+        for item in output if item["type"] == "function_call"
+    ]
+    prose = [
+        part["text"]
+        for item in output if item["type"] == "message" and item.get("role") == "assistant"
+        for part in item["content"] if part["type"] == "output_text"
+    ]
+    return LLMMessage.model_validate({
+        "role": "assistant", "tool_calls": calls, "content": "\n".join(prose) or None,
+    })
+
+
 class ChatLLMClient:
     """Fixed provider origin: tool arguments cannot select a URL or HTTP method."""
 
@@ -175,17 +247,24 @@ class ChatLLMClient:
             "max_completion_tokens": 900,
             "store": False,
         }
+        shopai = self.config.llm_provider == "shopaipro"
+        url = "https://api.openai.com/v1/chat/completions"
+        if shopai:
+            url = "https://api.shopaipro.tech/v1/responses"
+            payload = _responses_payload(self.config.llm_model, messages, tools)
         try:
             with httpx.Client(
                 timeout=timeout, follow_redirects=False, trust_env=False,
                 transport=self.transport,
             ) as client:
                 with client.stream(
-                    "POST", "https://api.openai.com/v1/chat/completions",
+                    "POST", url,
                     headers={"Authorization": f"Bearer {key.get_secret_value()}"},
                     json=payload,
                 ) as response:
                     if response.status_code != 200:
+                        logger.warning("Chat provider %s returned HTTP %s",
+                                       self.config.llm_provider, response.status_code)
                         raise api_error(
                             503, "chat_llm_unavailable", "The language service is unavailable"
                         )
@@ -196,10 +275,14 @@ class ChatLLMClient:
                         body.extend(chunk)
                         if len(body) > MAX_LLM_BYTES:
                             raise ValueError("Oversized LLM response")
+            if shopai:
+                return _responses_message(body)
             return LLMMessage.model_validate(json.loads(body)["choices"][0]["message"])
         except httpx.TimeoutException:
+            logger.warning("Chat provider %s timed out", self.config.llm_provider)
             raise api_error(504, "chat_timeout", "The language service timed out") from None
         except httpx.HTTPError:
+            logger.warning("Chat provider %s transport failed", self.config.llm_provider)
             raise api_error(
                 503, "chat_llm_unavailable", "The language service is unavailable"
             ) from None
@@ -232,6 +315,11 @@ class ChatService:
             if monotonic() >= deadline:
                 raise api_error(504, "chat_timeout", "The chat time budget was exceeded")
             if not reply.tool_calls:
+                if not results and self.config.llm_provider == "shopaipro":
+                    answer = (reply.content or "").strip()
+                    if not answer or len(answer) > 4000:
+                        raise api_error(502, "chat_llm_invalid_response", "Invalid assistant answer")
+                    return ChatResponse(answer=answer)
                 break
             calls_used += len(reply.tool_calls)
             if calls_used > MAX_TOOL_CALLS:
