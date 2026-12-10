@@ -1,5 +1,6 @@
 from collections import deque
 from collections.abc import Callable
+import logging
 from math import ceil
 from threading import Lock
 from time import monotonic
@@ -19,6 +20,7 @@ from app.services.scripted_chat_service import ScriptedChatService
 
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class ChatRateLimiter:
@@ -99,10 +101,12 @@ def chat(
     service: ChatService = Depends(get_chat_service),
 ) -> ChatResponse:
     if not config.chat_enabled:
+        logger.warning("Chat request unavailable: chat_disabled")
         raise api_error(503, "chat_disabled", "The chat assistant is disabled")
     if config.chat_mode == "llm" and (
         not config.llm_api_key or not config.llm_api_key.get_secret_value().strip()
     ):
+        logger.warning("Chat request unavailable: chat_unavailable (missing provider key)")
         raise api_error(503, "chat_unavailable", "The chat assistant is not configured")
     limiter.check(user.user_id, config.chat_rate_limit_per_minute)
     return service.respond(db, user=user, request=payload)

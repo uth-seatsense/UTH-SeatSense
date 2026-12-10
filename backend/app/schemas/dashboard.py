@@ -31,6 +31,8 @@ class OccupancyHistoryRecord(BaseModel):
     recorded_at: AwareDatetime
     source: str
     device_status: str | None
+    occupancy_level: str | None = None
+    density_ratio: float | None = None
 
     @field_validator("recorded_at", mode="before")
     @classmethod
@@ -53,6 +55,8 @@ class OccupancyHistory(BaseModel):
     limit: int
     offset: int
     total: int
+    average_count: float | None = None
+    average_density_ratio: float | None = None
 
     @field_serializer("start_time", "end_time")
     def serialize_times(self, value: datetime) -> str:
