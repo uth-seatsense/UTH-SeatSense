@@ -1,10 +1,16 @@
 from datetime import datetime, timedelta, timezone
+from uuid import NAMESPACE_URL, uuid5
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import get_session_factory
 from app.repositories.cv_count_repository import CVCountRepository
+from app.models.occupancy_record import OccupancyRecord
+from app.models.room import Room
+from app.models.counting_session import CountingSession
 from app.schemas.cv_count import CVCountInput, CVCountRead
+from sqlalchemy import select
 
 
 class RoomNotFoundError(Exception):
@@ -54,7 +60,55 @@ class CVCountService:
         for record in records:
             if record.room_id is not None and repository.get_room_by_code(record.room_id) is None:
                 raise RoomNotFoundError
-        return [repository.save(record) for record in records]
+        saved = []
+        for payload in records:
+            record, duplicate = repository.save(payload)
+            if not duplicate and payload.source_type == 'webcam' and record.room_id is not None:
+                room = session.get(Room, record.room_id)
+                if room is not None:
+                    if payload.frame_index == 0 and payload.initial_occupancy is not None:
+                        counting = session.scalar(
+                            select(CountingSession)
+                            .where(
+                                CountingSession.room_id == room.id,
+                                CountingSession.ended_at.is_(None),
+                            )
+                            .order_by(CountingSession.started_at.desc())
+                            .limit(1)
+                            .with_for_update()
+                        )
+                        if counting is None:
+                            counting = CountingSession(
+                                room_id=room.id,
+                                initial_count=payload.initial_occupancy,
+                                calibrated_count=payload.initial_occupancy,
+                                calibrated_at=payload.recorded_at,
+                                started_at=payload.recorded_at,
+                            )
+                            session.add(counting)
+                        else:
+                            counting.calibrated_count = payload.initial_occupancy
+                            counting.calibrated_at = payload.recorded_at
+                    # A frame's visible people are not the room occupancy.
+                    # Use the frame-zero baseline plus subsequent line crossings.
+                    count = payload.estimated_occupancy
+                    if count is None:
+                        count = payload.people_count
+                    ratio = count / room.capacity if room.capacity else 0.0
+                    level = 'vang' if ratio <= 0.3 else 'vua' if ratio <= 0.7 else 'dong'
+                    session.add(OccupancyRecord(
+                        observation_id=uuid5(NAMESPACE_URL, f'cv:{payload.session_id}:{payload.frame_index}'),
+                        room_id=room.id,
+                        current_count=count,
+                        available_seats=max(0, room.capacity - count),
+                        recorded_at=payload.recorded_at,
+                        source='cv',
+                        over_capacity=count > room.capacity,
+                        occupancy_level=level,
+                        density_ratio=ratio,
+                    ))
+            saved.append((record, duplicate))
+        return saved
 
     def history(self, **filters):
         with self._factory()() as session:

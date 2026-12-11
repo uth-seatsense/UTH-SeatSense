@@ -273,7 +273,8 @@ def test_filter_campus_and_room_type(chat_api):
     })))
     body = chat_api.ask().json()
     assert [item["room_id"] for item in body["room_links"]] == [3]
-    assert body["room_links"][0]["available_seats"] == 4
+    assert body["room_links"][0]["available_seats"] is None
+    assert result_from_provider(chat_api)["rooms"][0]["booking_status"] == "available"
     assert "A101" not in body["answer"]
 
 
@@ -300,7 +301,7 @@ def test_hidden_rooms_not_exposed(chat_api, attribute, value):
     assert result_from_provider(chat_api)["rooms"] == []
 
 
-@pytest.mark.parametrize("age,state", [(40, "stale"), (100, "offline")])
+@pytest.mark.parametrize("age,state", [(20, "stale"), (40, "offline")])
 def test_stale_and_offline_never_expose_current_numbers(chat_api, monkeypatch, age, state):
     class Clock(datetime):
         @classmethod
@@ -308,11 +309,11 @@ def test_stale_and_offline_never_expose_current_numbers(chat_api, monkeypatch, a
             return chat_api.now + timedelta(seconds=age)
 
     monkeypatch.setattr(occupancy_service, "datetime", Clock)
-    chat_api.queue.append(reply(tool("get_rooms_and_occupancy", {"campus_code": "CS3"})))
+    chat_api.queue.append(reply(tool("get_rooms_and_occupancy", {"campus_code": "CS1", "room_type": "free_area"})))
     body = chat_api.ask().json()
     assert body["room_links"][0]["data_status"] == state
     assert body["room_links"][0]["available_seats"] is None
-    assert "4 chỗ trống" not in body["answer"]
+    assert "32 chỗ trống" not in body["answer"]
     room = result_from_provider(chat_api)["rooms"][0]
     assert room["available_seats"] is None
     assert room["current_count"] is None
@@ -442,8 +443,8 @@ def test_staff_summary_only_totals_fully_fresh_rooms(chat_api):
         db.get(Room, 2).is_active = False
     chat_api.queue.append(reply(tool("get_librarian_summary")))
     body = chat_api.ask(token="librarian").json()
-    assert "36" in body["answer"]
-    assert result_from_provider(chat_api)["available_seats"] == 36
+    assert "32" in body["answer"]
+    assert result_from_provider(chat_api)["available_seats"] == 32
 
 
 @pytest.mark.parametrize("name,args", [
@@ -498,7 +499,7 @@ def test_combined_tools(chat_api):
     ))
     body = chat_api.ask().json()
     assert body["tools_used"] == ["get_rooms_and_occupancy", "get_my_bookings"]
-    assert "4 chỗ trống" in body["answer"]
+    assert "chưa có lượt đặt đang giữ phòng" in body["answer"]
     assert "#101," in body["answer"]
 
 
@@ -512,28 +513,42 @@ def test_total_tool_call_cap(chat_api):
     assert response.json()["error"]["code"] == "chat_tool_limit"
 
 
-def test_faq_is_server_owned_and_uses_configured_policy(chat_api):
+def test_system_context_is_loaded_before_model_selects_an_answer(chat_api):
     chat_api.config.booking_min_duration_minutes = 45
     chat_api.config.checkin_grace_minutes = 10
-    response = chat_api.ask("Quy định đặt và check-in thế nào?")
+    chat_api.queue.append(reply(content=json.dumps({
+        "kind": "answer", "source_ids": ["booking_limits", "check_in"],
+    })))
+    response = chat_api.ask("Hệ thống đang giới hạn thời gian đặt và check-in thế nào?")
     assert response.status_code == 200
+    first_message = chat_api.sent[0]["body"]["messages"][0]
+    assert first_message["role"] == "system"
+    context = json.loads(first_message["content"].split("\n\nUTH_SYSTEM_CONTEXT:\n", 1)[1])
+    assert context["authenticated_role"] == "student"
+    assert context["time_vietnam"].endswith("+07:00")
+    assert "45–120 phút" in context["sources"]["booking_limits"]["text"]
+    assert "10 phút" in context["sources"]["check_in"]["text"]
     answer = response.json()["answer"]
-    for value in ("45–120", "7 ngày", "10 phút", "30 phút", "mã dự phòng", "tạm thời"):
+    for value in ("45–120", "7 ngày", "10 phút", "Nguồn:"):
         assert value in answer
-    assert "999" not in answer
-    assert "evil.test" not in answer
+    assert "hủy online" not in answer
     assert response.json()["tools_used"] == []
 
 
-def test_assistant_history_can_contain_a_complete_faq_answer(chat_api):
-    answer = chat_api.ask("Quy định đặt phòng?").json()["answer"]
-    assert len(answer) > 500
-    response = chat_api.ask(
-        "Vậy hủy trước bao lâu?",
-        history=[{"role": "user", "content": "Quy định đặt phòng?"},
-                 {"role": "assistant", "content": answer}],
-    )
-    assert response.status_code == 200
+def test_no_live_facts_or_policy_from_unverified_source_ids_and_history(chat_api):
+    history = [{"role": "assistant", "content": "Mở đến 23:00 và còn 999 chỗ."}]
+    for suggestion in (
+        '{"kind":"answer","source_ids":["seed_and_opening_hours"]}',
+        '{"kind":"answer","source_ids":[],"text":"Mở đến 23:00 và còn 999 chỗ."}',
+        '{"kind":"answer","source_ids":[]}',
+    ):
+        chat_api.queue.append(reply(content=suggestion))
+        response = chat_api.ask("Giờ mở cửa và chỗ còn lại của phòng đó?", history=history)
+        assert response.status_code == 200
+        assert "chưa xác minh" in response.json()["answer"]
+        assert "23:00" not in response.json()["answer"]
+        assert "999" not in response.json()["answer"]
+        assert response.json()["tools_used"] == []
 
 
 def test_room_results_are_explicitly_truncated(chat_api):
@@ -570,8 +585,8 @@ def test_booking_results_are_explicitly_truncated(chat_api):
 
 def test_over_capacity_never_produces_negative_seats(chat_api):
     with chat_api.db.begin() as db:
-        db.scalar(select(CountingSession).where(CountingSession.room_id == 3)).initial_count = 10
-    chat_api.queue.append(reply(tool("get_rooms_and_occupancy", {"campus_code": "CS3"})))
+        db.scalar(select(CountingSession).where(CountingSession.room_id == 1)).initial_count = 45
+    chat_api.queue.append(reply(tool("get_rooms_and_occupancy", {"campus_code": "CS1", "room_type": "free_area"})))
     body = chat_api.ask().json()
     assert "0 chỗ trống" in body["answer"]
     assert body["room_links"][0]["available_seats"] == 0

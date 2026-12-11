@@ -39,7 +39,7 @@ def get_operator(credentials=Depends(bearer_scheme), db: Session = Depends(get_d
 
 
 class Start(BaseModel):
-    initial_count: int = Field(ge=0, le=10000)
+    initial_count: int | None = Field(default=None, ge=0, le=10000)
     in_direction: str = "positive-to-negative"
 
 
@@ -124,7 +124,7 @@ async def start(room_code: str, payload: Start, user: User = Depends(get_operato
     camera_id = f"web-{room_code}-{user_id}-{identity[:8]}"
     await _model("POST", "/webcam/sessions", json={"session_id": identity, "room_code": room_code,
         "room_id": room_id, "camera_id": camera_id, **payload.model_dump()})
-    counting = OccupancyService.start_counting_session(db, room_id, payload.initial_count, user_id)
+    counting = OccupancyService.start_counting_session(db, room_id, payload.initial_count or 0, user_id)
     token = _sign(dict(identity=identity, room_code=room_code, room_id=room_id, user_id=user_id,
         counting_session_id=counting.id, expires=int(time.time())+4*3600))
     return {"session": token, "room_code": room_code, "camera_id": camera_id}
