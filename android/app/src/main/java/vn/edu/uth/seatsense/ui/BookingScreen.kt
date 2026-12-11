@@ -161,7 +161,7 @@ internal fun BookingScreen(
     }
 
     val today = remember { LocalDate.now() }
-    val advanceDates = remember(today) { (0L..7L).map { today.plusDays(it) } }
+    val advanceDates = remember(today) { (0L..6L).map { today.plusDays(it) } }
     var selectedDateIndex by remember { mutableIntStateOf(0) }
     val selectedDate = advanceDates[selectedDateIndex]
 
@@ -178,7 +178,11 @@ internal fun BookingScreen(
             loadingAvailability = true
             availabilityError = null
             try {
-                val collected = onLoadAvailability(rId, selectedDate.toString())
+                val queryDates = SeatSenseFormatters.utcQueryDatesForLocalDate(selectedDate)
+                val collected = mutableListOf<AvailabilitySlot>()
+                for (utcDate in queryDates) {
+                    collected += onLoadAvailability(rId, utcDate.toString())
+                }
                 serverBusySlots = collected.distinctBy { it.startsAt to it.endsAt }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -230,7 +234,7 @@ internal fun BookingScreen(
         }
     }
 
-    // Legacy custom-time state is retained for state restoration; only fixed shifts are selectable.
+    // Custom start/duration state (30..120 minutes, useful after 19:30 or for short test windows).
     var customStartTime by remember(selectedDate) {
         mutableStateOf(
             if (selectedDate == today) {
@@ -417,7 +421,7 @@ internal fun BookingScreen(
                 StepHeader(
                     number = 3,
                     title = "Chọn khung giờ",
-                trailingText = if (loadingAvailability) "Đang kiểm tra..." else "Mỗi ca 2 giờ · đóng cửa 19:30",
+                    trailingText = if (loadingAvailability) "Đang kiểm tra..." else "Thời lượng: 30–120p",
                 )
 
                 if (availabilityError != null) {
@@ -455,7 +459,7 @@ internal fun BookingScreen(
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Text(
-                    text = "Khung giờ đã có lượt đặt:",
+                                    text = "Khung giờ đã bận (đã gồm 15p đệm):",
                                     color = SeatSenseColors.ErrorText,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -509,19 +513,19 @@ internal fun BookingScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                        .clickable { /* Reservations use fixed two-hour shifts. */ },
+                                .clickable { useCustomTime = !useCustomTime },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Chỉ nhận đặt theo ca cố định",
+                                    text = "Tùy chỉnh giờ bắt đầu & thời lượng",
                                     color = SeatSenseColors.TextPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "Chọn một trong sáu khung giờ phía trên",
+                                    text = "Dùng khi muốn đặt ca 30/60/90 phút hoặc đặt gần hiện tại",
                                     color = SeatSenseColors.TextMuted,
                                     fontSize = 10.5.sp,
                                 )
@@ -532,7 +536,7 @@ internal fun BookingScreen(
                                 border = BorderStroke(1.dp, SeatSenseColors.BrandTeal.copy(alpha = 0.4f)),
                             ) {
                                 Text(
-                                    text = "Ca cố định",
+                                    text = if (useCustomTime) "Đang bật" else "Chọn giờ khác",
                                     color = if (useCustomTime) Color.White else SeatSenseColors.BrandTeal,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -541,7 +545,7 @@ internal fun BookingScreen(
                             }
                         }
 
-                        if (false) {
+                        if (useCustomTime) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -810,8 +814,8 @@ internal fun BookingScreen(
                             onError("Vui lòng chọn phòng học chuyên đề.")
                         } else if (window == null) {
                             onError("Vui lòng chọn khung giờ còn trống.")
-                        } else if (!window.second.isAfter(OffsetDateTime.now().plusMinutes(5))) {
-                            onError("Không thể đặt trong năm phút cuối của ca.")
+                        } else if (!window.first.isAfter(OffsetDateTime.now())) {
+                            onError("Giờ bắt đầu phải nằm trong tương lai.")
                         } else if (participants < minParticipants || participants > maxParticipants) {
                             onError("Số lượng thành viên phải từ $minParticipants đến $maxParticipants người.")
                         } else {
@@ -845,17 +849,6 @@ internal fun BookingScreen(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-
-                computedWindow?.takeIf {
-                    it.second.isAfter(OffsetDateTime.now()) &&
-                        java.time.Duration.between(OffsetDateTime.now(), it.second).toMinutes() < 30
-                }?.let { window ->
-                    Text(
-                        text = "Ca còn dưới 30 phút. Bạn vẫn có thể đặt; vui lòng trả phòng trước ${window.second.toLocalTime().format(hmFormatter)}.",
-                        color = SeatSenseColors.WarnText,
-                        fontSize = 11.sp,
-                    )
-                }
             }
         }
     }
@@ -867,11 +860,11 @@ internal fun BookingScreen(
             text = {
                 Text(
                     text = "• Số lượng thành viên: 7 – 12 sinh viên (tối thiểu 7, không vượt sức chứa phòng).\n" +
-                        "• Sáu ca mỗi ngày: 07:30, 09:30, 11:30, 13:30, 15:30, 17:30; mỗi ca 2 giờ, đóng cửa 19:30.\n" +
-                        "• Đặt trước tối đa 7 ngày; mỗi sinh viên một lượt/ngày.\n" +
-                        "• Ca đặt trước: check-in từ 15 phút trước đến đúng giờ ca. Ca nhận thêm: check-in trong 15 phút từ lúc đặt.\n" +
-                        "• Quá hạn tự chuyển no-show; còn dưới 5 phút của ca thì không nhận đặt.\n" +
-                        "• Hủy trước hạn check-in, kể cả đã check-in sớm nhưng chưa đến giờ ca.",
+                        "• Thời lượng mỗi lượt: từ 30 đến 120 phút.\n" +
+                        "• Đặt trước tối đa 7 ngày; mỗi tài khoản tối đa 1 lượt/ngày.\n" +
+                        "• Khoảng cách tối thiểu giữa các lượt liên tiếp: 15 phút.\n" +
+                        "• Check-in QR hợp lệ trong 15 phút đầu kể từ giờ bắt đầu.\n" +
+                        "• Hủy trực tuyến trước giờ bắt đầu ít nhất 30 phút.",
                     fontSize = 12.sp,
                     color = SeatSenseColors.TextSecondary,
                     lineHeight = 18.sp,

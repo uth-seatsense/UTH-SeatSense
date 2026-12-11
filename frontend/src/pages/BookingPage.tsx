@@ -14,7 +14,7 @@ import {
 } from "../services/bookingApi";
 
 const CLOSING_TIME = "19:30";
-const MIN_PARTICIPANTS = 7;
+const MIN_PARTICIPANTS = 6;
 const CANDIDATE_STARTS = [450, 570, 690, 810, 930, 1050].map((minute) => {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 });
@@ -115,8 +115,12 @@ export default function BookingPage() {
   const [availabilityRefresh, setAvailabilityRefresh] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [submitError, setSubmitError] = useState("");
-  const [submitErrorCode, setSubmitErrorCode] = useState("");
+  const [submitErrorTone, setSubmitErrorTone] = useState<"warning" | "error">("warning");
   const [success, setSuccess] = useState("");
+  const [bookingNoticeOpen, setBookingNoticeOpen] = useState(false);
+  const [shortSlotWarning, setShortSlotWarning] = useState("");
+  const [shortSlotConfirmed, setShortSlotConfirmed] = useState(false);
+  const bookingFormRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (validRequestedDate) {
@@ -172,8 +176,11 @@ export default function BookingPage() {
   );
   function clearFeedback() {
     setSubmitError("");
-    setSubmitErrorCode("");
+    setSubmitErrorTone("warning");
     setSuccess("");
+    setBookingNoticeOpen(false);
+    setShortSlotWarning("");
+    setShortSlotConfirmed(false);
   }
   function chooseRoom(id: number, start = "") {
     setRoomId(id);
@@ -316,8 +323,10 @@ export default function BookingPage() {
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError("");
-    setSubmitErrorCode("");
+    setSubmitErrorTone("warning");
     setSuccess("");
+    setBookingNoticeOpen(false);
+    setShortSlotWarning("");
     if (
       !selectedRoom ||
       !selectedStart ||
@@ -327,16 +336,27 @@ export default function BookingPage() {
       selectedEnd.getTime() - Date.now() < 5 * 60_000
     ) {
       setSubmitError("Vui lòng chọn phòng và khung giờ còn trống.");
+      setBookingNoticeOpen(true);
       return;
     }
     if (!/^[0-9]+$/.test(studentId)) {
       setSubmitError("Vui lòng nhập MSSV (chỉ gồm chữ số).");
+      setBookingNoticeOpen(true);
       return;
     }
     if (!Number.isInteger(participants) || participants < MIN_PARTICIPANTS || participants > maxParticipants) {
       setSubmitError(
         `Số người phải từ ${MIN_PARTICIPANTS} đến ${maxParticipants}, phù hợp sức chứa phòng.`,
       );
+      setBookingNoticeOpen(true);
+      return;
+    }
+
+    const timeRemaining = selectedEnd.getTime() - Date.now();
+    if (timeRemaining < 30 * 60_000 && !shortSlotConfirmed) {
+      const returnBefore = timeSlots.find((slot) => slot.start === startTime)?.end ?? time(selectedEnd.toISOString());
+      setShortSlotWarning(`Ca này còn dưới 30 phút. Bạn vẫn có thể đặt; vui lòng trả phòng trước ${returnBefore}.`);
+      setBookingNoticeOpen(true);
       return;
     }
 
@@ -353,14 +373,26 @@ export default function BookingPage() {
       setSuccess(
         `Đặt phòng thành công · Mã lượt đặt #${booking.id} · ${selectedRoom.name}, ${formatDate(date)}, ${formatTime(booking.starts_at)}–${formatTime(booking.ends_at)}.`,
       );
+      setBookingNoticeOpen(true);
     } catch (error) {
       const code = (error as { code?: string })?.code ?? "";
-      setSubmitErrorCode(code);
+      const timedOut = error instanceof Error && /timeout|timed out|network|fetch/i.test(error.message);
+      const warningCodes = [
+        "booking_conflict",
+        "booking_too_late",
+        "booking_advance_limit",
+        "invalid_booking_time",
+        "participant_limit_exceeded",
+      ];
+      setSubmitErrorTone(warningCodes.includes(code) ? "warning" : "error");
       setSubmitError(
         code === "daily_limit_exceeded"
-          ? `Bạn đã dùng lượt đặt cho ngày ${formatDate(date)}. Lượt đã hủy không tính vào giới hạn ngày.`
-          : getErrorMessage(error),
+          ? `Bạn đã đạt giới hạn lượt đặt của ngày ${formatDate(date)}.`
+          : timedOut
+            ? "Chưa nhận được phản hồi từ máy chủ. Hãy kiểm tra Lịch đặt trước khi thử lại để tránh đặt trùng."
+            : getErrorMessage(error),
       );
+      setBookingNoticeOpen(true);
       if (code === "booking_conflict") {
         try {
           const latest = await getBookingAvailability(selectedRoom.id, date);
@@ -375,6 +407,19 @@ export default function BookingPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function closeBookingNotice() {
+    setBookingNoticeOpen(false);
+    setShortSlotWarning("");
+    setShortSlotConfirmed(false);
+  }
+
+  function confirmShortSlotBooking() {
+    setShortSlotConfirmed(true);
+    setShortSlotWarning("");
+    setBookingNoticeOpen(false);
+    window.setTimeout(() => bookingFormRef.current?.requestSubmit(), 0);
   }
 
   return (
@@ -479,19 +524,6 @@ export default function BookingPage() {
                 Thử lại
               </button>
             </div>
-          )}
-          {submitError && (
-            <p
-              className={`fp-error ${submitErrorCode === "booking_conflict" ? "fp-conflict" : ""}`}
-              role="alert"
-            >
-              {submitError}
-            </p>
-          )}
-          {success && (
-            <p className="fp-success" role="status">
-              {success} <Link to="/my-bookings">Xem lịch đặt →</Link>
-            </p>
           )}
           {loadingRooms ? (
             <p className="fp-state" role="status">
@@ -677,7 +709,7 @@ export default function BookingPage() {
                       1/2
                     </span>
                   </header>
-                  <form onSubmit={submit}>
+                  <form ref={bookingFormRef} onSubmit={submit}>
                     <div className="fp-selected-room">
                       <span className="fp-selected-code">
                         {campus}-<br />
@@ -763,7 +795,7 @@ export default function BookingPage() {
                     </label>
                     <p className="fp-form-note">Mỗi ca kéo dài 2 giờ; tối đa một lượt chưa hủy cho mỗi ngày sử dụng. Hủy lượt sẽ trả quota của ngày đó.</p>
                     {selectedEnd && selectedEnd.getTime() - now < 30 * 60_000 && selectedEnd.getTime() > now && (
-                      <p className="fp-error" role="status">Ca này còn dưới 30 phút. Bạn vẫn có thể đặt; vui lòng trả phòng trước {timeSlots.find((slot) => slot.start === startTime)?.end}.</p>
+                      <p className="fp-notice fp-notice--warning" role="status"><Icon>warning</Icon>Ca này còn dưới 30 phút. Bạn vẫn có thể đặt; vui lòng trả phòng trước {timeSlots.find((slot) => slot.start === startTime)?.end}.</p>
                     )}
                     <label className="fp-field">
                       <span>
@@ -873,6 +905,49 @@ export default function BookingPage() {
           Hồ Chí Minh
         </footer>
       </div>
+      {bookingNoticeOpen && (success || submitError || shortSlotWarning) && (
+        <div
+          className="fp-notice-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeBookingNotice();
+          }}
+        >
+          <section
+            className={`fp-notice-dialog fp-notice-dialog--${success ? "success" : shortSlotWarning ? "warning" : submitErrorTone}`}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="booking-notice-title"
+            aria-describedby="booking-notice-message"
+          >
+            <button
+              className="fp-notice-close"
+              type="button"
+              aria-label="Đóng thông báo"
+              onClick={closeBookingNotice}
+            >
+              <Icon>close</Icon>
+            </button>
+            <div className="fp-notice-dialog-icon" aria-hidden="true">
+              <Icon>{success ? "check" : shortSlotWarning || submitErrorTone === "warning" ? "warning" : "close"}</Icon>
+            </div>
+            <h2 id="booking-notice-title">
+              {success ? "Đặt phòng thành công" : shortSlotWarning ? "Lưu ý thời gian trả phòng" : "Đặt phòng không thành công"}
+            </h2>
+            <p id="booking-notice-message">{success || shortSlotWarning || submitError}</p>
+            <div className="fp-notice-dialog-actions">
+              {success && <Link to="/my-bookings">Xem lịch đặt</Link>}
+              {shortSlotWarning ? (
+                <>
+                  <button type="button" onClick={() => { closeBookingNotice(); setStartTime(""); }}>Chọn ca khác</button>
+                  <button type="button" onClick={confirmShortSlotBooking}>Tiếp tục đặt</button>
+                </>
+              ) : (
+                <button type="button" onClick={closeBookingNotice}>{success ? "Đóng" : "Đã hiểu"}</button>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

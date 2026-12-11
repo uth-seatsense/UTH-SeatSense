@@ -20,7 +20,7 @@ class BookingCreateRequest(BaseModel):
     room_id: StrictInt = Field(gt=0)
     starts_at: datetime
     ends_at: datetime
-    participant_count: StrictInt = Field(ge=7)
+    participant_count: StrictInt = Field(ge=6)
 
     @field_validator("starts_at", "ends_at")
     @classmethod

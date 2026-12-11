@@ -295,6 +295,7 @@ class BookingService:
         db: Session,
         *,
         campus_code: str | None,
+        booking_id: int | None,
         room_id: int | None,
         booking_date: date | None,
         status: str | None,
@@ -329,6 +330,8 @@ class BookingService:
         filters = []
         if campus_code is not None:
             filters.append(Campus.code == campus_code)
+        if booking_id is not None:
+            filters.append(Booking.booking_id == booking_id)
         if room_id is not None:
             filters.append(Booking.room_id == room_id)
         if booking_date is not None:

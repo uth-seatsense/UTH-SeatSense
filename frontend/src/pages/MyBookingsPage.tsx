@@ -338,7 +338,7 @@ export default function MyBookingsPage() {
                     <strong>VÉ ĐIỆN TỬ CHECK-IN</strong>
                     <small>
                       {selected
-                        ? `Mã lượt đặt: #UTH-PASS-${selected.id}`
+                        ? `Mã lượt đặt: #${selected.id}`
                         : "Chưa có vé được chọn"}
                     </small>
                   </div>
@@ -632,7 +632,7 @@ export default function MyBookingsPage() {
                             {date(item.starts_at)} · {time(item.starts_at)} –{" "}
                             {time(item.ends_at)} · {item.participant_count} chỗ
                           </span>
-                          <small>Mã vé: #UTH-PASS-{item.id}</small>
+                          <small>Mã lượt đặt: #{item.id}</small>
                         </span>
                         <span className={`mb-badge mb-status-${item.status}`}>
                           {labels[item.status] ?? item.status}

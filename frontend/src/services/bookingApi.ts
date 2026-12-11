@@ -124,8 +124,8 @@ export async function createBooking(request: BookingRequest) {
   if (duration !== 120 || ![7, 9, 11, 13, 15, 17].includes(start.getHours()) || start.getMinutes() !== 30) {
     return throwMockError(422, "invalid_booking_time", "Chỉ được đặt sáu ca cố định, mỗi ca hai giờ.");
   }
-  if (!Number.isInteger(request.participantCount) || request.participantCount < 7 || request.participantCount > room.capacity) {
-    return throwMockError(422, "participant_limit_exceeded", "Số thành viên phải từ 7 người đến sức chứa tối đa của phòng.");
+  if (!Number.isInteger(request.participantCount) || request.participantCount < 6 || request.participantCount > room.capacity) {
+    return throwMockError(422, "participant_limit_exceeded", "Số thành viên phải từ 6 người đến sức chứa tối đa của phòng.");
   }
   const now = Date.now();
   const shiftEnd = start.getTime() + 2 * 60 * 60_000;

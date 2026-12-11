@@ -134,9 +134,6 @@ data class Booking(
     val studentCode: String? = null,
     val purpose: String? = null,
     val cancellationReason: String? = null,
-    val bookingKind: String = "first",
-    val checkinOpenAt: String? = null,
-    val checkinDeadline: String? = null,
 )
 
 data class AvailabilitySlot(
@@ -523,10 +520,6 @@ class ApiClient(
         request("DELETE", "bookings/$bookingId")
     }
 
-    suspend fun returnBookingEarly(bookingId: Int) {
-        request("POST", "bookings/$bookingId/return")
-    }
-
     suspend fun createCheckInToken(bookingId: Int): CheckInToken {
         val body = request("POST", "bookings/$bookingId/check-in-token")
         return CheckInToken(
@@ -687,9 +680,6 @@ class ApiClient(
             studentCode = item.optionalString("student_code"),
             purpose = item.optionalString("purpose"),
             cancellationReason = item.optionalString("cancellation_reason"),
-            bookingKind = item.optionalString("booking_kind") ?: "first",
-            checkinOpenAt = item.optionalString("checkin_open_at"),
-            checkinDeadline = item.optionalString("checkin_deadline"),
         )
     }
 
@@ -724,15 +714,14 @@ class ApiClient(
             "daily_limit_exceeded" to "Bạn đã đạt giới hạn đặt phòng trong ngày.",
             "room_not_bookable" to "Không thể đặt loại không gian này.",
             "participant_limit_exceeded" to "Số thành viên không hợp lệ (tối thiểu 7, tối đa theo sức chứa phòng).",
-            "invalid_booking_time" to "Chỉ được đặt sáu ca cố định, mỗi ca hai giờ.",
-            "booking_too_late" to "Không nhận đặt trong năm phút cuối của ca.",
-            "invalid_booking_duration" to "Mỗi lượt đặt kéo dài đúng hai giờ.",
+            "invalid_booking_time" to "Giờ bắt đầu phải nằm trong tương lai.",
+            "invalid_booking_duration" to "Thời lượng đặt phòng phải từ 30 đến 120 phút.",
             "booking_advance_limit" to "Thời gian đặt vượt quá giới hạn đặt trước (tối đa 7 ngày).",
             "invalid_booking_date" to "Ngày đặt phòng không hợp lệ.",
             "availability_limit_exceeded" to "Khoảng thời gian kiểm tra vượt quá giới hạn cho phép.",
-            "booking_cancel_window_closed" to "Đã hết hạn check-in nên không thể hủy lượt đặt.",
+            "booking_cancel_window_closed" to "Đã qua thời hạn hủy lượt đặt trực tuyến (trước giờ bắt đầu 30 phút).",
             "booking_not_active" to "Lượt đặt này không còn ở trạng thái hoạt động.",
-            "checkin_window_not_open" to "Chưa đến khung giờ check-in của ca này.",
+            "checkin_window_not_open" to "Chưa đến thời gian check-in (mở từ đúng giờ bắt đầu).",
             "checkin_window_closed" to "Đã quá thời hạn check-in 15 phút.",
             "invalid_qr_token" to "Mã QR không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
             "checkin_token_expired" to "Mã check-in đã hết hạn.",

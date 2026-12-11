@@ -51,7 +51,7 @@ class Booking(Base):
     )
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # Existing rows remain nullable until migrated data is reviewed; new booking
-    # requests require at least 7 people; retain smaller historical groups.
+    # requests require at least 6 people; retain smaller historical groups.
     participant_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Self-reported booking metadata; ownership always comes from user_id.
     student_code: Mapped[str | None] = mapped_column(Text, nullable=True)
