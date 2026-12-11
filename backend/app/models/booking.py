@@ -58,6 +58,12 @@ class Booking(Base):
     purpose: Mapped[str | None] = mapped_column(String(32), nullable=True)
     checkin_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     no_show_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    booking_kind: Mapped[str] = mapped_column(String(20), nullable=False, default="first", server_default=text("'first'"))
+    checkin_open_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checkin_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminder_sent: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=text("false"))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_by: Mapped[str | None] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'booked'")
     )

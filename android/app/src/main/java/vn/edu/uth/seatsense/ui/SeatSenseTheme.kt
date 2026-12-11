@@ -389,7 +389,7 @@ internal object SeatSenseFormatters {
                 !startsInstant.isBefore(wStart) && !endsInstant.isAfter(wEnd)
             }
             val state = when {
-                !startZoned.isAfter(now) -> SlotState.Past
+                !endZoned.isAfter(now) || Duration.between(now.toInstant(), endsInstant).toMinutes() < 5 -> SlotState.Past
                 overlapsOwn -> SlotState.BookedByUser
                 overlapsBusy || blockedByServerAvailability -> SlotState.Busy
                 else -> SlotState.Available
@@ -407,45 +407,52 @@ internal object SeatSenseFormatters {
 
     fun checkInWindowRange(
         startsAtIso: String,
+        endsAtIso: String? = null,
         graceMinutes: Long = 15L,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        checkinOpenAtIso: String? = null,
+        checkinDeadlineIso: String? = null,
     ): Pair<String, String> {
         val start = parseInstantOrNull(startsAtIso) ?: return "--:--" to "--:--"
-        val end = start.plusSeconds(graceMinutes * 60L)
-        return start.atZone(zoneId).format(hmFormatter) to end.atZone(zoneId).format(hmFormatter)
-    }
-
-    fun cancelDeadlineHm(
-        startsAtIso: String,
-        cutoffMinutes: Long = 30L,
-        zoneId: ZoneId = ZoneId.systemDefault(),
-    ): String {
-        val start = parseInstantOrNull(startsAtIso) ?: return "--:--"
-        return start.minusSeconds(cutoffMinutes * 60L).atZone(zoneId).format(hmFormatter)
+        val shiftEnd = parseInstantOrNull(endsAtIso)
+        val advance = shiftEnd != null && Duration.between(start, shiftEnd).toMinutes() >= 120
+        val validFrom = parseInstantOrNull(checkinOpenAtIso)
+            ?: if (advance) start.minusSeconds(graceMinutes * 60L) else start
+        val expires = parseInstantOrNull(checkinDeadlineIso)
+            ?: if (advance) start else minOf(start.plusSeconds(graceMinutes * 60L), shiftEnd ?: start.plusSeconds(graceMinutes * 60L))
+        return validFrom.atZone(zoneId).format(hmFormatter) to expires.atZone(zoneId).format(hmFormatter)
     }
 
     fun checkInCountdownText(
         startsAtIso: String,
+        endsAtIso: String? = null,
         nowInstant: Instant,
         graceMinutes: Long = 15L,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        checkinOpenAtIso: String? = null,
+        checkinDeadlineIso: String? = null,
     ): Pair<String, Boolean> {
         val start = parseInstantOrNull(startsAtIso) ?: return "Chưa rõ thời gian" to false
-        val expiry = start.plusSeconds(graceMinutes * 60L)
+        val shiftEnd = parseInstantOrNull(endsAtIso)
+        val advance = shiftEnd != null && Duration.between(start, shiftEnd).toMinutes() >= 120
+        val opens = parseInstantOrNull(checkinOpenAtIso)
+            ?: if (advance) start.minusSeconds(graceMinutes * 60L) else start
+        val expiry = parseInstantOrNull(checkinDeadlineIso)
+            ?: if (advance) start else minOf(start.plusSeconds(graceMinutes * 60L), shiftEnd ?: start.plusSeconds(graceMinutes * 60L))
         return when {
-            nowInstant.isBefore(start) -> {
-                val untilOpen = Duration.between(nowInstant, start).seconds.coerceAtLeast(0)
+            nowInstant.isBefore(opens) -> {
+                val untilOpen = Duration.between(nowInstant, opens).seconds.coerceAtLeast(0)
                 if (untilOpen <= 3600L) {
                     "Mở check-in sau: ${OtpLoginHelper.formatCountdown(untilOpen.toInt())}" to false
                 } else {
-                    "Mở check-in lúc ${start.atZone(zoneId).format(hmFormatter)} (${start.atZone(zoneId).format(dmFormatter)})" to false
+                    "Mở check-in lúc ${opens.atZone(zoneId).format(hmFormatter)} (${opens.atZone(zoneId).format(dmFormatter)})" to false
                 }
             }
             nowInstant.isBefore(expiry) -> {
                 val remaining = Duration.between(nowInstant, expiry).seconds.coerceAtLeast(0)
                 "Hết hạn check-in sau: ${OtpLoginHelper.formatCountdown(remaining.toInt())}" to true
             }
-            else -> "Đã quá hạn check-in 15 phút" to true
+            else -> "Đã quá hạn check-in" to true
         }
     }
 

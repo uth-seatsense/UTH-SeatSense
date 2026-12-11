@@ -8,6 +8,7 @@ import {
   createCheckInToken,
   getBookings,
   isMockEnabled,
+  returnBookingEarly,
 } from "../services/api.js";
 import QrCode from "../components/QrCode";
 import fixtures from "../../mocks/my-bookings.json";
@@ -18,6 +19,9 @@ type Booking = {
   status: string;
   starts_at: string;
   ends_at: string;
+  booking_kind?: "first" | "follow_up";
+  checkin_open_at?: string | null;
+  checkin_deadline?: string | null;
   participant_count: number | null;
   cancellation_reason?: string | null;
   room: { name: string; code: string; location?: string; campus_code?: string };
@@ -43,8 +47,9 @@ const date = (value: string) =>
     timeZone: "Asia/Ho_Chi_Minh",
   });
 export const canCancelBooking = (booking: Booking, now = Date.now()) =>
-  booking.status === "booked" &&
-  new Date(booking.starts_at).getTime() - now >= 30 * 60_000;
+  (booking.status === "booked" ||
+    (booking.status === "checked_in" && now < new Date(booking.starts_at).getTime())) &&
+  now < new Date(booking.checkin_deadline ?? booking.starts_at).getTime();
 function Icon({ children }: { children: string }) {
   return (
     <span className="material-symbols-outlined" aria-hidden="true">
@@ -64,6 +69,7 @@ export default function MyBookingsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(location.state?.notice ?? "");
   const [confirming, setConfirming] = useState(false);
+  const [returnStep, setReturnStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [qr, setQr] = useState<{
     payload: string;
@@ -165,10 +171,10 @@ export default function MyBookingsPage() {
       ? Promise.resolve({
           booking_id: selected.id,
           qr_token: `DEMO-ONLY-${selected.id}`,
-          valid_from: selected.starts_at,
-          expires_at: new Date(
-            new Date(selected.starts_at).getTime() + 15 * 60_000,
-          ).toISOString(),
+          valid_from: selected.checkin_open_at ?? (selected.booking_kind === "follow_up"
+            ? selected.starts_at
+            : new Date(new Date(selected.starts_at).getTime() - 15 * 60_000).toISOString()),
+          expires_at: selected.checkin_deadline ?? selected.starts_at,
         })
       : createCheckInToken(selected.id);
     request
@@ -246,6 +252,25 @@ export default function MyBookingsPage() {
     } finally {
       setBusy(false);
     }
+  }
+  async function handleEarlyReturn() {
+    if (!selected || selected.status !== "checked_in") return;
+    if (returnStep === 1) { setReturnStep(2); return; }
+    if (returnStep !== 2) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (!mock) await returnBookingEarly(selected.id);
+      setBookings((items) => {
+        const updated = items.map((item) => item.id === selected.id ? { ...item, status: "completed" } : item);
+        if (mock) mockBookings.current = updated;
+        return updated;
+      });
+      setNotice("Đã trả phòng. Phòng hiện đã sẵn sàng cho lượt khác.");
+      setReturnStep(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể xác nhận trả phòng.");
+    } finally { setBusy(false); }
   }
   const visible = bookings.filter(
     (item) =>
@@ -346,7 +371,7 @@ export default function MyBookingsPage() {
                         <div>
                           <small>Thời gian phiên học</small>
                           <strong>
-                            {time(selected.starts_at)} –{" "}
+                            {qr ? time(qr.validFrom) : time(selected.starts_at)} –{" "}
                             {time(selected.ends_at)}
                           </strong>
                           <span>{date(selected.starts_at)}</span>
@@ -475,7 +500,7 @@ export default function MyBookingsPage() {
                         <span>
                           Khung giờ quét hợp lệ:{" "}
                           <strong>
-                            {time(selected.starts_at)} –{" "}
+                            {qr ? time(qr.validFrom) : time(selected.starts_at)} –{" "}
                             {qr ? time(qr.expiresAt) : "Theo thời hạn trên mã QR"}
                           </strong>
                           <small>
@@ -485,6 +510,11 @@ export default function MyBookingsPage() {
                         </span>
                       </div>
                       <div className="mb-ticket-actions">
+                        {selected.status === "checked_in" && (
+                          <button type="button" className="mb-cancel" onClick={() => setReturnStep(1)}>
+                            <Icon>logout</Icon> Trả phòng sớm
+                          </button>
+                        )}
                         {canCancelBooking(selected, now) ? (
                           <>
                             <button
@@ -494,12 +524,11 @@ export default function MyBookingsPage() {
                               <Icon>cancel</Icon>Hủy đặt phòng này
                             </button>
                             <p>
-                              Được phép hủy đến{" "}
+                              Được phép hủy đến hạn check-in{" "}
                               <strong>
                                 {time(
                                   new Date(
-                                    new Date(selected.starts_at).getTime() -
-                                      30 * 60_000,
+                                    new Date(selected.checkin_deadline ?? selected.starts_at).getTime(),
                                   ).toISOString(),
                                 )}{" "}
                                 · {date(selected.starts_at)}
@@ -510,7 +539,7 @@ export default function MyBookingsPage() {
                         ) : (
                           <p>
                             {selected.status === "booked"
-                              ? "Đã qua hạn hủy trực tuyến (30 phút trước giờ bắt đầu). Vui lòng liên hệ thủ thư."
+                              ? "Đã hết hạn check-in hoặc lượt đang được sử dụng; lượt đang dùng không thể hủy."
                               : "Lượt đặt này không thể hủy trực tuyến."}
                           </p>
                         )}
@@ -648,9 +677,8 @@ export default function MyBookingsPage() {
                       <Icon>event_busy</Icon>
                       <h3>Chủ động hủy lịch</h3>
                       <p>
-                        Bạn có thể hủy khi còn ít nhất <strong>30 phút</strong>{" "}
-                        trước giờ bắt đầu. Sau thời hạn này, vui lòng liên hệ
-                        thủ thư hỗ trợ.
+                        Bạn có thể hủy trước hạn check-in hiển thị trên vé, kể cả
+                        khi đã check-in sớm nhưng ca chưa bắt đầu.
                       </p>
                     </article>
                     <article>
@@ -727,6 +755,23 @@ export default function MyBookingsPage() {
                 onClick={handleCancel}
               >
                 {busy ? "Đang hủy..." : "Xác nhận hủy"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {returnStep > 0 && selected && (
+        <div className="mb-modal-backdrop">
+          <section className="mb-modal" role="dialog" aria-modal="true" aria-labelledby="mb-return-title">
+            <Icon>logout</Icon>
+            <h2 id="mb-return-title">{returnStep === 1 ? "Bạn muốn trả phòng trước giờ hết ca?" : "Xác nhận trả phòng ngay?"}</h2>
+            <p>Phòng sẽ được mở cho sinh viên khác ngay sau khi xác nhận.</p>
+            {returnStep === 2 && <p>Hành động này kết thúc lượt sử dụng và không thể hoàn tác.</p>}
+            {error && <p role="alert" className="mb-error">{error}</p>}
+            <div>
+              <button disabled={busy} onClick={() => setReturnStep(0)}>Quay lại</button>
+              <button className="mb-cancel" disabled={busy} onClick={handleEarlyReturn}>
+                {busy ? "Đang xác nhận…" : returnStep === 1 ? "Tiếp tục" : "Xác nhận trả phòng"}
               </button>
             </div>
           </section>

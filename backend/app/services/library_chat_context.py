@@ -39,22 +39,19 @@ def library_sources(config: Settings) -> dict[str, Source]:
         ),
         "booking_limits": Source(
             "Cấu hình đặt phòng đang áp dụng trên hệ thống",
-            f"Mỗi lượt kéo dài {config.booking_min_duration_minutes}–"
-            f"{config.booking_max_duration_minutes} phút; đặt trước tối đa "
-            f"{config.booking_max_advance_days} ngày. Giới hạn "
-            f"{config.booking_max_per_day} lượt/người theo ngày UTC của giờ bắt đầu. "
-            f"Hệ thống chừa {config.booking_gap_minutes} phút giữa các lượt của cùng phòng.",
+            "Sáu ca mỗi ngày lúc 07:30, 09:30, 11:30, 13:30, 15:30, 17:30; mỗi ca 2 giờ, đóng cửa 19:30. "
+            "\u0110\u1eb7t tr\u01b0\u1edbc t\u1ed1i \u0111a 7 ng\u00e0y; m\u1ed7i sinh vi\u00ean m\u1ed9t l\u01b0\u1ee3t/ng\u00e0y. "
+            "Các ca có thể liền nhau, không có thời gian đệm.",
         ),
         "cancel_booking": Source(
             "Màn hình Lịch đặt của tôi và cấu hình hủy hiện hành",
-            "Mở Lịch đặt của tôi, chọn lượt chưa check-in còn ở trạng thái đã đặt và chọn hủy. "
-            f"Hệ thống cho phép hủy online trước giờ bắt đầu ít nhất "
-            f"{config.booking_cancel_cutoff_minutes} phút. Hãy kiểm tra trạng thái sau khi xác nhận.",
+            "Mở Lịch đặt của tôi và hủy trước hạn check-in ghi trên vé. Có thể hủy cả lượt đã check-in sớm khi ca chưa bắt đầu. "
+            "Sau khi check-in trong ca, dùng nút Trả phòng sớm để giải phóng phòng.",
         ),
         "check_in": Source(
             "Vé QR và cấu hình check-in hiện hành",
             "Mở vé QR của lượt đặt còn hiệu lực trong Lịch đặt của tôi. "
-            f"Cửa sổ check-in bắt đầu đúng giờ đặt và đóng sau {config.checkin_grace_minutes} phút; "
+            "Ca đặt trước cho check-in từ 15 phút trước đến đúng giờ ca; lượt nhận thêm có hạn 15 phút từ lúc đặt, cắt tại hết ca. "
             "xem hạn cụ thể trên vé. Nếu không quét được, nhờ quầy thủ thư hỗ trợ. "
             "Chatbot không hiển thị vé hoặc mã check-in.",
         ),

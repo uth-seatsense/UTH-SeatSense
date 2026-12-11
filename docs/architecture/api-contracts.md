@@ -170,8 +170,8 @@ SRS 1.9, FR-OPT-01 xếp dự báo mật độ 1–2 giờ hoặc thông báo ch
 | FR-AUTH-05, BR-16 | Portal/SSO seam được đánh dấu chờ trường | Chỉ bật sau văn bản đồng ý, đầu mối kỹ thuật và giao thức/claim chính thức. |
 | FR-SITE-01 | Đã thêm entity `campuses` và `rooms.campus_id` vào schema/migration; contract room mang cả `campus_id` và `campus_code` | Phòng dữ liệu cũ được để `campus_id = null` cho tới khi xác minh CS1/CS3. Phải ánh xạ dữ liệu phòng trước khi bật filter/tổng hợp theo campus; không tự suy ra campus từ `building`. |
 | FR-OCC-01–06, BR-01/02 | Runtime tính occupancy từ N0 và CountEvent có event UUID; khi chưa có phiên, event CV online đầu tiên tự tạo phiên N0=0 (`started_by = NULL`) | N0=0 giả định phòng trống lúc bắt đầu; người vận hành cần hiệu chỉnh nếu phòng đã có người/số đếm lệch. Không công bố số chỗ trống/mức đông chính thức khi baseline hoặc sức chứa chưa đáng tin cậy. |
-| FR-BOOK-02–06, BR-03/04/18/19 | Booking create/list/get/cancel có khung; request có `participant_count`, response có object `room` để tránh gọi bổ sung từng phòng | Quy tắc 30–120 phút, đặt trước tối đa 7 ngày, buffer 15 phút, 2–6 người, quota một lượt/người/ngày và cutoff hủy 30 phút đã ghi theo SRS 1.9; giá trị tạm nội bộ, cần thư viện xác nhận trước vận hành. |
-| FR-CHK-01–03, BR-05–08 (Should) | Đã đề xuất endpoint phát token QR; token opaque, dùng một lần; đã mô tả cửa sổ check-in và xử lý no-show định kỳ | QR/no-show là Should, không phải điều kiện FR Must. Runtime hiện đặt mặc định 10 phút qua `CHECKIN_GRACE_MINUTES`/`NOSHOW_TIMEOUT_MINUTES`; SRS 1.9 vẫn ghi 15 phút và cần thư viện xác nhận trước vận hành. |
+| FR-BOOK-02–06, BR-03/04/18/19 | Booking create/list/get/cancel; API dùng sáu ca cố định 2 giờ, đặt trước tối đa 7 ngày, một lượt/người/ngày; trả loại lượt và thời hạn check-in | Giao diện client phải đọc `booking_kind`, `checkin_open_at` và `checkin_deadline` từ API để hiển thị đúng cửa sổ. |
+| FR-CHK-01–03, BR-05–08 (Should) | QR token dùng một lần; cửa sổ check-in theo loại lượt; no-show được đánh giá theo giờ hiện tại khi đọc/đặt phòng, worker chỉ quét bù | QR/no-show là Should, không phải điều kiện FR Must. Quy tắc runtime/SRS đã đồng bộ theo quyết định ngày 11/12/2026. |
 | FR-DASH-01/02, BR-10 (Should) | SEAT-86 dashboard summary implemented | Current density, capacity, booking, check-in, no-show and room-hour utilization; filters CS1/CS3 and an aware time range up to 90 days. |
 | FR-ADMIN-01, BR-09/20 | Chưa có endpoint quản trị | Cần operation quản lý phòng/sức chứa/active state, gán vai trò, cấu hình chính sách và audit log; giới hạn cho tài khoản `librarian` được cấp quyền. |
 | FR-OPT-01 | Đã thêm option subscription thông báo | Could, ngoài MVP; channel/threshold/cooldown cần xác nhận. |
@@ -251,7 +251,7 @@ Lưu ý về scope CV: SEAT-34 chốt nhận CountResult batch với idempotency
 2. Chốt role matrix và scope xem dashboard/booking; thêm auth middleware và API key CV.
 3. Chốt token/OTP và Portal SSO dựa trên thông tin trường; không chặn MVP OTP.
 4. Đồng bộ schema/router legacy `reservations` sang target `bookings`; xác nhận pagination, timezone và chính sách xung đột trước khi triển khai.
-5. Xác nhận với thư viện việc runtime đang dùng 10 phút trong khi SRS 1.9 ghi 15 phút; FR-CHK và dashboard thuộc Should. Giờ hoạt động chưa được SRS quy định, cần quyết định nghiệp vụ trước khi thêm validation.
+5. Đối chiếu các triển khai client với cửa sổ và metadata booking trong API contract; giữ giờ địa phương `Asia/Ho_Chi_Minh` nhất quán.
 6. Đã sinh OpenAPI runtime 3.1.0 từ source; lưu snapshot hoặc thêm đối chiếu CI sau khi các route còn thiếu được triển khai.
 
 ---
@@ -1560,3 +1560,23 @@ occupancy/booking services. Only provider HTTP is mocked; no API key, external
 LLM call, application database or Jira write is needed. These tests do not
 replace SEAT-101's broader chatbot acceptance/security testing or a live-model
 smoke test after credentials and privacy approval are available.
+
+## Fixed-shift booking lifecycle (2026-12-11)
+
+`POST /api/v1/bookings` accepts one of six local shift starts (07:30 through
+17:30 in two-hour increments) and a two-hour requested range. The service
+classifies the reservation as `first` or `follow_up`; follow-up bookings start
+immediately and end at the shift close. First bookings check in from 15 minutes
+before through the exact shift start. Follow-up bookings check in for 15
+minutes after booking, capped at shift close. Responses include `booking_kind`,
+`checkin_open_at`, `checkin_deadline` and the existing `starts_at`/`ends_at`
+fields. Availability returns
+only shifts that are currently bookable, including a shift released by an
+expired check-in even before the background worker runs.
+
+`POST /api/v1/bookings/{booking_id}/return` completes an active check-in and
+releases the remaining room time. `GET /api/v1/notifications` returns up to
+50 notifications and `unread_count`; `POST
+/api/v1/notifications/{notification_id}/read` marks the caller's notification
+read. Notifications cover booking creation, check-in, cancellation, early
+return, staff actions, no-show, reminders, and automatic completion.

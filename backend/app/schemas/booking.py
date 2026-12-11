@@ -30,12 +30,15 @@ class BookingRead(BaseModel):
     status: Literal["booked", "checked_in", "completed", "cancelled", "no_show"]
     starts_at: datetime
     ends_at: datetime
+    booking_kind: Literal["first", "follow_up"] = "first"
+    checkin_open_at: datetime | None = None
     checkin_at: datetime | None
+    checkin_deadline: datetime | None = None
     no_show_at: datetime | None
     cancellation_reason: str | None = None
     room: RoomRead
 
-    @field_validator("starts_at", "ends_at", "checkin_at", "no_show_at", mode="before")
+    @field_validator("starts_at", "ends_at", "checkin_open_at", "checkin_at", "checkin_deadline", "no_show_at", mode="before")
     @classmethod
     def normalize_response_times(cls, value: datetime | None) -> datetime | None:
         if value is None:

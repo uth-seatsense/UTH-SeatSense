@@ -212,6 +212,7 @@ internal fun MyBookingsScreen(
     onFeedbackError: (String) -> Unit,
     onGenerateQr: (Int) -> Unit,
     onCancelBooking: (Int) -> Unit,
+    onReturnBooking: (Int) -> Unit,
     onScanQr: () -> Unit,
     onGoToBooking: () -> Unit,
 ) {
@@ -235,6 +236,8 @@ internal fun MyBookingsScreen(
         )
     }
     var cancelTarget by remember { mutableStateOf<Booking?>(null) }
+    var returnTarget by remember { mutableStateOf<Booking?>(null) }
+    var returnConfirmStep by remember { mutableIntStateOf(1) }
 
     var nowInstant by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(Unit) {
@@ -361,6 +364,7 @@ internal fun MyBookingsScreen(
                         },
                         onScanQr = onScanQr,
                         onRequestCancel = { cancelTarget = booking },
+                        onRequestReturn = { returnTarget = booking; returnConfirmStep = 1 },
                     )
                 }
             }
@@ -379,7 +383,7 @@ internal fun MyBookingsScreen(
             title = { Text("Xác nhận hủy đặt phòng", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Bạn có chắc muốn hủy lượt đặt ${target.roomName} (${SeatSenseFormatters.formatTimeRange(target.startsAt, target.endsAt)})?\n\nLưu ý: Hệ thống chỉ cho phép hủy trước giờ bắt đầu ít nhất 30 phút.",
+                    "Bạn có chắc muốn hủy lượt đặt ${target.roomName} (${SeatSenseFormatters.formatTimeRange(target.startsAt, target.endsAt)})? Lượt đặt được hủy đến hạn check-in ghi trên vé.",
                     fontSize = 12.5.sp,
                     color = SeatSenseColors.TextSecondary,
                 )
@@ -403,6 +407,20 @@ internal fun MyBookingsScreen(
             },
         )
     }
+    returnTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { returnTarget = null },
+            title = { Text(if (returnConfirmStep == 1) "Bạn muốn trả phòng sớm?" else "Xác nhận kết thúc lượt sử dụng?", fontWeight = FontWeight.Bold) },
+            text = { Text(if (returnConfirmStep == 1) "Phòng ${target.roomName} sẽ được mở ngay cho người khác." else "Sau xác nhận này, lượt đặt kết thúc và không thể hoàn tác.") },
+            confirmButton = {
+                Button(onClick = {
+                    if (returnConfirmStep == 1) returnConfirmStep = 2
+                    else { val id = target.id; returnTarget = null; onReturnBooking(id) }
+                }, enabled = !busy) { Text(if (returnConfirmStep == 1) "Tiếp tục" else "Xác nhận trả phòng") }
+            },
+            dismissButton = { OutlinedButton(onClick = { returnTarget = null }, enabled = !busy) { Text("Quay lại") } },
+        )
+    }
 }
 
 @Composable
@@ -417,6 +435,7 @@ private fun BoardingPassTicketCard(
     onSaveQr: (Bitmap) -> Unit,
     onScanQr: () -> Unit,
     onRequestCancel: () -> Unit,
+    onRequestReturn: () -> Unit,
 ) {
     val qrPayload = remember(token) {
         token?.let {
@@ -431,11 +450,22 @@ private fun BoardingPassTicketCard(
     }
     val (countdownText, insideOrPastWindow) = SeatSenseFormatters.checkInCountdownText(
         startsAtIso = booking.startsAt,
+        endsAtIso = booking.endsAt,
         nowInstant = nowInstant,
+        checkinOpenAtIso = booking.checkinOpenAt,
+        checkinDeadlineIso = booking.checkinDeadline,
     )
-    val (winStart, winEndDefault) = remember(booking.startsAt) {
-        SeatSenseFormatters.checkInWindowRange(booking.startsAt)
+    val (winStartDefault, winEndDefault) = remember(
+        booking.startsAt, booking.endsAt, booking.checkinOpenAt, booking.checkinDeadline,
+    ) {
+        SeatSenseFormatters.checkInWindowRange(
+            startsAtIso = booking.startsAt,
+            endsAtIso = booking.endsAt,
+            checkinOpenAtIso = booking.checkinOpenAt,
+            checkinDeadlineIso = booking.checkinDeadline,
+        )
     }
+    val winStart = token?.validFrom?.takeIf { it.isNotBlank() }?.let { SeatSenseFormatters.formatLocalTimeHm(it) }?.takeIf { it != "--:--" } ?: winStartDefault
     val winEnd = remember(token, winEndDefault) {
         token?.expiresAt
             ?.takeIf { it.isNotBlank() }
@@ -443,9 +473,8 @@ private fun BoardingPassTicketCard(
             ?.takeIf { it != "--:--" }
             ?: winEndDefault
     }
-    val cancelDeadline = remember(booking.startsAt) {
-        SeatSenseFormatters.cancelDeadlineHm(booking.startsAt)
-    }
+    val cancelDeadline = token?.expiresAt?.takeIf { it.isNotBlank() }
+        ?.let { SeatSenseFormatters.formatLocalTimeHm(it) }?.takeIf { it != "--:--" } ?: winEndDefault
 
     Surface(
         color = Color.White,
@@ -868,7 +897,10 @@ private fun BoardingPassTicketCard(
                                 fontSize = 11.sp,
                             )
                             Text(
-                                text = "(Hệ thống mở check-in từ giờ bắt đầu đến sau 15 phút; mã QR chỉ dùng một lần).",
+                                text = if (booking.bookingKind == "follow_up")
+                                    "Ca nhận thêm: check-in trong 15 phút từ lúc đặt; mã QR chỉ dùng một lần."
+                                else
+                                    "Ca đặt trước: check-in từ 15 phút trước đến đúng giờ bắt đầu; mã QR chỉ dùng một lần.",
                                 color = SeatSenseColors.TextMuted,
                                 fontSize = 10.sp,
                                 lineHeight = 14.sp,
@@ -882,6 +914,11 @@ private fun BoardingPassTicketCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (booking.status == "checked_in") {
+                        OutlinedButton(onClick = onRequestReturn, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Text("Trả phòng sớm")
+                        }
+                    }
                     if (qrBitmap != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -955,7 +992,7 @@ private fun BoardingPassTicketCard(
                     }
 
                     Text(
-                        text = "* Được phép hủy trước $cancelDeadline không tính vi phạm nội quy thư viện.",
+                        text = "* Bạn có thể hủy trước hạn check-in $cancelDeadline.",
                         color = SeatSenseColors.TextMuted,
                         fontSize = 10.sp,
                         textAlign = TextAlign.Center,

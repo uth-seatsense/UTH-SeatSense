@@ -1,6 +1,6 @@
 import AppSidebar from "../components/AppSidebar.tsx";
 import AppTopbar from "../components/AppTopbar.tsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { getRoomById } from "../services/api.js";
@@ -13,15 +13,31 @@ import {
   type BookingRoom,
 } from "../services/bookingApi";
 
-const CLOSING_TIME = "19:00";
+const CLOSING_TIME = "19:30";
 const MIN_PARTICIPANTS = 7;
-const CANDIDATE_STARTS = Array.from({ length: 23 }, (_, index) => {
-  const minute = 450 + index * 30;
+const CANDIDATE_STARTS = [450, 570, 690, 810, 930, 1050].map((minute) => {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 });
 
 function toDateInputValue(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function libraryDateInputValue(date: Date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function addCalendarDays(value: string, days: number) {
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
 }
 
 function localDateTime(date: string, time: string) {
@@ -37,7 +53,16 @@ function formatDate(date: string) {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
-  }).format(new Date(`${date}T12:00:00`));
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date(`${date}T12:00:00+07:00`));
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date(value));
 }
 
 function Icon({ children }: { children: string }) {
@@ -60,8 +85,8 @@ export default function BookingPage() {
     user: { display_name?: string; email?: string; student_code?: string } | null;
   };
   const [searchParams] = useSearchParams();
-  const today = toDateInputValue(new Date());
-  const maxDate = toDateInputValue(new Date(Date.now() + 7 * 86_400_000));
+  const today = libraryDateInputValue(new Date());
+  const maxDate = addCalendarDays(today, 7);
   const requestedDate = searchParams.get("date") || "";
   const validRequestedDate =
     /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
@@ -69,13 +94,14 @@ export default function BookingPage() {
     requestedDate >= today && requestedDate <= maxDate;
   const [campus, setCampus] = useState("CS1");
   const [date, setDate] = useState(validRequestedDate ? requestedDate : today);
+  const datePickerRef = useRef<HTMLInputElement>(null);
   const [rooms, setRooms] = useState<BookingRoom[]>([]);
   const [roomId, setRoomId] = useState<number | null>(null);
   const [availabilityByRoom, setAvailabilityByRoom] = useState<
     Record<number, AvailabilitySlot[]>
   >({});
   const [startTime, setStartTime] = useState("");
-  const [durationMinutes, setDurationMinutes] = useState(120);
+  const durationMinutes = 120;
   const [participantInput, setParticipantInput] = useState(String(MIN_PARTICIPANTS));
   const participants = Number(participantInput);
   const [studentId, setStudentId] = useState(() => {
@@ -86,6 +112,7 @@ export default function BookingPage() {
   const [loadingAvailability, setLoadingAvailability] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [availabilityRefresh, setAvailabilityRefresh] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [submitErrorCode, setSubmitErrorCode] = useState("");
@@ -128,9 +155,11 @@ export default function BookingPage() {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  const tomorrowDate = new Date();
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrow = toDateInputValue(tomorrowDate);
+  useEffect(() => {
+    const timer = setInterval(() => setAvailabilityRefresh((value) => value + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const tomorrow = addCalendarDays(today, 1);
   const visibleRooms = useMemo(
     () =>
       rooms.filter(
@@ -155,6 +184,13 @@ export default function BookingPage() {
     setDate(value);
     setStartTime("");
     clearFeedback();
+  }
+  function openDatePicker() {
+    const picker = datePickerRef.current;
+    if (!picker) return;
+    const nativePicker = picker as HTMLInputElement & { showPicker?: () => void };
+    if (nativePicker.showPicker) nativePicker.showPicker();
+    else picker.click();
   }
   useEffect(() => {
     if (!visibleRooms.some((room) => room.id === roomId)) {
@@ -190,9 +226,10 @@ export default function BookingPage() {
             );
             const end = `${String(endsAt.getHours()).padStart(2, "0")}:${String(endsAt.getMinutes()).padStart(2, "0")}`;
             const past = startsAt.getTime() <= now;
+            const shiftStillOpen = endsAt.getTime() > now && endsAt.getTime() - now >= 5 * 60_000;
             const available =
-              !past &&
-              startsAt.getTime() <= now + 7 * 86_400_000 &&
+              shiftStillOpen &&
+              date <= maxDate &&
               end <= CLOSING_TIME &&
               (availabilityByRoom[room.id] ?? []).some(
                 (slot) =>
@@ -274,7 +311,7 @@ export default function BookingPage() {
         if (!controller.signal.aborted) setLoadingAvailability(false);
       });
     return () => controller.abort();
-  }, [rooms, date, retryCount]);
+  }, [rooms, date, retryCount, availabilityRefresh]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -286,7 +323,8 @@ export default function BookingPage() {
       !selectedStart ||
       !selectedEnd ||
       !selectedSlotAvailable ||
-      selectedStart.getTime() <= Date.now()
+      selectedEnd.getTime() <= Date.now() ||
+      selectedEnd.getTime() - Date.now() < 5 * 60_000
     ) {
       setSubmitError("Vui lòng chọn phòng và khung giờ còn trống.");
       return;
@@ -313,12 +351,16 @@ export default function BookingPage() {
         purpose,
       });
       setSuccess(
-        `Đặt phòng thành công · Mã lượt đặt #${booking.id} · ${selectedRoom.name}, ${formatDate(date)}, ${startTime}–${timeSlots.find((slot) => slot.start === startTime)?.end}.`,
+        `Đặt phòng thành công · Mã lượt đặt #${booking.id} · ${selectedRoom.name}, ${formatDate(date)}, ${formatTime(booking.starts_at)}–${formatTime(booking.ends_at)}.`,
       );
     } catch (error) {
-      setSubmitError(getErrorMessage(error));
       const code = (error as { code?: string })?.code ?? "";
       setSubmitErrorCode(code);
+      setSubmitError(
+        code === "daily_limit_exceeded"
+          ? `Bạn đã dùng lượt đặt cho ngày ${formatDate(date)}. Lượt đã hủy không tính vào giới hạn ngày.`
+          : getErrorMessage(error),
+      );
       if (code === "booking_conflict") {
         try {
           const latest = await getBookingAvailability(selectedRoom.id, date);
@@ -405,6 +447,7 @@ export default function BookingPage() {
                   >
                     <Icon>edit_calendar</Icon>
                     <input
+                      ref={datePickerRef}
                       id="booking-date"
                       aria-label="Ngày sử dụng"
                       type="date"
@@ -417,6 +460,9 @@ export default function BookingPage() {
                     />
                   </label>
                 </div>
+                <small className="fp-date-range-hint">
+                  Chọn ngày từ hôm nay đến {formatDate(maxDate)} (tối đa 7 ngày) bằng biểu tượng lịch.
+                </small>
                 {date !== today && date !== tomorrow && (
                   <small className="fp-custom-date">{formatDate(date)}</small>
                 )}
@@ -572,7 +618,7 @@ export default function BookingPage() {
                                     isSelected && startTime === slot.start
                                   }
                                   aria-label={`${room.name} ${slot.start} đến ${slot.end} ${slot.available ? "còn trống" : "không khả dụng"}`}
-                                  className={`${isSelected && startTime === slot.start ? "selected" : ""} ${slot.past ? "past" : ""}`}
+                                  className={`${isSelected && startTime === slot.start ? "selected" : ""} ${slot.past && !slot.available ? "past" : ""}`}
                                   onClick={() =>
                                     chooseRoom(room.id, slot.start)
                                   }
@@ -581,8 +627,10 @@ export default function BookingPage() {
                                     {slot.start} - {slot.end}
                                   </strong>
                                   <small>
-                                    {slot.past
-                                      ? "Đã qua giờ"
+                                    {slot.past && slot.available
+                                      ? "Đang diễn ra · nhận đặt nhanh"
+                                      : slot.past
+                                        ? "Đã qua giờ"
                                       : !slot.available
                                         ? "Không khả dụng"
                                         : isSelected && startTime === slot.start
@@ -689,10 +737,15 @@ export default function BookingPage() {
                           </select>
                         </label>
                       </div>
-                      <p className="fp-date-summary">
+                      <button
+                        type="button"
+                        className="fp-date-summary"
+                        aria-label={`Đổi ngày sử dụng, hiện chọn ${formatDate(date)}`}
+                        onClick={openDatePicker}
+                      >
                         <Icon>calendar_month</Icon>Ngày sử dụng:{" "}
                         <strong>{formatDate(date)}</strong>
-                      </p>
+                      </button>
                     </div>
                     <label className="fp-field">
                       <span>Mục đích sử dụng phòng chuyên đề</span>
@@ -708,25 +761,10 @@ export default function BookingPage() {
                         <option value="discussion">Thảo luận nhóm</option>
                       </select>
                     </label>
-                    <label className="fp-field">
-                      <span>Thời lượng phiên học</span>
-                      <select
-                        aria-label="Thời lượng"
-                        value={durationMinutes}
-                        disabled={submitting}
-                        onChange={(event) => {
-                          setDurationMinutes(Number(event.target.value));
-                          setStartTime("");
-                          clearFeedback();
-                        }}
-                      >
-                        {[30, 60, 90, 120].map((minutes) => (
-                          <option key={minutes} value={minutes}>
-                            {minutes} phút
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <p className="fp-form-note">Mỗi ca kéo dài 2 giờ; tối đa một lượt chưa hủy cho mỗi ngày sử dụng. Hủy lượt sẽ trả quota của ngày đó.</p>
+                    {selectedEnd && selectedEnd.getTime() - now < 30 * 60_000 && selectedEnd.getTime() > now && (
+                      <p className="fp-error" role="status">Ca này còn dưới 30 phút. Bạn vẫn có thể đặt; vui lòng trả phòng trước {timeSlots.find((slot) => slot.start === startTime)?.end}.</p>
+                    )}
                     <label className="fp-field">
                       <span>
                         Số lượng sinh viên tham gia{" "}
@@ -789,8 +827,8 @@ export default function BookingPage() {
                         </strong>
                         <ul>
                           <li>
-                            Trưởng nhóm quét mã QR từ giờ bắt đầu đến 15 phút
-                            sau.
+                            Ca đặt trước: quét từ 15 phút trước đến đúng giờ
+                            bắt đầu. Ca nhận thêm: quét trong 15 phút từ lúc đặt.
                           </li>
                           <li>
                             Đảm bảo số lượng từ {MIN_PARTICIPANTS} đến {maxParticipants} sinh

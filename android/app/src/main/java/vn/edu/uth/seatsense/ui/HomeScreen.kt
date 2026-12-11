@@ -1700,7 +1700,7 @@ private fun LibraryServiceHoursCard() {
                 )
             }
             Text(
-                text = "• Thứ Hai – Thứ Bảy: 07:30 – 21:00\n• Phòng chuyên đề CS1 nhận đặt trước 30–120 phút qua tab Đặt phòng.\n• Check-in QR hợp lệ trong vòng 15 phút kể từ giờ bắt đầu.",
+                text = "• Sáu ca đặt phòng mỗi ngày: 07:30, 09:30, 11:30, 13:30, 15:30, 17:30; đóng cửa 19:30.\n• Đặt trước tối đa 7 ngày, mỗi sinh viên một lượt/ngày.\n• Check-in theo khung giờ hiển thị trên vé; quá hạn tự chuyển no-show.",
                 color = SeatSenseColors.TextSecondary,
                 fontSize = 11.5.sp,
                 lineHeight = 17.sp,

@@ -44,6 +44,14 @@ export function getDashboardSummary({ signal, campus } = {}) {
   return requestApi(`dashboard/summary${query}`, { signal });
 }
 
+export function getNotifications({ signal } = {}) {
+  return requestApi("notifications", { signal });
+}
+
+export function markNotificationRead(id) {
+  return requestApi(`notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(
   /\/$/,
   "",
@@ -385,6 +393,10 @@ export function createBooking({
 
 export function cancelBooking(bookingId) {
   return requestApi(`bookings/${bookingId}`, { method: "DELETE" });
+}
+
+export function returnBookingEarly(bookingId) {
+  return requestApi(`bookings/${bookingId}/return`, { method: "POST" });
 }
 
 export function createCheckInToken(bookingId) {

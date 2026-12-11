@@ -13,7 +13,8 @@ from app.models.booking import Booking
 from app.models.check_in import CheckIn
 from app.models.checkin_token import CheckInToken
 from app.models.room import Room
-from app.services.booking_service import BookingError, _utc
+from app.models.notification import Notification
+from app.services.booking_service import BookingError, _checkin_deadline, _utc, mark_booking_no_show
 
 FALLBACK_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 FALLBACK_CODE_LENGTH = 5
@@ -101,11 +102,11 @@ class CheckInService:
 
         key = self._signing_key()
 
-        valid_from = _utc(booking.start_time)
-        expires_at = valid_from + timedelta(minutes=self.settings.checkin_grace_minutes)
+        shift_start = _utc(booking.start_time)
+        valid_from = _utc(booking.checkin_open_at) if booking.checkin_open_at else max(_utc(booking.created_at), shift_start - timedelta(minutes=15))
+        expires_at = _checkin_deadline(booking, self.settings)
         if current_time >= expires_at:
-            booking.status = "no_show"
-            booking.no_show_at = current_time
+            mark_booking_no_show(db, booking, current_time, self.settings)
             db.commit()
             raise BookingError("checkin_window_closed", "The check-in window is closed", 409)
 
@@ -188,17 +189,15 @@ class CheckInService:
         if booking.status != "booked":
             raise BookingError("booking_not_active", "This booking is not active", 409)
 
-        valid_from = _utc(booking.start_time)
-        checkin_expires_at = valid_from + timedelta(
-            minutes=self.settings.checkin_grace_minutes
-        )
+        shift_start = _utc(booking.start_time)
+        valid_from = _utc(booking.checkin_open_at) if booking.checkin_open_at else max(_utc(booking.created_at), shift_start - timedelta(minutes=15))
+        checkin_expires_at = _checkin_deadline(booking, self.settings)
         if current_time < valid_from:
             raise BookingError(
                 "checkin_window_not_open", "Check-in is not open yet", 409
             )
         if current_time >= checkin_expires_at:
-            booking.status = "no_show"
-            booking.no_show_at = current_time
+            mark_booking_no_show(db, booking, current_time, self.settings)
             db.commit()
             raise BookingError(
                 "checkin_window_closed", "The check-in window is closed", 409
@@ -259,12 +258,12 @@ class CheckInService:
             raise BookingError("booking_not_active", "This booking is not active", 409)
 
         starts_at = _utc(booking.start_time)
-        expires_at = starts_at + timedelta(minutes=self.settings.checkin_grace_minutes)
-        if current_time < starts_at:
+        valid_from = _utc(booking.checkin_open_at) if booking.checkin_open_at else max(_utc(booking.created_at), starts_at - timedelta(minutes=15))
+        expires_at = _checkin_deadline(booking, self.settings)
+        if current_time < valid_from:
             raise BookingError("checkin_window_not_open", "Check-in is not open yet", 409)
         if current_time >= expires_at:
-            booking.status = "no_show"
-            booking.no_show_at = current_time
+            mark_booking_no_show(db, booking, current_time, self.settings)
             db.commit()
             raise BookingError("checkin_window_closed", "The check-in window is closed", 409)
 
@@ -410,5 +409,10 @@ class CheckInService:
                     created_at=current_time,
                 )
             )
+        else:
+            db.add(AuditLog(actor_id=user_id, action="checkin", entity_type="booking", entity_id=booking_id,
+                            changes={"status": {"old": previous_status, "new": "checked_in"}}, created_at=current_time))
+        db.add(Notification(user_id=booking.user_id, booking_id=booking_id, notification_type="checked_in",
+            title="Check-in thành công", message="Lượt sử dụng phòng của bạn đã bắt đầu.", created_at=current_time))
         db.commit()
         return current_time

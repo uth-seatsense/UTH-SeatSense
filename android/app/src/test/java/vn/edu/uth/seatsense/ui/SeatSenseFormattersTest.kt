@@ -152,19 +152,49 @@ class SeatSenseFormattersTest {
     @Test
     fun checkInCountdownAndMetrics_matchBackendRules() {
         val startsAt = "2026-12-01T07:00:00Z"
+        val endsAt = "2026-12-01T09:00:00Z"
         val zone = ZoneOffset.UTC
-        assertEquals("07:00" to "07:15", SeatSenseFormatters.checkInWindowRange(startsAt, 15, zone))
-        assertEquals("06:30", SeatSenseFormatters.cancelDeadlineHm(startsAt, 30, zone))
+        assertEquals(
+            "06:45" to "07:00",
+            SeatSenseFormatters.checkInWindowRange(startsAt, endsAt, zoneId = zone),
+        )
 
         val beforeOpen = Instant.parse("2026-12-01T06:50:00Z")
-        val (beforeText, beforeActive) = SeatSenseFormatters.checkInCountdownText(startsAt, beforeOpen, 15, zone)
+        val (beforeText, beforeActive) = SeatSenseFormatters.checkInCountdownText(
+            startsAt, endsAt, beforeOpen, zoneId = zone,
+        )
         assertFalse(beforeActive)
         assertTrue(beforeText.contains("10:00"))
 
-        val insideWindow = Instant.parse("2026-12-01T07:05:00Z")
-        val (insideText, insideActive) = SeatSenseFormatters.checkInCountdownText(startsAt, insideWindow, 15, zone)
+        val insideWindow = Instant.parse("2026-12-01T06:55:00Z")
+        val (insideText, insideActive) = SeatSenseFormatters.checkInCountdownText(
+            startsAt, endsAt, insideWindow, zoneId = zone,
+        )
         assertTrue(insideActive)
-        assertTrue(insideText.contains("10:00"))
+        assertTrue(insideText.contains("05:00"))
+
+        val followUpStart = "2026-12-01T11:00:00Z"
+        val followUpDeadline = "2026-12-01T11:15:00Z"
+        assertEquals(
+            "11:00" to "11:15",
+            SeatSenseFormatters.checkInWindowRange(
+                followUpStart,
+                "2026-12-01T11:30:00Z",
+                zoneId = zone,
+                checkinOpenAtIso = followUpStart,
+                checkinDeadlineIso = followUpDeadline,
+            ),
+        )
+        val (followUpText, followUpActive) = SeatSenseFormatters.checkInCountdownText(
+            followUpStart,
+            "2026-12-01T11:30:00Z",
+            Instant.parse("2026-12-01T11:05:00Z"),
+            zoneId = zone,
+            checkinOpenAtIso = followUpStart,
+            checkinDeadlineIso = followUpDeadline,
+        )
+        assertTrue(followUpActive)
+        assertTrue(followUpText.contains("10:00"))
 
         val metrics = SeatSenseFormatters.bookingMetrics(
             listOf(

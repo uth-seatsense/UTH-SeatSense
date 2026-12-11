@@ -88,7 +88,7 @@ def personal_dashboard(
     for booking in recent:
         title = message = None
         if (user.notify_reminder and booking.status == "booked"
-                and now - timedelta(minutes=settings.checkin_grace_minutes)
+                and now - timedelta(minutes=15)
                 < _utc(booking.start_time) <= now + timedelta(minutes=15)):
             title = "Nhắc lịch check-in"
             message = f"Lượt đặt #{booking.booking_id} sắp bắt đầu hoặc đang trong thời gian check-in."

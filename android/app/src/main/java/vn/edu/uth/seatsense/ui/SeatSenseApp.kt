@@ -539,6 +539,13 @@ private fun SeatSenseContent(
                             notice = "Đã hủy lượt đặt #$bookingId."
                         }
                     },
+                    onReturnBooking = { bookingId ->
+                        execute {
+                            api.returnBookingEarly(bookingId)
+                            refreshAll(selectedCampus)
+                            notice = "Đã xác nhận trả phòng; phòng đã được giải phóng."
+                        }
+                    },
                     onScanQr = triggerScanQr,
                     onGoToBooking = {
                         error = null

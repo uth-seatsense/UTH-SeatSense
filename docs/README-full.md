@@ -653,3 +653,19 @@ Sau khi hoàn thành hướng dẫn, kiểm tra theo trình tự:
 | 1.0 | 26/10/2026 | Bản quy ước làm việc nhóm đầu tiên | [LD] |
 | 1.1 | 28/10/2026 | Gộp README và quy ước Git/Jira thành một tài liệu; để trống các mục chưa có dữ kiện | **`** |
 | 1.2 | 28/10/2026 | Bỏ phần cứng; chốt Phương án B (camera + YOLOv8n + ByteTrack) kèm Docker theo Project Charter; bổ sung đặt phòng, dashboard, chỉ tiêu | **`** |
+
+## 16. Cập nhật database cho booking theo ca
+
+Database đã khởi tạo trước đây không tự chạy lại các script trong
+`database/init/`. Với volume hiện có, áp dụng theo thứ tự các migration mới
+`028_fixed_booking_shifts.sql`, `029_booking_lifecycle_notifications.sql`,
+rồi `030_booking_participant_constraint.sql`,
+`031_first_booking_checkin_grace.sql` và
+`032_first_booking_deadline_at_shift_start.sql` trên database đang chạy. Không dùng
+`docker compose down -v` nếu cần giữ dữ liệu. Volume mới sẽ nhận các script
+theo thứ tự từ đầu khi khởi tạo.
+
+Các script bổ sung constraint chống trùng ca, trường hạn check-in/trả phòng,
+bảng thông báo, sửa giới hạn số người và đặt hạn check-in lượt đầu tại giờ
+bắt đầu ca. Sau migration, khởi động lại backend để dùng các endpoint
+booking và notifications mới.

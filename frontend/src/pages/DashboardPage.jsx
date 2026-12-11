@@ -33,8 +33,8 @@ const DEMO_ROOMS = {
   ],
 };
 const NOTICES = [
-  { title: "Khung giờ phục vụ", body: "Thứ Hai - Thứ Bảy: 07:30 - 21:00. Chủ nhật mở cửa theo lịch thi.", tone: "info" },
-  { title: "Quy định check-in", body: "Quét mã QR trong vòng 15 phút từ giờ bắt đầu để giữ lượt đặt.", tone: "warning" },
+  { title: "Khung giờ đặt phòng", body: "Sáu ca từ 07:30 đến 19:30, mỗi ca 2 giờ.", tone: "info" },
+  { title: "Quy định check-in", body: "Ca đặt trước: check-in trong 15 phút trước giờ ca đến giờ bắt đầu. Ca nhận thêm: check-in trong 15 phút từ lúc đặt.", tone: "warning" },
   { title: "Giữ gìn không gian chung", body: "Vui lòng giữ yên tĩnh tại khu vực tự học và trả lại chỗ ngồi gọn gàng.", tone: "success" },
 ];
 

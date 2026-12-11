@@ -372,6 +372,12 @@
   margin-top: 8px;
   color: var(--fp-teal);
 }
+.fp-date-range-hint {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .fp-capacity select {
   width: 245px;
   max-width: 100%;
@@ -777,7 +783,8 @@
 .fp-selected-controls label:last-child select {
   color: var(--fp-teal);
 }
-.fp-selected-room > p.fp-date-summary {
+.fp-selected-room > button.fp-date-summary {
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -785,9 +792,19 @@
   max-width: none;
   margin: 12px 0 0;
   padding-top: 10px;
+  border: 0;
   border-top: 1px solid var(--outline);
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-size: 11px;
   line-height: 1.7;
+  text-align: left;
+  cursor: pointer;
+}
+.fp-selected-room > button.fp-date-summary:focus-visible {
+  outline: 2px solid var(--fp-teal);
+  outline-offset: 3px;
 }
 .fp-date-summary .material-symbols-outlined {
   font-size: 15px;

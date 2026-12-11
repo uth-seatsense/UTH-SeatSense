@@ -287,3 +287,22 @@ hoặc ma trận thiết bị/OS. Xem ảnh/JSON trong bộ Downloads `06-androi
 Người phụ trách chấp nhận phần dữ liệu mẫu dashboard và loại build CV Docker
 khỏi danh sách lỗi hiện tại. Không có lỗi cần xử lý theo phạm vi đã chốt;
 không suy ra các ca chưa chạy đều Pass. SEAT-102 chưa được đổi trạng thái Jira.
+
+### Fixed booking shift acceptance (11/12/2026)
+
+- Validate starts at 07:30, 09:30, 11:30, 13:30, 15:30, 17:30 local time;
+  reject non-shift starts, past shifts, and dates beyond seven days.
+- A first booking checks in from start minus 15 minutes through the exact start
+  (inclusive); it is rejected before opening and becomes `no_show` after start.
+- A follow-up can be made only while the room is lit, starts immediately,
+  expires 15 minutes after booking (capped at shift end), and is rejected with
+  less than five minutes remaining. Under 30 minutes, booking remains allowed
+  and the UI warns about the return time.
+- Availability and dashboard occupancy release an expired booking before the
+  worker runs; a checked-in booking remains active until early return or close.
+- Student cancellation is allowed through the check-in deadline, including an
+  early check-in before shift start; after shift start use the two-step early
+  return. Verify repeated return is rejected.
+- Verify one booking per student per day, one successful concurrent booking
+  for a room/shift, exactly one audit record and appropriate notification for
+  each successful lifecycle transition, and idempotent worker sweeps.
