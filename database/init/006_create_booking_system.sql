@@ -25,7 +25,7 @@ ADD CONSTRAINT no_overlapping_bookings
     EXCLUDE USING gist (
     room_id WITH =,
     tsrange(start_time AT TIME ZONE 'UTC',
-            (end_time AT TIME ZONE 'UTC') + INTERVAL '15 minutes', '[)') WITH &&
+            end_time AT TIME ZONE 'UTC', '[)') WITH &&
 ) WHERE (status IN ('pending', 'confirmed'));
 
 -- Indexes for bookings

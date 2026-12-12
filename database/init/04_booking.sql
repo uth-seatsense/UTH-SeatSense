@@ -17,13 +17,13 @@ ALTER TABLE bookings
         room_id WITH =,
         tsrange(
             start_time AT TIME ZONE 'UTC',
-            (end_time AT TIME ZONE 'UTC') + INTERVAL '15 minutes',
+            end_time AT TIME ZONE 'UTC',
             '[)'
         ) WITH &&
     )
     WHERE (status IN ('booked', 'checked_in'));
 
 COMMENT ON CONSTRAINT no_overlapping_bookings ON bookings IS
-    'SEAT-59: Active bookings on one room require a 15-minute preparation gap; cancelled and no_show bookings release their time.';
+    'Active bookings may be adjacent at fixed shift boundaries; cancelled and no_show bookings release their time.';
 
 COMMIT;

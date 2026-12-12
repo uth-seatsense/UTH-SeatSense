@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     cv,
     dashboard,
     occupancy,
+    notifications,
     rooms,
     webcam,
 )
@@ -22,6 +23,7 @@ api_router.include_router(webcam.router, prefix="/webcam", tags=["webcam"])
 api_router.include_router(occupancy.router, prefix="/occupancy", tags=["occupancy"])
 api_router.include_router(rooms.router, prefix="/rooms", tags=["rooms"])
 api_router.include_router(bookings.router, prefix="/bookings", tags=["bookings"])
+api_router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
 api_router.include_router(chat.router, prefix="/chat", tags=["chat"])
 api_router.include_router(
     admin_bookings.router, prefix="/admin/bookings", tags=["admin-bookings"]

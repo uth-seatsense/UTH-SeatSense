@@ -1,4 +1,5 @@
 from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
@@ -9,12 +10,31 @@ from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.campus import Campus
 from app.models.room import Room
+from app.models.notification import Notification
 from app.models.user import User
 from app.schemas.booking import AvailabilitySlot, BookingCreate
 
 ACTIVE_STATUSES = ("booked", "checked_in")
 OVERLAP_CONSTRAINT = "no_overlapping_bookings"
-MAX_AVAILABILITY_INTERVALS = 100
+LIBRARY_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+SHIFT_STARTS = (time(7, 30), time(9, 30), time(11, 30), time(13, 30), time(15, 30), time(17, 30))
+SHIFT_LENGTH = timedelta(hours=2)
+CHECKIN_GRACE_MINUTES = 15
+MAX_ADVANCE_DAYS = 7
+
+
+def _checkin_deadline(booking: Booking, settings: Settings) -> datetime:
+    """Return an exclusive cutoff just after the inclusive grace deadline."""
+    if booking.checkin_deadline is not None:
+        deadline = _utc(booking.checkin_deadline)
+        return deadline + timedelta(microseconds=1)
+    start = _utc(booking.start_time)
+    created = _utc(booking.created_at)
+    if booking.booking_kind == "follow_up":
+        cutoff = min(created + timedelta(minutes=CHECKIN_GRACE_MINUTES), _utc(booking.end_time))
+    else:
+        cutoff = start
+    return cutoff + timedelta(microseconds=1)
 
 
 def _overlapping_bookings(
@@ -81,17 +101,30 @@ def mark_due_no_shows(
 ) -> None:
     current_time = now or datetime.now(timezone.utc)
     due = db.scalars(
-        select(Booking).where(
-            Booking.status == "booked",
-            Booking.start_time
-            <= current_time - timedelta(minutes=settings.checkin_grace_minutes),
-        )
+        select(Booking).where(Booking.status == "booked").with_for_update()
     ).all()
     for booking in due:
-        booking.status = "no_show"
-        booking.no_show_at = current_time
+        if current_time < _checkin_deadline(booking, settings):
+            continue
+        mark_booking_no_show(db, booking, current_time, settings)
     # Do not commit here: callers must commit no-show transitions atomically
     # with their own transaction (or explicitly commit them).
+
+
+def mark_booking_no_show(
+    db: Session, booking: Booking, now: datetime, settings: Settings
+) -> None:
+    """Apply the no-show transition and its audit/notification atomically."""
+    if booking.status != "booked":
+        return
+    booking.status = "no_show"
+    booking.no_show_at = _checkin_deadline(booking, settings)
+    booking.updated_at = now
+    db.add(AuditLog(actor_id=None, action="no_show", entity_type="booking", entity_id=booking.booking_id,
+        changes={"status": {"old": "booked", "new": "no_show"}}, created_at=now))
+    db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id,
+        notification_type="no_show", title="Lượt đặt đã hết hạn",
+        message="Bạn chưa check-in đúng hạn; phòng đã được trả để người khác đặt.", created_at=now))
 
 
 class BookingService:
@@ -107,27 +140,18 @@ class BookingService:
         now: datetime | None = None,
     ) -> Booking:
         current_time = now or datetime.now(timezone.utc)
-        starts_at = request.starts_at
-        ends_at = request.ends_at
-        duration = ends_at - starts_at
-
-        if starts_at <= current_time:
-            raise BookingError("invalid_booking_time", "Booking must start in the future", 422)
-        if duration < timedelta(minutes=self.settings.booking_min_duration_minutes) or (
-            duration > timedelta(minutes=self.settings.booking_max_duration_minutes)
-        ):
-            raise BookingError(
-                "invalid_booking_duration",
-                "Booking duration must be between "
-                f"{self.settings.booking_min_duration_minutes} and "
-                f"{self.settings.booking_max_duration_minutes} minutes",
-                422,
-            )
-        if starts_at > current_time + timedelta(days=self.settings.booking_max_advance_days):
+        requested_start = request.starts_at
+        requested_end = request.ends_at
+        local_start = requested_start.astimezone(LIBRARY_TZ)
+        shift_start_local = datetime.combine(local_start.date(), local_start.timetz().replace(tzinfo=None), tzinfo=LIBRARY_TZ)
+        if local_start.timetz().replace(tzinfo=None) not in SHIFT_STARTS or requested_end - requested_start != SHIFT_LENGTH:
+            raise BookingError("invalid_booking_time", "Bookings must use one of the six fixed two-hour shifts", 422)
+        shift_end_local = shift_start_local + SHIFT_LENGTH
+        if local_start.date() > current_time.astimezone(LIBRARY_TZ).date() + timedelta(days=MAX_ADVANCE_DAYS):
             raise BookingError(
                 "booking_advance_limit",
                 "Booking must start within "
-                f"{self.settings.booking_max_advance_days} days",
+                f"{MAX_ADVANCE_DAYS} days",
                 422,
             )
 
@@ -154,6 +178,20 @@ class BookingService:
                 "Only topic rooms can be booked; free study areas cannot be reserved",
                 422,
             )
+        shift_start = shift_start_local.astimezone(timezone.utc)
+        shift_end = shift_end_local.astimezone(timezone.utc)
+        if current_time >= shift_end:
+            raise BookingError("invalid_booking_time", "The selected shift has ended", 422)
+        follow_up = current_time >= shift_start
+        if follow_up:
+            if shift_end - current_time < timedelta(minutes=5):
+                raise BookingError("booking_too_late", "Bookings are closed within five minutes of shift end", 422)
+            starts_at, ends_at = current_time, shift_end
+        else:
+            starts_at, ends_at = shift_start, shift_end
+            if shift_start - current_time < timedelta(minutes=30):
+                # Allowed; the response message is surfaced by the booking page.
+                pass
         if request.participant_count > room.capacity:
             raise BookingError(
                 "participant_limit_exceeded",
@@ -164,8 +202,7 @@ class BookingService:
         mark_due_no_shows(db, self.settings, now=current_time)
         conflict = db.scalar(
             _overlapping_bookings(
-                room.id, starts_at, ends_at,
-                gap_minutes=self.settings.booking_gap_minutes,
+                room.id, starts_at, ends_at, gap_minutes=0,
             )
             .with_only_columns(Booking.booking_id)
             .limit(1)
@@ -177,7 +214,7 @@ class BookingService:
                 409,
             )
 
-        day_start = starts_at.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start = datetime.combine(local_start.date(), time.min, tzinfo=LIBRARY_TZ).astimezone(timezone.utc)
         day_end = day_start + timedelta(days=1)
         daily_count = db.scalar(
             select(func.count())
@@ -186,15 +223,13 @@ class BookingService:
                 Booking.user_id == user_id,
                 Booking.start_time >= day_start,
                 Booking.start_time < day_end,
-                Booking.status.in_(("booked", "checked_in", "completed")),
+                # A cancelled booking no longer consumes the student's daily
+                # allowance; no-shows and completed/checked-in bookings do.
+                Booking.status != "cancelled",
             )
         )
-        if (daily_count or 0) >= self.settings.booking_max_per_day:
-            raise BookingError(
-                "daily_limit_exceeded",
-                "Only one booking per person per day is allowed",
-                422,
-            )
+        if (daily_count or 0) >= 1:
+            raise BookingError("daily_limit_exceeded", "Each student may book only once per day", 422)
 
         booking = Booking(
             user_id=user_id,
@@ -205,9 +240,19 @@ class BookingService:
             student_code=request.student_code,
             purpose=request.purpose,
             status="booked",
+            booking_kind="follow_up" if follow_up else "first",
+            checkin_open_at=current_time if follow_up else max(current_time, shift_start - timedelta(minutes=15)),
+            checkin_deadline=min(current_time + timedelta(minutes=CHECKIN_GRACE_MINUTES), shift_end)
+            if follow_up
+            else shift_start,
         )
         db.add(booking)
         try:
+            db.flush()
+            db.add(AuditLog(actor_id=user_id, action="create_booking", entity_type="booking", entity_id=booking.booking_id,
+                changes={"status": {"old": None, "new": "booked"}, "kind": booking.booking_kind}, created_at=current_time))
+            db.add(Notification(user_id=user_id, booking_id=booking.booking_id, notification_type="booking_created",
+                title="Đặt phòng thành công", message=f"Hạn check-in: {booking.checkin_deadline.astimezone(LIBRARY_TZ):%H:%M}.", created_at=current_time))
             db.commit()
         except IntegrityError as exc:
             db.rollback()
@@ -233,6 +278,7 @@ class BookingService:
     ) -> tuple[list[Booking], int]:
         if refresh_no_shows:
             mark_due_no_shows(db, self.settings, now=now)
+            db.commit()
         query = select(Booking).where(Booking.user_id == user_id)
         total = db.scalar(
             select(func.count()).select_from(Booking).where(Booking.user_id == user_id)
@@ -249,6 +295,7 @@ class BookingService:
         db: Session,
         *,
         campus_code: str | None,
+        booking_id: int | None,
         room_id: int | None,
         booking_date: date | None,
         status: str | None,
@@ -283,6 +330,8 @@ class BookingService:
         filters = []
         if campus_code is not None:
             filters.append(Campus.code == campus_code)
+        if booking_id is not None:
+            filters.append(Booking.booking_id == booking_id)
         if room_id is not None:
             filters.append(Booking.room_id == room_id)
         if booking_date is not None:
@@ -361,6 +410,9 @@ class BookingService:
                 detail=normalized_reason,
             )
         )
+        db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id,
+            notification_type="staff_cancel", title="Lượt đặt đã bị hủy",
+            message=f"Thủ thư đã hủy lượt đặt. Lý do: {normalized_reason}", created_at=current_time))
         try:
             db.commit()
         except Exception:
@@ -396,19 +448,24 @@ class BookingService:
         start_time = _utc(booking.start_time)
         booking.status = "completed"
         booking.updated_at = current_time
+        booking.released_at = current_time
+        booking.released_by = "staff"
         if start_time < current_time < previous_end_time:
             booking.end_time = current_time
 
         db.add(
             AuditLog(
                 actor_id=actor_id,
-                action="staff_complete_booking",
+                action="staff_early_release",
                 entity_type="booking",
                 entity_id=booking.booking_id,
                 changes={"status": {"old": "checked_in", "new": "completed"}},
                 created_at=current_time,
             )
         )
+        db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id,
+            notification_type="staff_early_release", title="Thủ thư đã xác nhận trả phòng",
+            message="Lượt sử dụng đã kết thúc; phòng hiện có thể được đặt lại.", created_at=current_time))
         try:
             db.commit()
         except Exception:
@@ -429,84 +486,71 @@ class BookingService:
             raise BookingError("room_not_found", "Room does not exist", 404)
         if room.room_type not in ("topic_room", "group_study_room"):
             raise BookingError("room_not_bookable", "This room cannot be reserved", 422)
-        if day < current_time.date():
+        current_day = current_time.astimezone(LIBRARY_TZ).date()
+        if day < current_day:
             raise BookingError("invalid_booking_date", "Date must not be in the past", 422)
-        if day > (current_time + timedelta(
-            days=self.settings.booking_max_advance_days
-        )).date():
+        if day > current_day + timedelta(days=MAX_ADVANCE_DAYS):
             raise BookingError("booking_advance_limit", "Date exceeds booking advance limit", 422)
-
-        start = datetime.combine(day, time.min, tzinfo=timezone.utc)
-        end = start + timedelta(days=1)
-        occupied = db.scalars(
-            _overlapping_bookings(
-                room_id, start, end, gap_minutes=self.settings.booking_gap_minutes
-            )
-            # Match create()'s no-show expiry without writing during a GET.
-            .where(
-                (Booking.status != "booked")
-                | (Booking.start_time > current_time - timedelta(
-                    minutes=self.settings.checkin_grace_minutes
-                ))
-            )
-            .order_by(Booking.start_time, Booking.booking_id)
-            .limit(MAX_AVAILABILITY_INTERVALS + 1)
-        ).all()
-        if len(occupied) > MAX_AVAILABILITY_INTERVALS:
-            raise BookingError(
-                "availability_limit_exceeded",
-                "Too many occupied intervals; availability cannot be safely returned",
-                422,
-            )
-        gap = timedelta(minutes=self.settings.booking_gap_minutes)
         slots: list[AvailabilitySlot] = []
-        for booking in occupied:
-            busy_start = max(start, _utc(booking.start_time) - gap)
-            busy_end = min(end, _utc(booking.end_time) + gap)
-            if slots and busy_start <= slots[-1].ends_at:
-                slots[-1].ends_at = max(slots[-1].ends_at, busy_end)
-            else:
-                slots.append(AvailabilitySlot(starts_at=busy_start, ends_at=busy_end))
+        for shift_time in SHIFT_STARTS:
+            shift_start = datetime.combine(day, shift_time, tzinfo=LIBRARY_TZ).astimezone(timezone.utc)
+            shift_end = shift_start + SHIFT_LENGTH
+            if shift_end <= current_time:
+                continue
+            active = db.scalars(select(Booking).where(
+                Booking.room_id == room_id,
+                Booking.status.in_(ACTIVE_STATUSES),
+                Booking.start_time < shift_end,
+                Booking.end_time > shift_start,
+            )).all()
+            occupying = [booking for booking in active if
+                booking.status == "checked_in" or current_time <= _checkin_deadline(booking, self.settings)]
+            for booking in occupying:
+                slots.append(AvailabilitySlot(
+                    starts_at=max(shift_start, _utc(booking.start_time)),
+                    ends_at=min(shift_end, _utc(booking.end_time)),
+                ))
+            if not occupying and shift_end > current_time:
+                # No busy interval is returned for a bright shift.
+                continue
         return slots
 
     def availability(
-        self, db: Session, *, room_id: int, day: date
+        self, db: Session, *, room_id: int, day: date,
+        now: datetime | None = None,
     ) -> list[AvailabilitySlot]:
-        room = db.scalar(
-            select(Room).where(
-                Room.id == room_id,
-                Room.is_active.is_(True),
-                Room.status == "active",
-                Room.room_type.in_(("topic_room", "group_study_room")),
-            )
-        )
+        current_time = _utc(now or datetime.now(timezone.utc))
+        current_day = current_time.astimezone(LIBRARY_TZ).date()
+        if day < current_day:
+            raise BookingError("invalid_booking_date", "Date must not be in the past", 422)
+        if day > current_day + timedelta(days=MAX_ADVANCE_DAYS):
+            raise BookingError("booking_advance_limit", "Date exceeds booking advance limit", 422)
+        mark_due_no_shows(db, self.settings, now=current_time)
+        db.commit()
+        room = db.scalar(select(Room).where(
+            Room.id == room_id, Room.is_active.is_(True), Room.status == "active",
+            Room.room_type.in_(("topic_room", "group_study_room")),
+        ))
         if room is None:
             raise BookingError("room_not_found", "Topic room does not exist", 404)
-        start = datetime.combine(day, time.min, tzinfo=timezone.utc)
-        end = start + timedelta(days=1)
-        occupied = db.scalars(
-            select(Booking)
-            .where(
+        slots: list[AvailabilitySlot] = []
+        for shift_time in SHIFT_STARTS:
+            shift_start = datetime.combine(day, shift_time, tzinfo=LIBRARY_TZ).astimezone(timezone.utc)
+            shift_end = shift_start + SHIFT_LENGTH
+            if shift_end <= current_time or shift_end - current_time < timedelta(minutes=5):
+                continue
+            active = db.scalars(select(Booking).where(
                 Booking.room_id == room_id,
                 Booking.status.in_(ACTIVE_STATUSES),
-                Booking.start_time < end,
-                Booking.end_time > start,
+                Booking.start_time < shift_end,
+                Booking.end_time > shift_start,
+            )).all()
+            occupied = any(
+                booking.status == "checked_in" or current_time <= _checkin_deadline(booking, self.settings)
+                for booking in active
             )
-            .order_by(Booking.start_time)
-        ).all()
-        gap = timedelta(minutes=self.settings.booking_gap_minutes)
-        cursor = start
-        slots: list[AvailabilitySlot] = []
-        for booking in occupied:
-            busy_start = max(start, _utc(booking.start_time) - gap)
-            busy_end = min(end, _utc(booking.end_time) + gap)
-            if busy_start > cursor and busy_start - cursor >= timedelta(
-                minutes=self.settings.booking_min_duration_minutes
-            ):
-                slots.append(AvailabilitySlot(starts_at=cursor, ends_at=busy_start))
-            cursor = max(cursor, busy_end)
-        if end - cursor >= timedelta(minutes=self.settings.booking_min_duration_minutes):
-            slots.append(AvailabilitySlot(starts_at=cursor, ends_at=end))
+            if not occupied:
+                slots.append(AvailabilitySlot(starts_at=shift_start, ends_at=shift_end))
         return slots
 
     def cancel(
@@ -527,15 +571,50 @@ class BookingService:
             raise BookingError("booking_not_found", "Booking does not exist", 404)
         if booking.user_id != user_id:
             raise BookingError("forbidden", "This booking belongs to another user", 403)
-        if booking.status != "booked":
+        early_checked_in = booking.status == "checked_in" and current_time < _utc(booking.start_time)
+        if booking.status != "booked" and not early_checked_in:
             raise BookingError("booking_not_active", "This booking cannot be cancelled", 409)
-        if _utc(booking.start_time) - current_time < timedelta(
-            minutes=self.settings.booking_cancel_cutoff_minutes
-        ):
+        cancel_deadline = _checkin_deadline(booking, self.settings) - timedelta(microseconds=1)
+        if current_time >= cancel_deadline or (booking.status == "checked_in" and not early_checked_in):
             raise BookingError(
                 "booking_cancel_window_closed",
                 "The booking can no longer be cancelled online",
                 409,
             )
         booking.status = "cancelled"
+        if early_checked_in:
+            booking.checkin_at = None
+        booking.updated_at = current_time
+        db.add(AuditLog(actor_id=user_id, action="cancel_booking", entity_type="booking", entity_id=booking_id,
+            changes={"status": {"old": "checked_in" if early_checked_in else "booked", "new": "cancelled"}}, created_at=current_time))
+        db.add(Notification(user_id=user_id, booking_id=booking_id, notification_type="booking_cancelled",
+            title="Lượt đặt đã được hủy", message="Phòng đã được giải phóng cho người khác đặt.", created_at=current_time))
         db.commit()
+
+    def complete_by_student(self, db: Session, *, user_id: int, booking_id: int,
+                            now: datetime | None = None) -> Booking:
+        current_time = _utc(now or datetime.now(timezone.utc))
+        booking = db.scalar(select(Booking).where(
+            Booking.booking_id == booking_id).with_for_update())
+        if booking is None:
+            raise BookingError("booking_not_found", "Booking does not exist", 404)
+        if booking.user_id != user_id:
+            raise BookingError("forbidden", "This booking belongs to another user", 403)
+        if booking.status != "checked_in":
+            raise BookingError("booking_not_checked_in", "Only checked-in bookings can be returned", 409)
+        booking.status = "completed"
+        before_shift = current_time < _utc(booking.start_time)
+        if before_shift:
+            booking.status = "cancelled"
+        elif current_time > _utc(booking.start_time):
+            booking.end_time = min(current_time, _utc(booking.end_time))
+        booking.updated_at = current_time
+        booking.released_at = current_time
+        booking.released_by = "student"
+        db.add(AuditLog(actor_id=user_id, action="cancel_booking" if before_shift else "early_release", entity_type="booking", entity_id=booking_id,
+            changes={"status": {"old": "checked_in", "new": booking.status}, "released_by": "student"}, created_at=current_time))
+        db.add(Notification(user_id=user_id, booking_id=booking_id, notification_type="early_release",
+            title="Phòng đã được trả", message="Lượt đặt đã kết thúc và phòng hiện có thể được đặt lại.", created_at=current_time))
+        db.commit()
+        db.refresh(booking)
+        return booking

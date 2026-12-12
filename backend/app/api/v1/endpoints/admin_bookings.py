@@ -32,6 +32,7 @@ router = APIRouter()
 )
 def list_all_bookings(
     campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
+    booking_id: int | None = Query(default=None, gt=0),
     room_id: int | None = Query(default=None, gt=0),
     booking_date: date | None = Query(default=None, alias="date"),
     booking_status: Literal[
@@ -45,6 +46,7 @@ def list_all_bookings(
     rows, total = BookingService(settings).list_for_admin(
         db,
         campus_code=campus_code,
+        booking_id=booking_id,
         room_id=room_id,
         booking_date=booking_date,
         status=booking_status,

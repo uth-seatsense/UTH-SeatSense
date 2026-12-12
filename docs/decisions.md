@@ -160,3 +160,30 @@ nhánh `dev`.
 - Đây là lựa chọn triển khai giao diện; chưa ghi nhận Uyên phê duyệt Q-16.
 - Payload thật lấy từ API tạo check-in token; QR mock gắn nhãn thử nghiệm và không có giá trị check-in. Không hiển thị PIN dự phòng chưa có hợp đồng API.
 - Cửa sổ check-in runtime được cấu hình 10 phút từ giờ bắt đầu theo yêu cầu SEAT-71; giá trị này khác mốc 15 phút trong SRS/TC-08, cần thống nhất tài liệu nghiệp vụ trước phát hành. Không dùng ±15 phút như ảnh tham khảo. Hủy trực tuyến khi còn ít nhất 30 phút và phải xác nhận.
+
+## Vòng đời đặt phòng theo ca cố định (11/12/2026)
+
+- Các ca địa phương `Asia/Ho_Chi_Minh` bắt đầu lúc 07:30, 09:30, 11:30,
+  13:30, 15:30 và 17:30; mỗi ca kết thúc sau hai giờ, đóng cửa lúc 19:30.
+  Chỉ đặt trước tối đa bảy ngày.
+- Lượt đặt trước giờ bắt đầu ca là `first`: người đặt dùng phòng từ đúng giờ ca
+  và check-in từ 15 phút trước giờ bắt đầu đến đúng giờ bắt đầu (bao gồm mốc).
+- Đặt khi ca đã bắt đầu chỉ được nếu phòng đang sáng. Lượt `follow_up` dùng
+  phòng ngay, check-in trong 15 phút từ lúc đặt; thời hạn bị chặn tại 19:30.
+  Dưới năm phút đến hết ca thì từ chối; dưới 30 phút vẫn cho đặt và cảnh báo
+  giờ phải trả.
+- Phòng chỉ bị chiếm bởi lượt `booked` còn trong hạn check-in hoặc lượt
+  `checked_in`. Hết hạn chuyển `no_show`; trạng thái phòng được tính theo giờ
+  hiện tại nên không phải đợi worker 30 giây mới cho đặt lại. Worker quét bù
+  trạng thái, nhắc check-in một lần trước hạn năm phút và tự hoàn tất cuối ca.
+- Mỗi sinh viên có tối đa một lượt không bị hủy trong ngày. Lượt chuyển `cancelled`
+  không giữ quota; lượt `no_show` vẫn tính vào quota để tránh lặp đặt rồi không đến.
+- Sinh viên được hủy trước hạn check-in, kể cả đã check-in sớm trước giờ ca.
+  Khi ca đã bắt đầu, dùng thao tác trả phòng sớm có xác nhận hai bước. Thủ thư
+  chỉ xác nhận trả thay khi sinh viên quên; thủ thư vẫn có thể hủy lượt chưa
+  check-in.
+- Thao tác nghiệp vụ, audit và thông báo phải cùng transaction. `GET
+  /api/v1/notifications` cung cấp danh sách; `POST
+  /api/v1/notifications/{id}/read` đánh dấu đã đọc.
+- Quyết định này thay thế cửa sổ 10 phút và ngưỡng hủy 30 phút được ghi trong
+  SEAT-77 cho luồng booking/check-in mới.
