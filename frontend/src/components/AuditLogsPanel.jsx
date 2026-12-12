@@ -3,8 +3,17 @@ import { getAuditLogs } from "../services/api.js";
 
 const PAGE_SIZE = 10;
 const ACTION_LABELS = {
-  staff_cancel_booking: "Nhân viên hủy lượt đặt",
+  staff_cancel_booking: "Hủy lượt đặt",
   manual_checkin: "Check-in thủ công",
+  librarian_qr_checkin: "Check-in bằng QR",
+  checkin: "Check-in thành công",
+  manual_checkin_code_failed: "Mã check-in bị từ chối",
+  cancel_booking: "Sinh viên hủy lượt",
+  early_release: "Trả phòng sớm",
+  staff_early_release: "Thủ thư xác nhận trả phòng",
+  no_show: "Đánh dấu vắng mặt",
+  auto_complete: "Tự động kết thúc lượt",
+  create_booking: "Đặt phòng",
   create_room: "Tạo phòng",
   update_room: "Cập nhật phòng",
 };
@@ -12,13 +21,18 @@ const ENTITY_LABELS = { booking: "Lượt đặt", room: "Phòng" };
 const HIDDEN_CHANGE_FIELDS = new Set(["building", "location"]);
 const FIELD_LABELS = {
   amenities: "Tiện nghi",
+  actual_participant_count: "Số người thực tế",
+  booking_kind: "Loại lượt đặt",
   campus_code: "Cơ sở",
   capacity: "Sức chứa",
   code: "Mã phòng",
   equipment: "Thiết bị",
   is_active: "Đang hoạt động",
+  kind: "Loại lượt đặt",
   name: "Tên phòng",
+  participant_count: "Số thành viên",
   reason: "Lý do",
+  released_by: "Người xác nhận trả phòng",
   room_type: "Loại phòng",
   status: "Trạng thái",
 };
@@ -36,8 +50,56 @@ const ROOM_TYPE_LABELS = {
   free_area: "Khu tự học",
   topic_room: "Phòng chuyên đề",
 };
+const BOOKING_KIND_LABELS = {
+  first: "Lượt đầu ca",
+  follow_up: "Lượt nối tiếp",
+};
+
+const ACTION_ICONS = {
+  staff_cancel_booking: "event_busy",
+  cancel_booking: "event_busy",
+  manual_checkin: "how_to_reg",
+  librarian_qr_checkin: "qr_code_scanner",
+  checkin: "how_to_reg",
+  manual_checkin_code_failed: "gpp_bad",
+  early_release: "logout",
+  staff_early_release: "logout",
+  no_show: "person_off",
+  auto_complete: "task_alt",
+  create_booking: "event_available",
+  create_room: "add_business",
+  update_room: "edit",
+};
+
+function actionTone(action) {
+  if (["staff_cancel_booking", "cancel_booking", "manual_checkin_code_failed", "no_show"].includes(action)) return "danger";
+  if (["manual_checkin", "librarian_qr_checkin", "checkin", "create_booking", "create_room"].includes(action)) return "success";
+  if (["early_release", "staff_early_release", "auto_complete"].includes(action)) return "warning";
+  return "neutral";
+}
+
+function formatAuditDate(value) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date(value));
+}
+
+function formatAuditTime(value) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date(value));
+}
+
+function actorInitials(name, id) {
+  if (!name) return id == null ? "HT" : `#${id}`;
+  return name.trim().split(/\s+/).slice(-2).map((part) => part[0]).join("").toLocaleUpperCase("vi");
+}
 
 function formatAuditValue(value, field) {
+  if ((field === "kind" || field === "booking_kind") && value != null) {
+    return BOOKING_KIND_LABELS[value] || String(value);
+  }
+  if (field === "status" && (value === null || value === undefined || value === "")) return "Chưa có";
   if (value === null || value === undefined || value === "") return "—";
   if (field === "status") return STATUS_LABELS[value] || String(value);
   if (field === "room_type") return ROOM_TYPE_LABELS[value] || String(value);
@@ -122,61 +184,54 @@ export default function AuditLogsPanel() {
     <section className="reports-audit-logs" aria-labelledby="audit-logs-title">
       <header className="reports-panel-heading">
         <div>
+          <span className="audit-log-eyebrow">KIỂM SOÁT VẬN HÀNH</span>
           <h2 id="audit-logs-title">Nhật ký hoạt động</h2>
-          <p>Theo dõi ai đã thực hiện thao tác nào và đối tượng bị tác động.</p>
+          <p>Lịch sử thao tác của thủ thư và hệ thống, sắp xếp mới nhất trước.</p>
         </div>
+        <span className="audit-log-total"><strong>{result.total}</strong> bản ghi</span>
       </header>
       <section className="feature-panel">
         <div className="audit-log-toolbar">
           <div className="audit-log-filter">
-            <label htmlFor="audit-room-filter">Lọc theo ID phòng</label>
+            <label htmlFor="audit-room-filter"><span className="material-symbols-outlined" aria-hidden="true">filter_alt</span>Lọc nhật ký theo phòng</label>
             <input id="audit-room-filter" type="number" min={1} step={1} value={roomId} onChange={(event) => {
               const value = event.target.value;
               if (value !== "" && (!Number.isInteger(Number(value)) || Number(value) < 1)) return;
               if (value === roomId) return;
               setLoading(true); setError("");
               setRoomId(value); setOffset(0);
-            }} placeholder="Để trống để xem tất cả" aria-describedby="audit-room-filter-help" />
-            <small id="audit-room-filter-help" className="audit-log-filter-help">
-              Lọc thao tác trên phòng và các lượt đặt thuộc phòng đó.
-            </small>
+            }} placeholder="Nhập ID phòng · để trống xem tất cả" aria-describedby="audit-room-filter-help" />
+            <small id="audit-room-filter-help" className="audit-log-filter-help">Bao gồm thao tác trên phòng và các lượt đặt trong phòng.</small>
           </div>
           <button className="button button--quiet audit-log-refresh" disabled={loading} type="button" onClick={() => {
             setLoading(true); setError(""); setRetry((value) => value + 1);
           }}>
             <span className="material-symbols-outlined" aria-hidden="true">refresh</span>
-            Làm mới nhật ký
+            {loading ? "Đang làm mới…" : "Làm mới"}
           </button>
         </div>
         {error && <p role="alert" className="feedback feedback--error">{error}</p>}
-        <p role="status" className="audit-log-summary">{loading ? "Đang tải nhật ký…" : `${result.total} bản ghi`}</p>
-        <div className="librarian-booking-table-wrap">
-          <table className="librarian-booking-table">
-            <thead><tr><th>Thời gian</th><th>Người thực hiện</th><th>Hành động</th><th>Đối tượng</th><th>Chi tiết thay đổi</th></tr></thead>
+        <div className="audit-log-table-wrap">
+          <table className="audit-log-table" aria-busy={loading}>
+            <thead><tr><th scope="col">Thời gian</th><th scope="col">Người thực hiện</th><th scope="col">Hoạt động & đối tượng</th><th scope="col">Chi tiết</th></tr></thead>
             <tbody>
-              {!loading && !error && !result.items.length && <tr><td colSpan={5}>Chưa có nhật ký phù hợp.</td></tr>}
-              {!loading && !error && result.items.map((log) => <tr key={log.log_id}>
-                <td>{new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(log.created_at))}</td>
-                <td>
-                  {log.actor_name || (log.actor_id == null ? "Hệ thống" : `Tài khoản #${log.actor_id}`)}
-                  {log.actor_id != null && <small>ID tài khoản {log.actor_id}</small>}
-                </td>
-                <td>{ACTION_LABELS[log.action] || log.action.replace(/_/g, " ")}</td>
-                <td>{ENTITY_LABELS[log.entity_type] || log.entity_type || "Đối tượng"} #{log.entity_id ?? "—"}</td>
-                <td>
-                  <details>
-                    <summary>Xem thay đổi</summary>
-                    <ul className="audit-log-details">
-                      {formatAuditChanges(log.changes).map((line, index) => <li key={`${log.log_id}-${index}`}>{line}</li>)}
-                    </ul>
-                  </details>
-                </td>
-              </tr>)}
+              {loading && <tr><td className="audit-log-empty" colSpan={4}><span className="material-symbols-outlined" aria-hidden="true">progress_activity</span>Đang tải nhật ký…</td></tr>}
+              {!loading && !error && !result.items.length && <tr><td className="audit-log-empty" colSpan={4}><span className="material-symbols-outlined" aria-hidden="true">inbox</span>Chưa có nhật ký phù hợp.</td></tr>}
+              {!loading && !error && result.items.map((log) => {
+                const changes = formatAuditChanges(log.changes);
+                const actorName = log.actor_name || (log.actor_id == null ? "Hệ thống" : `Tài khoản #${log.actor_id}`);
+                return <tr key={log.log_id}>
+                  <td><time className="audit-log-time" dateTime={log.created_at}><strong>{formatAuditTime(log.created_at)}</strong><span>{formatAuditDate(log.created_at)}</span></time></td>
+                  <td><div className="audit-log-actor"><span className={`audit-log-avatar ${log.actor_id == null ? "is-system" : ""}`}>{actorInitials(log.actor_name, log.actor_id)}</span><span><strong>{actorName}</strong>{log.actor_id != null && <small>ID #{log.actor_id}</small>}</span></div></td>
+                  <td><div className="audit-log-event"><span className={`audit-log-action audit-log-action--${actionTone(log.action)}`}><span className="material-symbols-outlined" aria-hidden="true">{ACTION_ICONS[log.action] || "history"}</span>{ACTION_LABELS[log.action] || log.action.replace(/_/g, " ")}</span><span className="audit-log-entity">{ENTITY_LABELS[log.entity_type] || log.entity_type || "Đối tượng"} <strong>#{log.entity_id ?? "—"}</strong></span></div></td>
+                  <td><details className="audit-log-disclosure"><summary><span className="material-symbols-outlined" aria-hidden="true">subject</span>{changes.length} thay đổi</summary><ul className="audit-log-details">{changes.map((line, index) => <li key={`${log.log_id}-${index}`}>{line}</li>)}</ul></details></td>
+                </tr>;
+              })}
             </tbody>
           </table>
         </div>
         <footer className="librarian-booking-pagination">
-          <span>Trang {Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(result.total / PAGE_SIZE))}</span>
+          <span>{result.total ? `${offset + 1}–${Math.min(offset + result.items.length, result.total)} trên ${result.total} bản ghi` : "0 bản ghi"} · Trang {Math.floor(offset / PAGE_SIZE) + 1}/{Math.max(1, Math.ceil(result.total / PAGE_SIZE))}</span>
           <div>
             <button type="button" className="button button--quiet" disabled={loading || offset === 0} onClick={() => {
               setLoading(true); setError(""); setOffset((value) => Math.max(0, value - PAGE_SIZE));

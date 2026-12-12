@@ -23,6 +23,7 @@ function formatDateTime(value) {
 export default function LibrarianBookingsPage() {
   const { user } = useAuth();
   const [campusCode, setCampusCode] = useState("");
+  const [bookingId, setBookingId] = useState("");
   const [roomId, setRoomId] = useState("");
   const [date, setDate] = useState("");
   const [status, setStatus] = useState("");
@@ -66,6 +67,7 @@ export default function LibrarianBookingsPage() {
     try {
       const data = await getAdminBookings({
         campusCode,
+        bookingId,
         roomId,
         date,
         status,
@@ -79,7 +81,7 @@ export default function LibrarianBookingsPage() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [campusCode, roomId, date, status, offset]);
+  }, [campusCode, bookingId, roomId, date, status, offset]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -101,6 +103,7 @@ export default function LibrarianBookingsPage() {
 
   function resetFilters() {
     setCampusCode("");
+    setBookingId("");
     setRoomId("");
     setDate("");
     setStatus("");
@@ -152,10 +155,6 @@ export default function LibrarianBookingsPage() {
         <p>Xem lượt đặt ở các cơ sở, theo dõi người đặt và xử lý yêu cầu hủy ngoại lệ.</p>
       </header>
 
-      <div className="librarian-workflow" aria-label="Quy trình quản lý">
-        <div><span className="material-symbols-outlined" aria-hidden="true">event_note</span><div><strong>01 / Theo dõi lượt đặt</strong><p>Tra cứu theo cơ sở, ngày và trạng thái.</p></div></div>
-        <Link to="/librarian/checkin"><span className="material-symbols-outlined" aria-hidden="true">how_to_reg</span><div><strong>02 / Tiếp nhận tại thư viện</strong><p>Xác minh check-in và cập nhật phiên đếm.</p></div><span aria-hidden="true">↗</span></Link>
-      </div>
       <section className="feature-panel">
         <div className="librarian-section-heading"><div><h2>Danh sách lượt đặt</h2><p>Dữ liệu từ hệ thống đặt phòng</p></div><button type="button" className="button button--quiet" disabled={loading} onClick={() => loadBookings()}>Làm mới</button></div>
         <div className="librarian-booking-filters" aria-label="Lọc lượt đặt">
@@ -166,6 +165,10 @@ export default function LibrarianBookingsPage() {
               <option value="CS1">Cơ sở 1</option>
               <option value="CS3">Cơ sở 3</option>
             </select>
+          </label>
+          <label className="form-field">
+            <span>Mã lượt đặt</span>
+            <input inputMode="numeric" min="1" placeholder="Nhập mã lượt đặt" type="number" value={bookingId} onChange={(event) => { setBookingId(event.target.value); setOffset(0); }} />
           </label>
           <label className="form-field">
             <span>Mã phòng</span>
@@ -193,7 +196,7 @@ export default function LibrarianBookingsPage() {
 
         <div className="librarian-booking-table-wrap">
           <table className="librarian-booking-table">
-            <thead><tr><th>Lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <thead><tr><th>Mã lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
               {loading && <tr><td colSpan="6" className="librarian-booking-empty">Đang tải lượt đặt…</td></tr>}
               {!loading && !error && result.items.length === 0 && <tr><td colSpan="6" className="librarian-booking-empty">Không có lượt đặt phù hợp bộ lọc.</td></tr>}

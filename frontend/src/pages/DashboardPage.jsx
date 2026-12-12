@@ -33,8 +33,8 @@ const DEMO_ROOMS = {
   ],
 };
 const NOTICES = [
-  { title: "Khung giờ phục vụ", body: "Thứ Hai - Thứ Bảy: 07:30 - 21:00. Chủ nhật mở cửa theo lịch thi.", tone: "info" },
-  { title: "Quy định check-in", body: "Quét mã QR trong vòng 15 phút từ giờ bắt đầu để giữ lượt đặt.", tone: "warning" },
+  { title: "Khung giờ đặt phòng", body: "Sáu ca từ 07:30 đến 19:30, mỗi ca 2 giờ.", tone: "info" },
+  { title: "Quy định check-in", body: "Ca đặt trước: check-in trong 15 phút trước giờ ca đến giờ bắt đầu. Ca nhận thêm: check-in trong 15 phút từ lúc đặt.", tone: "warning" },
   { title: "Giữ gìn không gian chung", body: "Vui lòng giữ yên tĩnh tại khu vực tự học và trả lại chỗ ngồi gọn gàng.", tone: "success" },
 ];
 
@@ -224,7 +224,13 @@ export default function DashboardPage() {
     <AppSidebar />
     <div className="dash-workspace uth-app-workspace"><AppTopbar />
     <main className="dash-main"><div className="dash-heading"><div className="dash-heading-main"><h1>Tổng quan Thư viện UTH</h1><span className={`dash-update ${connectionTone}`} role="status"><i />{connectionText}</span><button className="dash-refresh" type="button" aria-label="Làm mới dữ liệu" onClick={() => setRefreshKey((value) => value + 1)}><Icon>refresh</Icon></button></div><div className="dash-campus-switch" role="group" aria-label="Chọn cơ sở">{Object.entries(CAMPUSES).map(([id, item]) => <button type="button" key={id} className={campus === id ? "selected" : ""} aria-pressed={campus === id} onClick={() => { setCampus(id); setSelectedRoom(null); }}><Icon>domain</Icon>{item.label}</button>)}</div></div>
-      {isStaff && <div className="dash-management-actions"><button type="button" className="dash-room-edit" aria-haspopup="dialog" onClick={() => setRoomManagerOpen(true)}><Icon>edit</Icon>Chỉnh sửa phòng &amp; sức chứa</button></div>}
+      {isStaff && <div className="dash-management-actions">
+        {isLibrarian && <>
+          <Link to="/librarian/bookings" className="dash-room-edit"><Icon>event_note</Icon>Quản lý lượt đặt</Link>
+          <Link to="/librarian/checkin" className="dash-room-edit"><Icon>how_to_reg</Icon>Check-in tại quầy</Link>
+        </>}
+        <button type="button" className="dash-room-edit" aria-haspopup="dialog" onClick={() => setRoomManagerOpen(true)}><Icon>edit</Icon>Chỉnh sửa phòng &amp; sức chứa</button>
+      </div>}
       {error && <div className="dash-alert" role="alert"><Icon>error</Icon><span>{error}</span><button type="button" onClick={() => setRefreshKey((value) => value + 1)}>Thử lại</button></div>}{detailError && !error && <div className="dash-alert dash-warning" role="status"><Icon>info</Icon><span>{detailError} {"Số người từ API vẫn hiển thị riêng."}</span></div>}
       <section className="dash-metrics" aria-label="Thống kê thư viện"><Metric label="Sức chứa" value={capacity ? capacity.toLocaleString("vi-VN") : "—"} unit="chỗ" icon="chair_alt" tone="navy" note={campus === "cs1" ? "B301A Lầu 1, Lầu 2 & Chuyên đề" : "Không gian tự học Tòa K"} /><Metric label="Đang có mặt" value={present == null ? "—" : present.toLocaleString("vi-VN")} unit="sinh viên" icon="groups" tone="blue" note={usingDemo ? "AI đếm trực tiếp • dữ liệu mẫu" : cameraDisconnected ? "Camera ngắt kết nối • số cuối cùng từ API" : occupancy?.dataStatus === "stale" ? "Dữ liệu API đã cũ" : `Dữ liệu API cập nhật mỗi ${Math.round(REFRESH_INTERVAL / 1000)} giây`} /><Metric label="Còn trống" value={available != null ? available.toLocaleString("vi-VN") : "—"} unit="chỗ trống" icon="event_seat" tone="green" note="Sẵn sàng đón tiếp" /><Metric label="Mật độ trung bình" value={density == null ? "—" : `${density}%`} unit="" icon="speed" tone="navy" progress={density} /></section>
       {isStaff && <section className="dash-metrics" aria-label="Operational statistics" data-testid="dashboard-operations">

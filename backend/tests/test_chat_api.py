@@ -346,9 +346,7 @@ def test_availability_returns_busy_intervals_not_free_slots(chat_api):
     result = result_from_provider(chat_api)
     assert result["timezone"] == "UTC"
     assert len(result["busy_slots"]) == 2
-    assert datetime.fromisoformat(result["busy_slots"][0]["starts_at"].replace("Z", "+00:00")) == (
-        chat_api.starts_at - timedelta(minutes=15)
-    )
+    assert datetime.fromisoformat(result["busy_slots"][0]["starts_at"].replace("Z", "+00:00")) == chat_api.starts_at
     assert "BẬN" in response.json()["answer"]
     assert "giờ mở cửa" in response.json()["answer"]
     assert "user_id" not in json.dumps(result)
@@ -526,10 +524,11 @@ def test_system_context_is_loaded_before_model_selects_an_answer(chat_api):
     context = json.loads(first_message["content"].split("\n\nUTH_SYSTEM_CONTEXT:\n", 1)[1])
     assert context["authenticated_role"] == "student"
     assert context["time_vietnam"].endswith("+07:00")
-    assert "45–120 phút" in context["sources"]["booking_limits"]["text"]
-    assert "10 phút" in context["sources"]["check_in"]["text"]
+    assert "07:30" in context["sources"]["booking_limits"]["text"]
+    assert "2 giờ" in context["sources"]["booking_limits"]["text"]
+    assert "15 phút" in context["sources"]["check_in"]["text"]
     answer = response.json()["answer"]
-    for value in ("45–120", "7 ngày", "10 phút", "Nguồn:"):
+    for value in ("07:30", "2 giờ", "7 ngày", "15 phút", "Nguồn:"):
         assert value in answer
     assert "hủy online" not in answer
     assert response.json()["tools_used"] == []

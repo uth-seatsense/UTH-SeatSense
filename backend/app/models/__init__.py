@@ -9,6 +9,7 @@ from app.models.cv_count_record import CVCountRecord
 from app.models.email_otp_challenge import EmailOtpChallenge
 from app.models.login_code import LoginCode
 from app.models.occupancy_record import OccupancyRecord
+from app.models.notification import Notification
 from app.models.room import Room
 from app.models.user import User
 
@@ -24,6 +25,7 @@ __all__ = [
     "EmailOtpChallenge",
     "LoginCode",
     "OccupancyRecord",
+    "Notification",
     "Room",
     "User",
 ]

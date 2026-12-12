@@ -253,15 +253,15 @@ Mỗi yêu cầu được đánh mã để truy vết sang thiết kế và ki�
 | FR-CV-03 | Đếm qua đường ảo | Ghi nhận hướng vào/ra khi đối tượng cắt đường ảo; hạn chế đếm lặp. | Must |
 | FR-CV-04 | Đánh giá offline | Cho phép chạy trên video quay thử của nhóm nếu demo trực tiếp không đạt. | Must |
 | FR-BOOK-01 | Xem phòng khả dụng | Xem phòng chuyên đề và khung giờ còn khả dụng. | Must |
-| FR-BOOK-02 | Tạo đặt phòng | Chọn phòng, ngày, giờ bắt đầu/kết thúc và số thành viên để tạo lượt đặt. | Must |
-| FR-BOOK-03 | Kiểm tra hợp lệ | Kiểm tra phòng chuyên đề, quyền đặt, thời lượng 30–120 phút, thời điểm đặt trước không quá 7 ngày, nhóm 2–6 người và tối đa một lượt/người/ngày theo giới hạn tạm; từ chối nếu không hợp lệ. | Must |
-| FR-BOOK-04 | Ngăn trùng lịch | Từ chối lượt đặt chồng lấn trên cùng phòng kể cả yêu cầu đồng thời; tạm yêu cầu cách hai lượt ít nhất 15 phút. | Must |
+| FR-BOOK-02 | Tạo đặt phòng | Chọn phòng, ngày và một trong sáu ca cố định 07:30, 09:30, 11:30, 13:30, 15:30, 17:30; mỗi ca kéo dài 2 giờ, đóng cửa 19:30. | Must |
+| FR-BOOK-03 | Kiểm tra hợp lệ | Kiểm tra phòng chuyên đề, quyền đặt, ca cố định, đặt trước không quá 7 ngày, nhóm theo sức chứa phòng và tối đa một lượt chưa hủy/người/ngày; lượt `cancelled` không giữ quota, lượt `no_show` vẫn tính. | Must |
+| FR-BOOK-04 | Ngăn trùng lịch | Từ chối lượt đặt chiếm dụng cùng phòng kể cả yêu cầu đồng thời; không áp dụng thời gian đệm. Lượt quá hạn no-show được nhả ngay để người khác đặt phần ca còn lại. | Must |
 | FR-BOOK-05 | Xác nhận đặt | Lưu lượt đặt thành công và hiển thị xác nhận. | Must |
-| FR-BOOK-06 | Xem/hủy lượt đặt | Cho xem lượt đặt cá nhân; tạm cho hủy đến 30 phút trước giờ bắt đầu, sau đó yêu cầu thủ thư xử lý. | Should |
+| FR-BOOK-06 | Xem/hủy lượt đặt | Cho xem lượt đặt cá nhân; sinh viên được hủy trước hạn check-in, kể cả khi đã check-in sớm trước giờ ca. | Should |
 | FR-CHK-01 | Tạo QR | Tạo/hiển thị QR hoặc mã check-in gắn với lượt đặt hợp lệ. | Should |
 | FR-CHK-02 | Xác minh QR | Xác minh mã, trạng thái và thời gian lượt đặt. | Should |
 | FR-CHK-03 | Ghi nhận check-in | Lưu thời điểm và cập nhật trạng thái sau check-in hợp lệ. | Should |
-| FR-BOOK-07 | Xử lý no-show | Tạm đánh dấu no-show và giải phóng khung giờ khi đã đủ 15 phút sau giờ bắt đầu mà chưa check-in; khoảng chờ phải cấu hình được để thay đổi theo quyết định thư viện. | Should |
+| FR-BOOK-07 | Xử lý no-show | Khi hết hạn check-in mà chưa có mặt, chuyển no-show và giải phóng phòng ngay theo giờ hiện tại; không phụ thuộc worker nền. | Should |
 | FR-DASH-01 | Dashboard mật độ | Thủ thư xem thống kê mật độ theo thời gian và phòng. | Should |
 | FR-DASH-02 | Thống kê vận hành | Hiển thị tỷ lệ sử dụng, số lượt đặt, no-show nếu có dữ liệu. | Should |
 | FR-ADMIN-01 | Quản lý phòng | Chỉ tài khoản thủ thư được nhóm cấp quyền mới sửa cấu hình trong môi trường thử nghiệm; danh mục/sức chứa dùng tại thư viện phải do đại diện thư viện xác nhận. Lưu nhật ký người sửa, thời điểm và nội dung thay đổi; không xóa cứng phòng đã có giao dịch. | Should |
@@ -316,12 +316,12 @@ Mỗi yêu cầu được đánh mã để truy vết sang thiết kế và ki�
 | --- | --- |
 | BR-01 | Khi bắt đầu phiên, người vận hành ghi số người thực tế đang có mặt làm số ban đầu; số người ước tính = max(0, số ban đầu + tổng IN − tổng OUT hợp lệ trong phiên); số chỗ trống = max(0, sức chứa đã xác nhận − số người ước tính). Không hiển thị chỗ trống/mức đông chính thức nếu thiếu số ban đầu hoặc sức chứa đã xác nhận. |
 | BR-02 | Số chỗ trống không được âm; số người vượt sức chứa cần được đánh dấu. |
-| BR-03 | Lượt đặt tạm dài 30–120 phút, phải bắt đầu trong vòng 7 ngày tiếp theo và có thời gian kết thúc sau thời gian bắt đầu. |
-| BR-04 | Các lượt đặt hợp lệ trên cùng phòng không được chồng lấn; tạm yêu cầu cách nhau ít nhất 15 phút để chuẩn bị phòng. |
-| BR-05 | Chỉ lượt đặt hợp lệ, chưa hủy và trước thời điểm giờ bắt đầu + 15 phút mới được check-in; tại hoặc sau thời điểm đó, lượt chưa check-in được xử lý no-show. |
+| BR-03 | Ca đặt cố định tại 07:30, 09:30, 11:30, 13:30, 15:30, 17:30; mỗi ca 2 giờ, đóng cửa 19:30; đặt trước tối đa 7 ngày. |
+| BR-04 | Các lượt đang chiếm dụng cùng phòng không được chồng lấn; lượt `booked` chỉ chiếm dụng đến hạn check-in, lượt `checked_in` chiếm dụng đến khi trả hoặc hết ca. |
+| BR-05 | Lượt `first` (đặt trước giờ ca) check-in từ 15 phút trước đến đúng giờ bắt đầu, bao gồm mốc giờ bắt đầu. Lượt `follow_up` (đặt khi ca đã bắt đầu và phòng sáng) dùng phòng ngay, check-in trong 15 phút từ lúc đặt, giới hạn tại cuối ca. |
 | BR-06 | Lượt đã check-in không được xử lý lại thành no-show. |
-| BR-07 | Tạm đánh dấu no-show nếu lượt đặt chưa check-in sau 15 phút kể từ giờ bắt đầu; thời gian chờ phải cấu hình được và chờ thư viện xác nhận. |
-| BR-08 | Khi no-show, cập nhật trạng thái và giải phóng phần thời gian còn lại theo cấu hình; ghi nhận thời điểm xử lý để kiểm tra. |
+| BR-07 | Hết hạn check-in mà chưa check-in thì chuyển `no_show` ngay theo giờ hiện tại; không chờ worker. Phòng sáng và có thể đặt lại, lặp lại đến hết ca. |
+| BR-08 | Còn dưới 30 phút đến hết ca vẫn cho đặt kèm cảnh báo giờ trả; còn dưới 5 phút thì từ chối. |
 | BR-09 | Người dùng chỉ xem/thao tác lượt đặt của mình, trừ vai trò có quyền. |
 | BR-10 | Chỉ người được phân quyền truy cập dashboard quản lý. |
 | BR-11 | Camera không được nhận diện khuôn mặt hoặc định danh cá nhân. |
@@ -368,8 +368,8 @@ Camera đếm người trong vùng quan sát không trực tiếp xác định g
 | TC-05 | Đặt phòng hợp lệ | Lưu lượt đặt trong thời lượng, khoảng đặt trước, số thành viên và giới hạn tạm; ngoài giới hạn bị từ chối. |
 | TC-06 | Đặt trùng giờ | Từ chối lượt chồng lấn cùng phòng. |
 | TC-07 | Đặt đồng thời | Không tạo hai lượt đặt hợp lệ chồng lấn. |
-| TC-08 | QR hợp lệ/không hợp lệ | Quét QR trên Android; chỉ mã đúng trong khoảng từ giờ bắt đầu đến 15 phút sau giờ bắt đầu check-in được; mã sai, hết hạn hoặc dùng lại bị từ chối. |
-| TC-09 | No-show | Lượt chưa check-in được đánh dấu no-show sau 15 phút và phần thời gian còn lại được giải phóng; lượt đã check-in không thành no-show. |
+| TC-08 | QR hợp lệ/không hợp lệ | Quét QR trên Android trong cửa sổ check-in theo loại lượt: `first` từ giờ ca −15 phút đến đúng giờ ca; `follow_up` từ lúc đặt đến tối đa 15 phút hoặc hết ca. Mã sai, hết hạn hoặc dùng lại bị từ chối. |
+| TC-09 | No-show | Tại deadline, lượt chưa check-in thành no-show và phòng sáng ngay mà không chờ worker; lượt đã check-in không thành no-show. |
 | TC-10 | Dashboard/phân quyền | Thống kê đúng; người không đủ quyền bị chặn; thay đổi phòng có nhật ký tác giả/thời điểm/nội dung. |
 | TC-11 | Responsive | Luồng chính dùng được trên desktop/tablet/mobile. |
 | TC-12 | Docker Compose | Khởi chạy theo README; dữ liệu PostgreSQL còn sau restart. |

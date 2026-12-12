@@ -14,6 +14,7 @@ from app.models.occupancy_record import OccupancyRecord
 from app.models.room import Room
 from app.models.calibration import Calibration
 from app.api.errors import api_error
+from app.services.booking_service import _checkin_deadline, mark_booking_no_show
 
 
 class CountEventConflictError(Exception):
@@ -292,15 +293,13 @@ class OccupancyService:
         topic_room_ids = [row.room_id for row in rows if row.room_type in TOPIC_ROOM_TYPES]
         active_bookings_by_room: dict[int, Booking] = {}
         if topic_room_ids:
-            grace_cutoff = now - timedelta(minutes=settings.checkin_grace_minutes)
             active_bookings = db.scalars(
                 select(Booking)
                 .where(
                     Booking.room_id.in_(topic_room_ids),
                     Booking.status.in_(("booked", "checked_in")),
-                    Booking.start_time <= now,
+                    ((Booking.status == "checked_in") | (Booking.start_time <= now)),
                     Booking.end_time > now,
-                    (Booking.status == "checked_in") | (Booking.start_time > grace_cutoff),
                 )
                 .order_by(
                     case((Booking.status == "checked_in", 0), else_=1),
@@ -309,7 +308,12 @@ class OccupancyService:
                 )
             ).all()
             for booking in active_bookings:
+                if booking.status == "booked" and now >= _checkin_deadline(booking, settings):
+                    mark_booking_no_show(db, booking, now, settings)
+                    continue
                 active_bookings_by_room.setdefault(booking.room_id, booking)
+            if any(booking.status == "no_show" for booking in active_bookings):
+                db.commit()
 
         rooms = []
         for row in rows:
