@@ -518,6 +518,7 @@ class BookingService:
     def availability(
         self, db: Session, *, room_id: int, day: date,
         now: datetime | None = None,
+        refresh_no_shows: bool = True,
     ) -> list[AvailabilitySlot]:
         current_time = _utc(now or datetime.now(timezone.utc))
         current_day = current_time.astimezone(LIBRARY_TZ).date()
@@ -525,8 +526,9 @@ class BookingService:
             raise BookingError("invalid_booking_date", "Date must not be in the past", 422)
         if day > current_day + timedelta(days=MAX_ADVANCE_DAYS):
             raise BookingError("booking_advance_limit", "Date exceeds booking advance limit", 422)
-        mark_due_no_shows(db, self.settings, now=current_time)
-        db.commit()
+        if refresh_no_shows:
+            mark_due_no_shows(db, self.settings, now=current_time)
+            db.commit()
         room = db.scalar(select(Room).where(
             Room.id == room_id, Room.is_active.is_(True), Room.status == "active",
             Room.room_type.in_(("topic_room", "group_study_room")),
