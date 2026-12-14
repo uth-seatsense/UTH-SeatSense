@@ -27,7 +27,10 @@ def test_https_delivery_works_without_smtp(monkeypatch):
     url, kwargs = calls[0]
     assert url == "https://mail.example.test/send-otp"
     assert kwargs["headers"] == {"Authorization": "Bearer " + "k" * 48}
-    assert kwargs["json"] == {"email": "student@ut.edu.vn", "otp": "123456", "ttl_minutes": 5}
+    assert kwargs["json"] == {
+        "email": "student@ut.edu.vn", "otp": "123456", "ttl_minutes": 5,
+        "display_name": "student",
+    }
     assert kwargs["follow_redirects"] is False
 
 

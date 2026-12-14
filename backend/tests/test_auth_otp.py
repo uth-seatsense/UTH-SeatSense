@@ -88,7 +88,7 @@ def client(
     # Track sent emails: list of (email, otp) tuples
     sent_emails: list[tuple[str, str]] = []
 
-    def mock_send_email(_settings, email: str, otp: str) -> None:
+    def mock_send_email(_settings, email: str, otp: str, display_name: str) -> None:
         sent_emails.append((email, otp))
 
     app.dependency_overrides[get_db] = override_get_db

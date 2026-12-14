@@ -119,8 +119,9 @@ class AuthService:
 
         if test_otp:
             return
+        display_name = normalized_email.partition("@")[0].strip()
         try:
-            mailer(self.settings, normalized_email, otp)
+            mailer(self.settings, normalized_email, otp, display_name)
         except (AuthenticationUnavailable, OtpDeliveryFailed):
             challenge.consumed_at = current_time
             db.commit()
