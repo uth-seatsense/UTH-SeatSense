@@ -1,6 +1,4 @@
 import json
-import re
-import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -28,31 +26,6 @@ class Source:
 def library_sources(config: Settings) -> dict[str, Source]:
     """Public product facts and explicitly selected runtime settings, never seed data."""
     return {
-        "login_otp": Source(
-            "Màn hình Đăng nhập",
-            "Kiểm tra lại email trường và thư mục Spam. Nếu chưa nhận được, chọn Gửi lại mã "
-            "trên trang Đăng nhập và nhập mã mới nhất tại đó. Đừng gửi mã OTP vào chat.",
-        ),
-        "change_booking": Source(
-            "Màn hình Đặt phòng và Lịch đặt của tôi",
-            "Bạn có thể kiểm tra ca mới trên trang Đặt phòng trước. Nếu lượt cũ còn trong hạn hủy "
-            "ghi trên vé, hãy tự hủy rồi gửi yêu cầu đặt mới. Kiểm tra kết quả sau khi xác nhận; "
-            "việc xem ca mới không giữ chỗ cho bạn.",
-        ),
-        "group_size": Source(
-            "Điều kiện gửi yêu cầu đặt phòng",
-            "Phòng chuyên đề cần ít nhất 6 người và không được vượt sức chứa của phòng đã chọn.",
-        ),
-        "opening_hours": Source(
-            "Phạm vi dữ liệu giờ mở cửa",
-            "Mình chưa có lịch mở cửa chính thức để xác nhận, kể cả ngày Chủ nhật. "
-            "Bạn xem thông báo của cơ sở hoặc hỏi quầy thủ thư nhé. Ca đặt phòng không phải giờ mở cửa thư viện.",
-        ),
-        "weather_unavailable": Source(
-            "Phạm vi của Cú thủ thư",
-            "Mình không có dữ liệu thời tiết trực tiếp để xác nhận dự báo. "
-            "Bạn kiểm tra ứng dụng thời tiết trước khi đi nhé.",
-        ),
         "room_types": Source(
             "Chức năng phòng và khu tự học trên UTH-SeatSense",
             "Phòng chuyên đề đang hoạt động có thể gửi yêu cầu đặt theo khung giờ. "
@@ -83,39 +56,6 @@ def library_sources(config: Settings) -> dict[str, Source]:
             "Chatbot không hiển thị vé hoặc mã check-in.",
         ),
     }
-
-
-_FAQ_QUERIES = {
-    "login_otp": (r"\botp\b|\bma xac thuc\b", r"\bkhong nhan\b|\bgui lai\b|\bdang nhap\b"),
-    "change_booking": (r"\b(?:doi|sua) (?:lich|gio|ca)\b", r"\bphong\b|\bdat\b"),
-    "check_in": (r"\bcheck\s?in\b|\bquet (?:ma )?qr\b", r"\bcach\b|\bhuong dan\b|\bthe nao\b|\bkhi nao\b"),
-    "group_size": (r"\btoi thieu\b|\bit nhat\b|\bbao nhieu nguoi\b", r"\bnguoi\b|\bthanh vien\b",
-                   r"\bphong\b|\bdat\b"),
-    "opening_hours": (r"\bmo cua\b|\bdong cua\b", r"\bthu vien\b|\bcs[13]\b|\bmay gio\b"),
-}
-
-
-def retrieve_library_answer(message: str, sources: dict[str, Source], now: datetime) -> str | None:
-    """Retrieve a curated excerpt for a clear question; leave ambiguous wording to the LLM."""
-    text = unicodedata.normalize("NFD", message.lower().replace("đ", "d"))
-    text = "".join(char for char in text if not unicodedata.combining(char))
-    text = " ".join(re.findall(r"[a-z0-9]+", text))
-    if re.fullmatch(r"(?:cam on(?: ban)?(?: nhieu)? )?(?:tam biet|hen gap lai)(?: nhe)?", text):
-        return "Chúc bạn học tốt! Hẹn gặp lại."
-    today = now.astimezone(VIETNAM_TIME)
-    if re.fullmatch(r"(?:(?:bay gio|hien tai) (?:la )?)?may gio(?: roi)?(?: theo gio viet nam)?", text):
-        return f"Bây giờ là {today:%H:%M}, ngày {today:%d/%m/%Y} (giờ Việt Nam)."
-    match = re.fullmatch(r"(thu (?:hai|ba|tu|nam|sau|bay)|chu nhat) tuan sau (?:la )?ngay may", text)
-    if match:
-        days = ("thu hai", "thu ba", "thu tu", "thu nam", "thu sau", "thu bay", "chu nhat")
-        day = today.date() + timedelta(days=7 - today.weekday() + days.index(match[1]))
-        return f"Ngày bạn hỏi là {day:%d/%m/%Y} (giờ Việt Nam)."
-    matches = [key for key, patterns in _FAQ_QUERIES.items()
-               if all(re.search(pattern, text) for pattern in patterns)]
-    if len(matches) == 1:
-        source = sources[matches[0]]
-        return source.text
-    return None
 
 
 @lru_cache(maxsize=1)
@@ -177,7 +117,9 @@ def grounded_text(content: str | None, sources: dict[str, Source], *, has_live_d
                 chosen = dict.fromkeys(plan.source_ids)
                 if any(key not in sources for key in chosen):
                     return UNVERIFIED_ANSWER
-                excerpts = [sources[key].text for key in chosen]
+                excerpts = [
+                    f"{sources[key].text}\nNguồn: {sources[key].title}." for key in chosen
+                ]
                 if plan.has_unverified_details:
                     if not excerpts and not has_live_data:
                         return UNVERIFIED_ANSWER

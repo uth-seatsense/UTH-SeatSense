@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     chat_enabled: bool = False
     chat_mode: Literal["scripted", "llm"] = "llm"
     chat_rate_limit_per_minute: int = Field(default=15, ge=1, le=120)
-    chat_timeout_seconds: float = Field(default=15, ge=0, le=60)
+    chat_timeout_seconds: float = Field(default=15, ge=1, le=60)
 
     occupancy_low_threshold: float = Field(default=0.30, ge=0, le=1)
     occupancy_high_threshold: float = Field(default=0.70, ge=0, le=1)

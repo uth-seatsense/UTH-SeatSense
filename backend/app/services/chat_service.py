@@ -1,8 +1,7 @@
 import json
 import logging
 import re
-import unicodedata
-from datetime import date as CalendarDate, datetime, timedelta, timezone
+from datetime import date as CalendarDate, datetime, timezone
 from time import monotonic
 from typing import Literal
 
@@ -29,7 +28,6 @@ from app.services.library_chat_context import (
     Source,
     grounded_text,
     library_sources,
-    retrieve_library_answer,
     system_prompt,
 )
 from app.services.occupancy_service import OccupancyService
@@ -40,7 +38,7 @@ MAX_ITEMS = 20
 MAX_LLM_ROUNDS = 3
 MAX_TOOL_CALLS = 8
 MAX_LLM_BYTES = 256 * 1024
-UNAVAILABLE = "hiện chưa đủ dữ liệu để xác nhận tình trạng hiện tại"
+UNAVAILABLE = "hiện chưa đủ dữ liệu chính thức"
 STAFF_ROLES = frozenset({"librarian", "admin"})
 TOPIC_BOOKING_STATUS = {
     "available": "chưa có lượt đặt đang giữ phòng; kiểm tra lịch trước khi đặt",
@@ -219,10 +217,10 @@ class ChatLLMClient:
         self.config = config
         self.transport = transport
 
-    def complete(self, messages: list[dict], tools: list[dict], timeout: float | None) -> LLMMessage:
-        if timeout is not None and timeout <= 0:
+    def complete(self, messages: list[dict], tools: list[dict], timeout: float) -> LLMMessage:
+        if timeout <= 0:
             raise api_error(504, "chat_timeout", "The chat time budget was exceeded")
-        deadline = monotonic() + timeout if timeout is not None else None
+        deadline = monotonic() + timeout
         key = self.config.llm_api_key
         if key is None or not key.get_secret_value().strip():
             raise api_error(503, "chat_unavailable", "The chat assistant is not configured")
@@ -243,9 +241,7 @@ class ChatLLMClient:
             payload = _responses_payload(self.config.llm_model, messages, tools)
         try:
             with httpx.Client(
-                timeout=httpx.Timeout(None, connect=10.0, write=10.0, pool=10.0)
-                if timeout is None else timeout,
-                follow_redirects=False, trust_env=False,
+                timeout=timeout, follow_redirects=False, trust_env=False,
                 transport=self.transport,
             ) as client:
                 with client.stream(
@@ -261,7 +257,7 @@ class ChatLLMClient:
                         )
                     body = bytearray()
                     for chunk in response.iter_bytes():
-                        if deadline is not None and monotonic() >= deadline:
+                        if monotonic() >= deadline:
                             raise api_error(504, "chat_timeout", "The chat time budget was exceeded")
                         body.extend(chunk)
                         if len(body) > MAX_LLM_BYTES:
@@ -297,16 +293,10 @@ class ChatService:
         self.bookings = BookingService(config)
 
     def respond(self, db: Session, *, user: User, request: ChatRequest) -> ChatResponse:
-        if (answer := self._direct_room_answer(db, request.message)) is not None:
-            return answer
-        now = datetime.now(timezone.utc)
+        deadline = monotonic() + self.config.chat_timeout_seconds
         sources = library_sources(self.config)
-        if (answer := retrieve_library_answer(request.message, sources, now)) is not None:
-            return ChatResponse(answer=answer)
-        budget = self.config.chat_timeout_seconds
-        deadline = monotonic() + budget if budget else None
         try:
-            instructions = system_prompt(user.role, sources, now)
+            instructions = system_prompt(user.role, sources, datetime.now(timezone.utc))
         except (OSError, UnicodeError):
             raise api_error(503, "chat_context_unavailable", "Chat knowledge is unavailable") from None
         messages = [{"role": "system", "content": instructions}]
@@ -318,9 +308,8 @@ class ChatService:
         calls_used = 0
         answer_plan = None
         for _ in range(MAX_LLM_ROUNDS):
-            remaining = deadline - monotonic() if deadline is not None else None
-            reply = self.llm.complete(messages, tools, remaining)
-            if deadline is not None and monotonic() >= deadline:
+            reply = self.llm.complete(messages, tools, deadline - monotonic())
+            if monotonic() >= deadline:
                 raise api_error(504, "chat_timeout", "The chat time budget was exceeded")
             if not reply.tool_calls:
                 answer_plan = reply.content
@@ -361,71 +350,6 @@ class ChatService:
                     "content": json.dumps(results[cache_key], ensure_ascii=False),
                 })
         return self._render(results, plan=answer_plan, sources=sources)
-
-    def _direct_room_answer(self, db: Session, message: str) -> ChatResponse | None:
-        text = unicodedata.normalize("NFD", message.lower().replace("đ", "d"))
-        text = "".join(char for char in text if not unicodedata.combining(char))
-        text = " ".join(re.findall(r"[a-z0-9]+", text))
-        if re.fullmatch(r"(?:(?:huong dan (?:cach )?|cach ))?dat phong(?: chuyen de)?", text):
-            source = library_sources(self.config)["book_room"]
-            return ChatResponse(answer=source.text, suggested_actions=[
-                SuggestedAction(type="view_booking", label="Mở trang Đặt phòng", url="/booking"),
-            ])
-        shift_query = re.fullmatch(
-            r"(hom nay|ngay mai|ngay kia) (?:cs\s*|co so )([13]) "
-            r"co khung gio phong chuyen de nao con trong",
-            text,
-        )
-        if shift_query:
-            relative, campus_number = shift_query.groups()
-            now = datetime.now(timezone.utc)
-            day = now.astimezone(VIETNAM_TIME).date() + timedelta(
-                days={"hom nay": 0, "ngay mai": 1, "ngay kia": 2}[relative],
-            )
-            campus = f"CS{campus_number}"
-            try:
-                result = self._rooms(db, RoomsArgs(campus_code=campus, room_type="topic_room"))
-                if not result["rooms"]:
-                    return self._render({("get_rooms_and_occupancy", "{}"): result})
-                lines = [f"Ca đặt phòng chuyên đề {campus} ngày {day:%d/%m/%Y} (giờ Việt Nam):"]
-                actions = []
-                for room in result["rooms"]:
-                    room_id = room["room_id"]
-                    label = f'{room["room_code"]} — {room["room_name"]}'
-                    slots = self.bookings.availability(
-                        db, room_id=room_id, day=day, now=now, refresh_no_shows=False,
-                    )
-                    times = ", ".join(
-                        f"{slot.starts_at.astimezone(VIETNAM_TIME):%H:%M}–"
-                        f"{slot.ends_at.astimezone(VIETNAM_TIME):%H:%M}" for slot in slots
-                    )
-                    lines.append(f"{label}: {times or 'không còn ca trống'}.")
-                    if slots:
-                        actions.append(SuggestedAction(
-                            type="view_availability", label=f"Đặt phòng: {label}",
-                            url=f"/booking?roomId={room_id}&date={day.isoformat()}",
-                            room_id=room_id, date=day,
-                        ))
-                if result["truncated"]:
-                    lines.append("Danh sách chưa đầy đủ; xem thêm trên trang Đặt phòng.")
-                lines.append("Các ca này chưa được giữ chỗ; hệ thống kiểm tra lại khi bạn xác nhận.")
-                return ChatResponse(answer="\n".join(lines), suggested_actions=actions,
-                                    tools_used=["get_room_availability"])
-            except (BookingError, OperationalError, ProgrammingError):
-                raise api_error(503, "chat_data_unavailable", "Chưa thể tra cứu lịch phòng lúc này.") from None
-        topic = re.fullmatch(r"(?:ben )?(?:cs|co so) ([13]) co phong chuyen de khong", re.sub(r"\bcs([13])\b", r"cs \1", text))
-        study = re.fullmatch(
-            r"(?:khu|phong) tu hoc (?:cs\s*|co so )([13]) (?:hien |bay gio )?"
-            r"(?:con bao nhieu cho|con cho khong|co dong khong)", text,
-        )
-        if not (topic or study):
-            return None
-        campus = f"CS{(topic or study)[1]}"
-        try:
-            result = self._rooms(db, RoomsArgs(campus_code=campus, room_type="topic_room" if topic else "free_area"))
-        except (OperationalError, ProgrammingError):
-            raise api_error(503, "chat_data_unavailable", "Chưa thể tra cứu dữ liệu thư viện lúc này.") from None
-        return self._render({("get_rooms_and_occupancy", "{}"): result})
 
     def _dispatch(self, db: Session, user: User, name: str, args: BaseModel) -> dict:
         if name == "get_rooms_and_occupancy":
@@ -509,7 +433,6 @@ class ChatService:
         return {
             "rooms": rooms if limit is None else rooms[:limit],
             "total": total, "truncated": limit is not None and total > limit,
-            "campus_code": args.campus_code, "room_type": args.room_type,
         }
 
     def _render(
@@ -522,8 +445,6 @@ class ChatService:
         links: dict[int, ChatRoomLink] = {}
         actions: dict[tuple[str, int | None, str | None], SuggestedAction] = {}
         names = []
-        has_rooms = any(name == "get_rooms_and_occupancy" and result.get("rooms")
-                        for (name, _), result in results.items())
         errors = {
             "room_not_found": "Không tìm thấy phòng đang hoạt động.",
             "room_not_bookable": "Phòng này không phải phòng chuyên đề có thể đặt.",
@@ -542,12 +463,8 @@ class ChatService:
                 continue
             if name == "get_rooms_and_occupancy":
                 if not result["rooms"]:
-                    campus = result.get("campus_code")
-                    if campus in {"CS1", "CS3"} and result.get("room_type") == "topic_room":
-                        lines.append(f"Hiện {campus} không có phòng chuyên đề đang hoạt động để đặt trước.")
-                    elif not has_rooms:
-                        lines.append("Không tìm thấy phòng đang hoạt động phù hợp bộ lọc.")
-                        needs_librarian = True
+                    lines.append("Không tìm thấy phòng đang hoạt động phù hợp bộ lọc.")
+                    needs_librarian = True
                 for room in result["rooms"]:
                     label = f'{room["room_code"]} — {room["room_name"]}'
                     state = room["data_status"]
@@ -571,11 +488,10 @@ class ChatService:
                         data_status=state, available_seats=room["available_seats"],
                         recorded_at=room["recorded_at"],
                     )
-                    if room["room_type"] == "topic_room":
-                        actions[("view_availability", room["room_id"], None)] = SuggestedAction(
-                            type="view_availability", label=f"Đặt phòng: {label}",
-                            url=f'/booking?roomId={room["room_id"]}', room_id=room["room_id"],
-                        )
+                    actions[("view_room", room["room_id"], None)] = SuggestedAction(
+                        type="view_room", label="Xem phòng", url=f'/rooms/{room["room_id"]}',
+                        room_id=room["room_id"],
+                    )
                 if result["truncated"]:
                     lines.append(f'Đang hiển thị {MAX_ITEMS}/{result["total"]} phòng; hãy lọc theo cơ sở/loại phòng.')
             elif name == "get_room_availability":

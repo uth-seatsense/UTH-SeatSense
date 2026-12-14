@@ -528,7 +528,7 @@ def test_system_context_is_loaded_before_model_selects_an_answer(chat_api):
     assert "2 giờ" in context["sources"]["booking_limits"]["text"]
     assert "15 phút" in context["sources"]["check_in"]["text"]
     answer = response.json()["answer"]
-    for value in ("07:30", "2 giờ", "7 ngày", "15 phút"):
+    for value in ("07:30", "2 giờ", "7 ngày", "15 phút", "Nguồn:"):
         assert value in answer
     assert "hủy online" not in answer
     assert response.json()["tools_used"] == []

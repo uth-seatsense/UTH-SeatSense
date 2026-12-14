@@ -35,7 +35,7 @@ class ChatRequest(BaseModel):
 
 class SuggestedAction(BaseModel):
     type: Literal[
-        "view_room", "view_availability", "view_booking", "view_my_bookings", "view_librarian_bookings"
+        "view_room", "view_availability", "view_my_bookings", "view_librarian_bookings"
     ]
     label: str
     url: str
