@@ -833,6 +833,13 @@
   max-width: 125px;
   color: var(--muted);
 }
+.fp-required {
+  margin-left: 3px;
+  color: #d32f2f;
+  font-size: 16px;
+  font-weight: 750;
+  line-height: 1;
+}
 .fp-field > input,
 .fp-field > select,
 .fp-number {
@@ -956,6 +963,7 @@
   color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
+  text-align: center;
 }
 .fp-state {
   padding: 20px;

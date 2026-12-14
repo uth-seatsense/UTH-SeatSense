@@ -149,7 +149,7 @@ export default function LoginPage() {
           </div>
           <div className="lp-brand-copy">
             <strong>UTH-SeatSense</strong>
-            <small>Trường Đại học Giao thông Vận tải TP.HCM</small>
+            <small>· Thư viện UTH</small>
           </div>
         </div>
         <nav className="lp-header-nav" aria-label="Điều hướng phụ">
@@ -361,10 +361,7 @@ export default function LoginPage() {
 
       {/* ?? Footer ??????????????????????????????????????????????????????? */}
       <footer className="lp-footer">
-        <span>
-          © 2025 Trường Đại học Giao thông Vận tải TP.HCM (UTH) – Hệ thống
-          Quản lý Thư viện Thông minh UTH-SeatSense
-        </span>
+        <span>UTH-SeatSense · Thư viện UTH</span>
         <nav className="lp-footer-links" aria-label="Điều hướng chân trang">
           <a href="#">Điều khoản dịch vụ</a>
           <a href="#">Bảo mật thông tin</a>

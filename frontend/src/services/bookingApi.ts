@@ -16,6 +16,10 @@ export type BookingRoom = {
 };
 
 export type AvailabilitySlot = { starts_at: string; ends_at: string };
+export const BOOKING_SLOT_DURATION_MINUTES = 120;
+export const BOOKING_SLOT_STARTS = [450, 570, 690, 810, 930, 1050].map((minute) => {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+});
 export type BookingRequest = {
   roomId: number;
   startsAt: string;
@@ -76,11 +80,11 @@ export async function getBookableRooms(campusCode: string, signal?: AbortSignal)
 
 function getMockAvailability(roomId: number, date: string) {
   const [year, month, day] = date.split("-").map(Number);
-  const times = [[7, 30], [9, 30], [11, 30], [13, 30], [15, 30], [17, 30]];
   const now = Date.now();
-  const slots: AvailabilitySlot[] = times.flatMap(([hour, minute]) => {
+  const slots: AvailabilitySlot[] = BOOKING_SLOT_STARTS.flatMap((time) => {
+    const [hour, minute] = time.split(":").map(Number);
     const start = new Date(year, month - 1, day, hour, minute);
-    const end = new Date(start.getTime() + 2 * 60 * 60_000);
+    const end = new Date(start.getTime() + BOOKING_SLOT_DURATION_MINUTES * 60_000);
     if (end.getTime() <= now || end.getTime() - now < 5 * 60_000) return [];
     const occupied = mockBookings.some((booking) => booking.room_id === roomId &&
       ["booked", "checked_in"].includes(booking.status) &&

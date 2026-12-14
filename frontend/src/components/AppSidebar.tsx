@@ -24,7 +24,7 @@ export default function AppSidebar() {
         </span>
         <span>
           <strong>UTH-SeatSense</strong>
-          <small>Trường Đại học Giao thông Vận tải TP.HCM</small>
+          <small>· Thư viện UTH</small>
         </span>
       </Link>
       <button
