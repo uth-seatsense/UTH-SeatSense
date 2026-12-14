@@ -84,13 +84,15 @@ class ApiTests(unittest.TestCase):
             "options": {
                 "confidence": 0.32,
                 "camera_id": "camera-01",
-                "room_id": "A101",
+                "room_id": "B301A-L1",
                 "line_config": LineConfig((0.5, 0), (0.5, 1)),
                 "initial_occupancy": 3,
             },
         }
         boxes = SimpleNamespace(xyxy=np.empty((0, 4)), conf=np.empty(0))
-        with patch("app.services.webcam.BackendCountSender") as sender_type, patch(
+        with patch("app.services.webcam.resolve_room_id", return_value=1), patch(
+            "app.services.webcam.EventClient"
+        ), patch("app.services.webcam.BackendCountSender") as sender_type, patch(
             "app.services.webcam.PersonDetector"
         ) as detector_type, patch("app.services.webcam.PersonTracker") as tracker_type:
             sender = sender_type.return_value
@@ -111,7 +113,7 @@ class ApiTests(unittest.TestCase):
 
         sent = sender.add.call_args.args[0]
         self.assertEqual(sent["source_type"], "webcam")
-        self.assertEqual(sent["room_id"], "A101")
+        self.assertEqual(sent["room_id"], "B301A-L1")
         self.assertEqual(sent["estimated_occupancy"], 3)
         sender.flush.assert_called_once()
 
