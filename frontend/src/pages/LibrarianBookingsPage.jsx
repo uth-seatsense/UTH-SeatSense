@@ -192,7 +192,7 @@ export default function LibrarianBookingsPage() {
         {notice && <p className="feedback feedback--success" role="status">{notice}</p>}
         <div className="librarian-booking-table-wrap">
           <table className="librarian-booking-table">
-            <thead><tr><th>Mã lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Ca đặt</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <thead><tr><th>Mã lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
               {loading && <tr><td colSpan="6" className="librarian-booking-empty">Đang tải lượt đặt…</td></tr>}
               {!loading && !error && result.items.length === 0 && <tr><td colSpan="6" className="librarian-booking-empty">Không có lượt đặt phù hợp bộ lọc.</td></tr>}
