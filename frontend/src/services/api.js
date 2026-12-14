@@ -44,6 +44,14 @@ export function getDashboardSummary({ signal, campus } = {}) {
   return requestApi(`dashboard/summary${query}`, { signal });
 }
 
+export function getNotifications({ signal } = {}) {
+  return requestApi("notifications", { signal });
+}
+
+export function markNotificationRead(id) {
+  return requestApi(`notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(
   /\/$/,
   "",
@@ -85,15 +93,22 @@ export class ApiError extends Error {
 }
 
 export function getAccessToken() {
-  return globalThis.sessionStorage?.getItem(AUTH_TOKEN_KEY) ?? null;
+  const sharedToken = globalThis.localStorage?.getItem(AUTH_TOKEN_KEY);
+  if (sharedToken) return sharedToken;
+  const legacyToken = globalThis.sessionStorage?.getItem(AUTH_TOKEN_KEY);
+  if (legacyToken) {
+    globalThis.localStorage?.setItem(AUTH_TOKEN_KEY, legacyToken);
+    globalThis.sessionStorage?.removeItem(AUTH_TOKEN_KEY);
+  }
+  return legacyToken ?? null;
 }
 
 export function saveAccessToken(token) {
-  globalThis.sessionStorage?.setItem(AUTH_TOKEN_KEY, token);
+  globalThis.localStorage?.setItem(AUTH_TOKEN_KEY, token);
 }
 
 export function clearAccessToken() {
-  globalThis.sessionStorage?.removeItem(AUTH_TOKEN_KEY);
+  globalThis.localStorage?.removeItem(AUTH_TOKEN_KEY);
 }
 
 /**
@@ -229,12 +244,12 @@ export function getCurrentUser({ signal } = {}) {
 
   if (mockEnabled) {
     try {
-      const savedProfile = globalThis.sessionStorage?.getItem(
+      const savedProfile = globalThis.localStorage?.getItem(
         "seatsense_mock_user",
       );
       if (savedProfile) return Promise.resolve(JSON.parse(savedProfile));
     } catch {
-      globalThis.sessionStorage?.removeItem("seatsense_mock_user");
+      globalThis.localStorage?.removeItem("seatsense_mock_user");
     }
     return Promise.resolve({
       id: 1,
@@ -298,9 +313,10 @@ export function getTopicRooms(campusCode, { signal } = {}) {
   );
 }
 
-export function getAdminBookings({ campusCode, roomId, date, status, limit = 20, offset = 0, signal } = {}) {
+export function getAdminBookings({ campusCode, bookingId, roomId, date, status, limit = 20, offset = 0, signal } = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (campusCode) params.set("campus_code", campusCode);
+  if (bookingId) params.set("booking_id", String(bookingId));
   if (roomId) params.set("room_id", String(roomId));
   if (date) params.set("date", date);
   if (status) params.set("status", status);
@@ -378,6 +394,10 @@ export function createBooking({
 
 export function cancelBooking(bookingId) {
   return requestApi(`bookings/${bookingId}`, { method: "DELETE" });
+}
+
+export function returnBookingEarly(bookingId) {
+  return requestApi(`bookings/${bookingId}/return`, { method: "POST" });
 }
 
 export function createCheckInToken(bookingId) {

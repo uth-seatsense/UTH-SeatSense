@@ -33,9 +33,13 @@
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       CV_SERVICE_URL: http://cv:8001
       CV_INGEST_API_KEY: ${CV_INGEST_API_KEY:-${CV_API_KEY:-}}
+      CV_WEBCAM_PUBLIC: ${CV_WEBCAM_PUBLIC:-false}
+      CV_WEBCAM_PUBLIC_ACTOR_ID: ${CV_WEBCAM_PUBLIC_ACTOR_ID:-0}
+      YOLO_API_URL: ${YOLO_API_URL:-}
+      YOLO_API_KEY: ${YOLO_API_KEY:-}
       OCCUPANCY_CROWDED_THRESHOLD: ${OCCUPANCY_CROWDED_THRESHOLD:-0.8}
-      OCCUPANCY_STALE_SECONDS: ${OCCUPANCY_STALE_SECONDS:-30}
-      DEVICE_OFFLINE_SECONDS: ${DEVICE_OFFLINE_SECONDS:-90}
+      OCCUPANCY_STALE_SECONDS: ${OCCUPANCY_STALE_SECONDS:-10}
+      DEVICE_OFFLINE_SECONDS: ${DEVICE_OFFLINE_SECONDS:-30}
       ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-ut.edu.vn}
       OTP_HASH_SECRET: ${OTP_HASH_SECRET:-}
       OTP_TTL_MINUTES: ${OTP_TTL_MINUTES:-5}
@@ -85,8 +89,13 @@
     environment:
       BACKEND_URL: ${BACKEND_URL:-http://backend:8000}
       CV_API_KEY: ${CV_API_KEY:-}
+      CV_ROOM_ID: ${CV_ROOM_ID:-}
+      CV_ROOM_CODE: ${CV_ROOM_CODE:-}
     volumes:
       - ./cv/models:/app/models:ro
+      - ./cv/app:/app/app:ro
+      - ./cv/main.py:/app/main.py:ro
+      - ./cv/static:/app/static:ro
     ports:
       - "${CV_PORT:-8001}:8001"
     healthcheck:

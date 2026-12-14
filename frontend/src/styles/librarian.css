@@ -51,21 +51,31 @@
 }
 .librarian-shell .counting-session-panel details > p { color: var(--staff-muted); line-height: 1.7; }
 .librarian-shell h2 { margin: 0 0 8px; font-size: 20px; }
-.librarian-workflow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+.librarian-workflow { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
 .librarian-workflow > :is(div,a) {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 16px 20px;
-  border: 1px solid var(--outline);
-  border-radius: 16px;
-  background: var(--staff-soft);
+  gap: 17px;
+  padding: 19px 21px;
+  border: 1px solid color-mix(in srgb, var(--primary) 20%, var(--outline));
+  border-radius: 17px;
+  background: var(--surface-card);
   color: var(--staff-text);
   text-decoration: none;
 }
-.librarian-workflow .material-symbols-outlined { font-size: 28px; color: var(--primary); }
-.librarian-workflow strong { font-size: 14px; }
-.librarian-workflow p { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--staff-muted); }
+.librarian-workflow .librarian-workflow-icon { display: grid; width: 54px; height: 54px; flex: 0 0 54px; place-items: center; border: 1px solid color-mix(in srgb, var(--primary) 20%, var(--outline)); border-radius: 15px; background: color-mix(in srgb, var(--primary) 9%, var(--surface-card)); color: var(--primary); font-size: 27px; }
+.librarian-workflow-card > div { display: grid; gap: 4px; min-width: 0; }
+.librarian-workflow-card small { color: var(--primary); font-size: 10px; font-weight: 800; letter-spacing: .11em; }
+.librarian-workflow strong { font-size: 16px; }
+.librarian-workflow p { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: var(--staff-muted); }
+.librarian-workflow > a { position: relative; overflow: hidden; min-height: 106px; box-sizing: border-box; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+.librarian-workflow-card--overview { border-inline-start: 4px solid var(--primary) !important; background: linear-gradient(105deg, color-mix(in srgb, var(--primary) 6%, var(--surface-card)), var(--surface-card) 68%) !important; }
+.librarian-workflow-card--checkin { border-inline-start: 4px solid #c18b22 !important; background: linear-gradient(105deg, color-mix(in srgb, #e9b94f 12%, var(--surface-card)), var(--surface-card) 68%) !important; }
+.librarian-workflow-card--checkin .librarian-workflow-icon { border-color: #e7ca83; background: #fff7e4; color: #916317; }
+.librarian-workflow-card--checkin small, .librarian-workflow-card--checkin .librarian-workflow-arrow { color: #916317; }
+.librarian-workflow > a:hover { border-color: var(--primary); box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 13%, transparent); transform: translateY(-2px); }
+.librarian-workflow .librarian-workflow-arrow { margin-left: auto; color: var(--primary); font-size: 20px; }
+.librarian-bookings-page #booking-list { scroll-margin-top: 24px; }
 .librarian-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .librarian-section-heading p { margin: 0; color: var(--staff-muted); font-size: 13px; }
 .librarian-shell .librarian-booking-filters { padding: 14px 16px; margin-bottom: 14px; border-radius: 12px; background: var(--surface); grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -168,7 +178,7 @@
 .librarian-shell .audit-log-details { max-width: 400px; max-height: 280px; overflow: auto; margin: 8px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }
 .librarian-shell .audit-log-details li + li { margin-top: 4px; }
 @media (min-width: 1200px) {
-  .librarian-shell .librarian-booking-filters { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+  .librarian-shell .librarian-booking-filters { grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
 }
 @media (max-width: 1000px) {
   .librarian-checkin-grid, .librarian-workflow { grid-template-columns: 1fr; }

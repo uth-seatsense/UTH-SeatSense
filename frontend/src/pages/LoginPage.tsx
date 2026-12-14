@@ -113,9 +113,9 @@ export default function LoginPage() {
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       if (otpTtl > 0 && (code === "invalid_otp" || code === "otp_expired")) {
-        setError("M\u00e3 OTP kh\u00f4ng \u0111\u00fang. Vui l\u00f2ng ki\u1ec3m tra l\u1ea1i.");
+        setError("Mã OTP không đúng. Vui lòng kiểm tra lại.");
       } else {
-        setError(getAuthErrorMessage(err, "Kh\u00f4ng x\u00e1c th\u1ef1c đ\u01b0\u1ee3c OTP. Vui l\u00f2ng th\u1eed l\u1ea1i."));
+        setError(getAuthErrorMessage(err, "Không xác thực được OTP. Vui lòng thử lại."));
       }
     } finally {
       setBusy(false);

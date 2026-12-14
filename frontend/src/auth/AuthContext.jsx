@@ -33,9 +33,13 @@ const MOCK_USER_KEY = "seatsense_mock_user";
 function readMockUser() {
   if (!isMockEnabled()) return null;
   try {
-    return JSON.parse(
-      globalThis.sessionStorage?.getItem(MOCK_USER_KEY) ?? "null",
-    );
+    const savedUser = globalThis.localStorage?.getItem(MOCK_USER_KEY);
+    const legacyUser = globalThis.sessionStorage?.getItem(MOCK_USER_KEY);
+    if (!savedUser && legacyUser) {
+      globalThis.localStorage?.setItem(MOCK_USER_KEY, legacyUser);
+      globalThis.sessionStorage?.removeItem(MOCK_USER_KEY);
+    }
+    return JSON.parse(savedUser ?? legacyUser ?? "null");
   } catch {
     return null;
   }
@@ -55,12 +59,50 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const handleUnauthorized = () => {
       clearAccessToken();
-      globalThis.sessionStorage?.removeItem(MOCK_USER_KEY);
+      globalThis.localStorage?.removeItem(MOCK_USER_KEY);
       setUser(null);
       setStatus("unauthenticated");
       setAuthError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
     };
     globalThis.addEventListener?.("seatsense:unauthorized", handleUnauthorized);
+    const handleStorage = (event) => {
+      if (event.key === MOCK_USER_KEY) {
+        if (!event.newValue) {
+          setUser(null);
+          setStatus("unauthenticated");
+          return;
+        }
+        try {
+          setUser(JSON.parse(event.newValue));
+          setAuthError("");
+          setStatus("authenticated");
+        } catch {
+          setUser(null);
+          setStatus("unauthenticated");
+        }
+        return;
+      }
+      if (event.key === "seatsense_access_token" && !event.newValue) {
+        globalThis.localStorage?.removeItem(MOCK_USER_KEY);
+        setUser(null);
+        setStatus("unauthenticated");
+        return;
+      }
+      if (event.key === "seatsense_access_token" && event.newValue) {
+        setStatus("loading");
+        getCurrentUser()
+          .then((profile) => {
+            setUser(profile);
+            setAuthError("");
+            setStatus("authenticated");
+          })
+          .catch((error) => {
+            setAuthError(error.message);
+            setStatus("unauthenticated");
+          });
+      }
+    };
+    globalThis.addEventListener?.("storage", handleStorage);
     let active = true;
     if (!getAccessToken()) {
       return () => {
@@ -69,6 +111,7 @@ export function AuthProvider({ children }) {
           "seatsense:unauthorized",
           handleUnauthorized,
         );
+        globalThis.removeEventListener?.("storage", handleStorage);
       };
     }
 
@@ -95,12 +138,13 @@ export function AuthProvider({ children }) {
         "seatsense:unauthorized",
         handleUnauthorized,
       );
+      globalThis.removeEventListener?.("storage", handleStorage);
     };
   }, []);
 
   const login = useCallback(async (email, otp) => {
     const profile = await verifyLoginOtp(email, otp);
-    globalThis.sessionStorage?.setItem(MOCK_USER_KEY, JSON.stringify(profile));
+    globalThis.localStorage?.setItem(MOCK_USER_KEY, JSON.stringify(profile));
     setUser(profile);
     setAuthError("");
     setStatus("authenticated");
@@ -112,7 +156,7 @@ export function AuthProvider({ children }) {
       if (getAccessToken()) await logoutRequest();
     } finally {
       clearAccessToken();
-      globalThis.sessionStorage?.removeItem(MOCK_USER_KEY);
+      globalThis.localStorage?.removeItem(MOCK_USER_KEY);
       setUser(null);
       setStatus("unauthenticated");
     }

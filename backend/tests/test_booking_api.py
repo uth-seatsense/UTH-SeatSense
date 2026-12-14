@@ -62,7 +62,7 @@ def test_booking_rules_availability_and_campus_separation():
         assert client.get(f"/api/v1/bookings/availability?room_id=1&date={day}", headers=headers).status_code == 200
         invalid_requests = (
             ({**payload, "room_id": 3}, "room_not_bookable", "free study areas"),
-            ({**payload, "participant_count": 6}, None, "greater than or equal to 7"),
+            ({**payload, "participant_count": 5}, None, "greater than or equal to 6"),
             ({**payload, "participant_count": 13}, "participant_limit_exceeded", "room capacity"),
             (
                 {**payload, "starts_at": (start + timedelta(days=8)).isoformat(), "ends_at": (start + timedelta(days=8, minutes=60)).isoformat()},

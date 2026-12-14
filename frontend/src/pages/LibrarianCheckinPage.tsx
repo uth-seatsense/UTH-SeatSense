@@ -6,13 +6,6 @@ import { parseCheckInQr } from "../services/checkin.js";
 import CountingSessionPanel from "../components/CountingSessionPanel.jsx";
 import QrScanner from "../components/QrScanner.tsx";
 
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
-
 function normalizeManualCode(value: string) {
   const compact = value.replace(/\s/g, "");
   return /^[a-z\d\s]*$/i.test(value) && compact.length <= 5
@@ -27,9 +20,8 @@ export default function LibrarianCheckinPage() {
   const [actualParticipantCount, setActualParticipantCount] = useState("");
   const [autoSubmitOnScan, setAutoSubmitOnScan] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [resultNotice, setResultNotice] = useState<"success" | "failure" | "used" | null>(null);
   const [scanNotice, setScanNotice] = useState("");
-  const [result, setResult] = useState<{ booking_id: number; checked_in_at: string } | null>(null);
 
   if (!isStaffRole(user?.role)) {
     return (
@@ -49,9 +41,8 @@ export default function LibrarianCheckinPage() {
   ) {
     if (busy) return;
     setBusy(true);
-    setError("");
+    setResultNotice(null);
     setScanNotice("");
-    setResult(null);
     try {
       const targetBookingId = Number(targetBookingIdText);
       if (!Number.isSafeInteger(targetBookingId) || targetBookingId < 1) {
@@ -108,16 +99,13 @@ export default function LibrarianCheckinPage() {
         payload.method = "qr";
       }
 
-      const response = await librarianCheckIn(payload);
-      setResult(response);
+      await librarianCheckIn(payload);
+      setResultNotice("success");
       setManualCode("");
       setActualParticipantCount("");
     } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Không xác minh được mã check-in.",
-      );
+      const code = (requestError as { code?: string })?.code;
+      setResultNotice(code === "checkin_already_used" ? "used" : "failure");
     } finally {
       setBusy(false);
     }
@@ -130,8 +118,7 @@ export default function LibrarianCheckinPage() {
 
   function handleQrScan(rawValue: string) {
     const trimmed = rawValue.trim();
-    setError("");
-    setResult(null);
+    setResultNotice(null);
     try {
       const parsed = parseCheckInQr(trimmed);
       const scannedId = String(parsed.bookingId);
@@ -150,9 +137,7 @@ export default function LibrarianCheckinPage() {
         if (bookingId.trim() !== "") {
           void verifyCheckIn(bookingId, trimmed, "qr");
         } else {
-          setError(
-            "Mã QR không chứa ID lượt đặt. Đã điền mã vào ô bên dưới — vui lòng nhập ID lượt đặt rồi bấm Xác minh check-in.",
-          );
+          setResultNotice("failure");
         }
       } else {
         setScanNotice("Đã điền nội dung quét vào ô Mã QR hoặc mã dự phòng.");
@@ -161,7 +146,7 @@ export default function LibrarianCheckinPage() {
   }
 
   return (
-    <main className="feature-page librarian-checkin-page">
+    <main className="feature-page librarian-checkin-page librarian-checkin-page--desk">
       <header className="feature-heading">
         <p className="eyebrow">Dành cho thủ thư</p>
         <h1>Check-in QR &amp; xác minh thủ công</h1>
@@ -171,11 +156,22 @@ export default function LibrarianCheckinPage() {
         </p>
       </header>
       <div className="librarian-checkin-grid">
-        <section className="feature-panel">
-          <h2>Tiếp nhận sinh viên</h2>
-          <p>Hỗ trợ cả quét QR bằng webcam và đối chiếu nhập tay trên cùng một trang.</p>
+        <section className="feature-panel lc-desk-panel">
+          <div className="lc-desk-titlebar">
+            <span className="lc-desk-step">01</span>
+            <div>
+              <p className="eyebrow">QUẦY TIẾP NHẬN</p>
+              <h2>Đọc vé &amp; xác minh</h2>
+              <p>Quét mã trên vé điện tử hoặc nhập thông tin để xác nhận lượt vào.</p>
+            </div>
+            <span className="lc-desk-ready"><i /> Sẵn sàng</span>
+          </div>
 
           <div className="librarian-qr-section">
+            <div className="lc-desk-section-title">
+              <span className="material-symbols-outlined" aria-hidden="true">qr_code_scanner</span>
+              <strong>Quét vé bằng camera</strong>
+            </div>
             <label className="librarian-qr-toggle">
               <input
                 checked={autoSubmitOnScan}
@@ -205,7 +201,16 @@ export default function LibrarianCheckinPage() {
             </p>
           )}
 
-          <form className="feature-form" onSubmit={submit}>
+          <div className="lc-desk-divider"><span>HOẶC NHẬP THỦ CÔNG</span></div>
+          <form className="feature-form lc-manual-form" onSubmit={submit}>
+            <div className="lc-desk-titlebar lc-desk-manual-heading">
+              <span className="lc-desk-step">02</span>
+              <div>
+                <p className="eyebrow">NHẬP THỦ CÔNG</p>
+                <h2>Đối chiếu thông tin vé</h2>
+                <p>Nhập ID lượt đặt và mã check-in dự phòng.</p>
+              </div>
+            </div>
             <label className="form-field">
               <span>ID lượt đặt</span>
               <input
@@ -251,17 +256,6 @@ export default function LibrarianCheckinPage() {
               của sinh viên, rồi nhập mã dự phòng 5 ký tự. Không dùng mã vé
               UTH-PASS thay cho mã check-in.
             </p>
-            {error && (
-              <p className="feedback feedback--error" role="alert">
-                {error}
-              </p>
-            )}
-            {result && (
-              <p className="feedback feedback--success" role="status">
-                Đã xác minh lượt đặt #{result.booking_id} lúc{" "}
-                {formatTime(result.checked_in_at)}.
-              </p>
-            )}
             <button
               className="button button--primary"
               disabled={busy || !bookingId || !manualCode.trim()}
@@ -271,7 +265,7 @@ export default function LibrarianCheckinPage() {
             </button>
           </form>
         </section>
-        <aside className="librarian-checkin-guide">
+        <aside className="librarian-checkin-guide lc-desk-guide">
           <span className="material-symbols-outlined" aria-hidden="true">
             qr_code_2
           </span>
@@ -296,6 +290,41 @@ export default function LibrarianCheckinPage() {
         </aside>
       </div>
       <CountingSessionPanel />
+      {resultNotice && (
+        <div
+          className="lc-checkin-notice-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setResultNotice(null);
+          }}
+        >
+          <section
+            className={`lc-checkin-notice lc-checkin-notice--${resultNotice}`}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="librarian-checkin-notice-title"
+          >
+            <button
+              type="button"
+              className="lc-checkin-notice-close"
+              aria-label="Đóng thông báo"
+              onClick={() => setResultNotice(null)}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+            <div className="lc-checkin-notice-icon" aria-hidden="true">
+              <span className="material-symbols-outlined">
+                {resultNotice === "success" ? "check" : resultNotice === "used" ? "warning" : "close"}
+              </span>
+            </div>
+            <h2 id="librarian-checkin-notice-title">
+              {resultNotice === "success" ? "Check-in thành công" : resultNotice === "used" ? "Mã này đã được sử dụng" : "Check-in thất bại"}
+            </h2>
+            <button className="lc-checkin-notice-confirm" type="button" onClick={() => setResultNotice(null)}>
+              Đóng
+            </button>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
