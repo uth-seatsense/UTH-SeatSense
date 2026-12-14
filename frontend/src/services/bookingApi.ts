@@ -48,6 +48,17 @@ const mockData = bookingFixture as {
 const mockBookings = [...mockData.bookings];
 const mockUserId = 1;
 
+function libraryDateKey(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 function throwMockError(status: number, code: string, message: string): never {
   throw new ApiError(status, code, message);
 }
@@ -64,28 +75,18 @@ export async function getBookableRooms(campusCode: string, signal?: AbortSignal)
 }
 
 function getMockAvailability(roomId: number, date: string) {
-  const dayStart = new Date(`${date}T00:00:00.000Z`);
-  const dayEnd = new Date(dayStart.getTime() + 86_400_000);
-  const gap = mockData.rules.gap_minutes * 60_000;
-  const occupied = mockBookings
-    .filter((booking) => booking.room_id === roomId && ["booked", "checked_in"].includes(booking.status))
-    .map((booking) => ({
-      start: Math.max(dayStart.getTime(), new Date(booking.starts_at).getTime() - gap),
-      end: Math.min(dayEnd.getTime(), new Date(booking.ends_at).getTime() + gap),
-    }))
-    .filter((interval) => interval.start < interval.end)
-    .sort((a, b) => a.start - b.start);
-  const slots: AvailabilitySlot[] = [];
-  let cursor = dayStart.getTime();
-  for (const interval of occupied) {
-    if (interval.start - cursor >= mockData.rules.minimum_duration_minutes * 60_000) {
-      slots.push({ starts_at: new Date(cursor).toISOString(), ends_at: new Date(interval.start).toISOString() });
-    }
-    cursor = Math.max(cursor, interval.end);
-  }
-  if (dayEnd.getTime() - cursor >= mockData.rules.minimum_duration_minutes * 60_000) {
-    slots.push({ starts_at: new Date(cursor).toISOString(), ends_at: new Date(dayEnd).toISOString() });
-  }
+  const [year, month, day] = date.split("-").map(Number);
+  const times = [[7, 30], [9, 30], [11, 30], [13, 30], [15, 30], [17, 30]];
+  const now = Date.now();
+  const slots: AvailabilitySlot[] = times.flatMap(([hour, minute]) => {
+    const start = new Date(year, month - 1, day, hour, minute);
+    const end = new Date(start.getTime() + 2 * 60 * 60_000);
+    if (end.getTime() <= now || end.getTime() - now < 5 * 60_000) return [];
+    const occupied = mockBookings.some((booking) => booking.room_id === roomId &&
+      ["booked", "checked_in"].includes(booking.status) &&
+      start.getTime() < new Date(booking.ends_at).getTime() && end.getTime() > new Date(booking.starts_at).getTime());
+    return occupied ? [] : [{ starts_at: start.toISOString(), ends_at: end.toISOString() }];
+  });
   return { room_id: roomId, date, slots, gap_minutes: mockData.rules.gap_minutes };
 }
 
@@ -120,31 +121,38 @@ export async function createBooking(request: BookingRequest) {
   const start = new Date(request.startsAt);
   const end = new Date(request.endsAt);
   const duration = (end.getTime() - start.getTime()) / 60_000;
-  if (duration < mockData.rules.minimum_duration_minutes || duration > mockData.rules.maximum_duration_minutes) {
-    return throwMockError(422, "invalid_booking_duration", `Thời lượng đặt phòng phải từ ${mockData.rules.minimum_duration_minutes} đến ${mockData.rules.maximum_duration_minutes} phút.`);
+  if (duration !== 120 || ![7, 9, 11, 13, 15, 17].includes(start.getHours()) || start.getMinutes() !== 30) {
+    return throwMockError(422, "invalid_booking_time", "Chỉ được đặt sáu ca cố định, mỗi ca hai giờ.");
   }
-  if (!Number.isInteger(request.participantCount) || request.participantCount < 7 || request.participantCount > room.capacity) {
-    return throwMockError(422, "participant_limit_exceeded", "Số thành viên phải từ 7 người đến sức chứa tối đa của phòng.");
+  if (!Number.isInteger(request.participantCount) || request.participantCount < 6 || request.participantCount > room.capacity) {
+    return throwMockError(422, "participant_limit_exceeded", "Số thành viên phải từ 6 người đến sức chứa tối đa của phòng.");
   }
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start <= new Date()) {
-    return throwMockError(422, "invalid_booking_time", "Giờ bắt đầu phải nằm trong tương lai.");
+  const now = Date.now();
+  const shiftEnd = start.getTime() + 2 * 60 * 60_000;
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || shiftEnd <= now) {
+    return throwMockError(422, "invalid_booking_time", "Ca đã kết thúc.");
   }
-  if (start.getTime() > Date.now() + mockData.rules.maximum_advance_days * 86_400_000) {
+  const today = libraryDateKey(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  const latestDate = new Date(Date.UTC(year, month - 1, day + mockData.rules.maximum_advance_days));
+  const maxDate = `${latestDate.getUTCFullYear()}-${String(latestDate.getUTCMonth() + 1).padStart(2, "0")}-${String(latestDate.getUTCDate()).padStart(2, "0")}`;
+  const startDate = libraryDateKey(start);
+  if (startDate < today || startDate > maxDate) {
     return throwMockError(422, "booking_advance_limit", `Chỉ được đặt phòng trong vòng ${mockData.rules.maximum_advance_days} ngày tới.`);
   }
 
-  const dayStart = new Date(start);
-  dayStart.setUTCHours(0, 0, 0, 0);
-  const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+  // Quota is one per library-local booking date; cancelling returns that date's quota.
+  const localDate = startDate;
   const dailyCount = mockBookings.filter((booking) => booking.user_id === mockUserId &&
-    ["booked", "checked_in", "completed"].includes(booking.status) &&
-    new Date(booking.starts_at) >= dayStart && new Date(booking.starts_at) < dayEnd).length;
-  if (dailyCount >= mockData.rules.maximum_per_day) {
+    booking.status !== "cancelled" && libraryDateKey(new Date(booking.starts_at)) === localDate).length;
+  if (dailyCount >= 1) {
     return throwMockError(422, "daily_limit_exceeded", "Bạn đã đạt giới hạn đặt phòng trong ngày.");
   }
-  const gap = mockData.rules.gap_minutes * 60_000;
+  const bookingStart = start.getTime() <= now ? now : start.getTime();
+  const bookingEnd = shiftEnd;
+  if (bookingEnd - now < 5 * 60_000) return throwMockError(422, "booking_too_late", "Đóng đặt ca trong năm phút cuối.");
   const conflicts = mockBookings.some((booking) => booking.room_id === room.id && ["booked", "checked_in"].includes(booking.status) &&
-    start.getTime() < new Date(booking.ends_at).getTime() + gap && end.getTime() > new Date(booking.starts_at).getTime() - gap);
+    bookingStart < new Date(booking.ends_at).getTime() && bookingEnd > new Date(booking.starts_at).getTime());
   if (conflicts) {
     return throwMockError(409, "booking_conflict", "Phòng đã có lượt đặt trùng thời gian này.");
   }
@@ -157,8 +165,8 @@ export async function createBooking(request: BookingRequest) {
     student_code: request.studentCode,
     purpose: request.purpose,
     status: "booked",
-    starts_at: start.toISOString(),
-    ends_at: end.toISOString(),
+    starts_at: new Date(bookingStart).toISOString(),
+    ends_at: new Date(bookingEnd).toISOString(),
     checkin_at: null,
     no_show_at: null,
     room,

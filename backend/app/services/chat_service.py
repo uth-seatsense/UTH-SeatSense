@@ -106,18 +106,14 @@ class LLMMessage(BaseModel):
 def faq(config: Settings) -> str:
     """Compatibility text for the explicitly selected scripted mode."""
     return (
-        "Quy định tạm thời nội bộ UTH-SeatSense, cần thư viện xác nhận trước vận hành: "
-        f"chỉ đặt phòng chuyên đề, mỗi lượt {config.booking_min_duration_minutes}–"
-        f"{config.booking_max_duration_minutes} phút; đặt trước tối đa "
-        f"{config.booking_max_advance_days} ngày; nhóm 2–6 người trong sức chứa phòng; "
-        f"tối đa {config.booking_max_per_day} lượt/người/ngày; cách lượt kế tiếp "
-        f"{config.booking_gap_minutes} phút. Check-in QR từ giờ bắt đầu đến trước "
-        f"{config.checkin_grace_minutes} phút sau giờ bắt đầu; quá hạn mà chưa check-in "
-        "thì no-show và giải phóng lịch. "
-        f"Hủy online trước giờ bắt đầu ít nhất {config.booking_cancel_cutoff_minutes} phút. "
+        "Quy định đặt phòng: sáu ca mỗi ngày lúc 07:30, 09:30, 11:30, 13:30, 15:30 và 17:30; "
+        "mỗi ca 2 giờ, đóng cửa 19:30; đặt trước tối đa 7 ngày và mỗi sinh viên một lượt/ngày. "
+        "Lượt đặt trước giờ ca check-in từ 15 phút trước đến đúng giờ ca. Lượt nhận thêm khi phòng sáng "
+        "check-in trong 15 phút từ lúc đặt, tối đa đến hết ca. Quá hạn tự chuyển no-show và phòng sáng ngay. "
+        "Trong năm phút cuối ca không nhận đặt; trả phòng sớm bằng xác nhận của sinh viên. "
         "Nếu không quét được QR, mở lịch đặt để xem mã dự phòng và nhờ thủ thư hỗ trợ; "
         "chatbot không phát hành hoặc tiết lộ mã QR/mã dự phòng. "
-        "Chưa có giờ mở cửa được xác nhận, không mặc định thư viện mở cả ngày."
+        "Sinh viên có thể hủy trước hạn check-in, kể cả đã check-in sớm nhưng ca chưa bắt đầu."
     )
 
 

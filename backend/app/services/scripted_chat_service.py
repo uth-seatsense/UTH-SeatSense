@@ -65,8 +65,8 @@ class ScriptedChatService(ChatService):
         day = dates[0]
         if day < now.date():
             return ChatResponse(answer="Không thể tra khung giờ đặt trong quá khứ. Bạn chọn hôm nay hoặc ngày sắp tới nhé.")
-        if day > (now + timedelta(days=self.config.booking_max_advance_days)).date():
-            return ChatResponse(answer=f"Hệ thống chỉ cho đặt trước tối đa {self.config.booking_max_advance_days} ngày.")
+        if day > (now.astimezone(VIETNAM).date() + timedelta(days=7)):
+            return ChatResponse(answer="Hệ thống chỉ cho đặt trước tối đa 7 ngày.")
 
         rows = db.execute(
             select(Room, Campus.code).join(Campus, Room.campus_id == Campus.campus_id)
@@ -100,9 +100,9 @@ class ScriptedChatService(ChatService):
         if room.room_type not in {"topic_room", "group_study_room"}:
             return ChatResponse(answer=f"Phòng {room.code} không phải phòng chuyên đề có thể đặt trước.")
 
-        # Match the booking page's displayed 07:30-19:00 window, not library opening policy.
+        # Match the six two-hour booking shifts.
         start = datetime.combine(day, time(7, 30), tzinfo=VIETNAM)
-        end = datetime.combine(day, time(19), tzinfo=VIETNAM)
+        end = datetime.combine(day, time(19, 30), tzinfo=VIETNAM)
         hours = re.search(
             r"\btu\s+(\d{1,2})(?:h|gio)?(?:\s*(\d{2}))?\s+(?:den|toi)\s+"
             r"(\d{1,2})(?:h|gio)?(?:\s*(\d{2}))?\b", text,
@@ -120,43 +120,38 @@ class ScriptedChatService(ChatService):
         elif contains(text, "tu"):
             return ChatResponse(answer="Bạn nhập khung giờ theo dạng từ 9h đến 11h hoặc từ 09:30 đến 11:30 nhé.")
         start = max(start, now)
-        end = min(end, now + timedelta(days=self.config.booking_max_advance_days))
+        end = min(end, now + timedelta(days=7))
         intervals = []
         try:
-            utc_day = start.astimezone(timezone.utc).date()
-            while start < end and utc_day <= end.astimezone(timezone.utc).date():
-                intervals.extend(self.bookings.occupied_intervals(
-                    db, room_id=room.id, day=utc_day, now=now,
-                ))
-                utc_day += timedelta(days=1)
+            intervals.extend(self.bookings.occupied_intervals(
+                db, room_id=room.id, day=day, now=now,
+            ))
         except BookingError:
             return ChatResponse(answer="Chưa thể xác định lịch phòng an toàn. Bạn mở trang Đặt phòng để kiểm tra lại nhé.")
 
-        cursor = start
         free = []
-        minimum = timedelta(minutes=self.config.booking_min_duration_minutes)
-        for slot in sorted(intervals, key=lambda item: _utc(item.starts_at)):
-            busy_start, busy_end = _utc(slot.starts_at), _utc(slot.ends_at)
-            if busy_start > cursor and min(busy_start, end) - cursor >= minimum:
-                free.append((cursor, min(busy_start, end)))
-            cursor = max(cursor, busy_end)
-            if cursor >= end:
-                break
-        if end - cursor >= minimum:
-            free.append((cursor, end))
+        shifts = (time(7, 30), time(9, 30), time(11, 30), time(13, 30), time(15, 30), time(17, 30))
+        for shift_time in shifts:
+            shift_start = datetime.combine(day, shift_time, tzinfo=VIETNAM)
+            shift_end = shift_start + timedelta(hours=2)
+            booking_start = max(shift_start, now)
+            if booking_start < start or shift_end > end or shift_end <= now + timedelta(minutes=5):
+                continue
+            if not any(_utc(slot.starts_at) < shift_end.astimezone(timezone.utc)
+                       and _utc(slot.ends_at) > shift_start.astimezone(timezone.utc)
+                       for slot in intervals):
+                free.append((booking_start, shift_end))
         header = f"Lịch phòng {room.code} ({room_campus}) ngày {day:%d/%m/%Y}, giờ Việt Nam (UTC+7):"
         if free:
             lines = [
                 f"• {a.astimezone(VIETNAM):%H:%M}–{b.astimezone(VIETNAM):%H:%M}"
                 for a, b in free
             ]
-            answer = header + "\nCác khoảng chưa có lượt đặt, đã tính thời gian đệm:\n" + "\n".join(lines)
+            answer = header + "\nCác ca còn trống (mỗi ca 2 giờ):\n" + "\n".join(lines)
         else:
-            answer = header + "\nKhông có khoảng trống đủ thời lượng tối thiểu trong phạm vi giờ bạn hỏi."
+            answer = header + "\nKhông có ca trống phù hợp trong giờ bạn hỏi."
         answer += (
-            f"\nTra trong khung hiển thị của trang Đặt phòng 07:30–19:00; mỗi lượt "
-            f"{self.config.booking_min_duration_minutes}–{self.config.booking_max_duration_minutes} phút. "
-            "Đây là lịch hiện tại, chưa giữ phòng; hệ thống sẽ kiểm tra lại quy định và lịch khi bạn đặt."
+            "\nĐây là trạng thái hiện tại, chưa giữ phòng; mỗi sinh viên chỉ được đặt một ca mỗi ngày."
         )
         return ChatResponse(
             answer=answer, tools_used=["get_room_availability"],
@@ -185,8 +180,8 @@ class ScriptedChatService(ChatService):
             return ChatResponse(
                 answer=(
                     "Mở Lịch đặt của tôi, chọn lượt đặt và dùng mã QR để check-in tại phòng. "
-                    f"Thời gian check-in: từ giờ bắt đầu đến trước {self.config.checkin_grace_minutes} "
-                    "phút sau giờ bắt đầu. Nếu không quét được, xem mã dự phòng trong lượt đặt "
+                    "Khung check-in: ca \u0111\u1eb7t tr\u01b0\u1edbc t\u1eeb 15 ph\u00fat tr\u01b0\u1edbc \u0111\u1ebfn gi\u1edd ca; l\u01b0\u1ee3t nh\u1eadn th\u00eam c\u00f3 15 ph\u00fat t\u1eeb l\u00fac \u0111\u1eb7t. "
+                    "Qu\u00e1 h\u1ea1n s\u1ebd t\u1ef1 chuy\u1ec3n no-show v\u00e0 ph\u00f2ng s\u00e1ng ngay. "
                     "và nhờ thủ thư hỗ trợ. Cú thủ thư không cung cấp mã QR hay mã dự phòng.\n"
                     "Đây là quy tắc hiện được cấu hình trong hệ thống, cần thư viện xác nhận trước vận hành."
                 ),
