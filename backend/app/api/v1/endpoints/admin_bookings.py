@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import LIBRARY_ROLES, require_roles
 from app.api.errors import api_error
 from app.core.config import settings
 from app.db.session import get_db
@@ -40,7 +40,7 @@ def list_all_bookings(
     ] | None = Query(default=None, alias="status"),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    _user: User = Depends(require_roles("librarian")),
+    _user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> AdminBookingListResponse:
     rows, total = BookingService(settings).list_for_admin(
@@ -108,7 +108,7 @@ def list_all_bookings(
 def cancel_booking_as_staff(
     payload: AdminBookingCancelRequest,
     booking_id: int = Path(gt=0),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> AdminBookingCancelRead:
     try:
@@ -136,7 +136,7 @@ def cancel_booking_as_staff(
 )
 def complete_booking_as_staff(
     booking_id: int = Path(gt=0),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> AdminBookingCompleteRead:
     try:

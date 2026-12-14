@@ -2,11 +2,11 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Path, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import LIBRARY_ROLES, require_roles
 from app.api.errors import api_error
 from app.db.session import get_db
 from app.models.auth_session import AuthSession
@@ -31,6 +31,7 @@ class CountingSessionStart(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     initial_count: StrictInt = Field(ge=0, le=MAX_CURRENT_COUNT)
+    manual_override: StrictBool = False
 
 
 class CountingSessionRead(BaseModel):
@@ -134,12 +135,13 @@ class CurrentSessionOccupancy(CurrentOccupancyResponse):
 def start_counting_session(
     payload: CountingSessionStart,
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> CountingSessionRead:
     try:
         session = OccupancyService.start_counting_session(
-            db, room_id, payload.initial_count, user.user_id
+            db, room_id, payload.initial_count, user.user_id,
+            manual_override=payload.manual_override,
         )
     except RoomNotFoundError:
         raise api_error(404, "room_not_found", "Active room does not exist") from None
@@ -159,7 +161,7 @@ def _room_data_status(updated_at: datetime | None) -> RoomDataStatus:
 def end_counting_session(
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
     session_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> CountingSessionRead:
     try:
@@ -173,7 +175,7 @@ def end_counting_session(
 def calibrate_room(
     payload: CalibrationCreate,
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> CalibrationRead:
     try:

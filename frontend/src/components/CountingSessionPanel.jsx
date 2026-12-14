@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getRooms, startCountingSession } from "../services/api.js";
+import { calibrateRoomCount, getRooms, startCountingSession } from "../services/api.js";
 
 export default function CountingSessionPanel() {
   const [rooms, setRooms] = useState(null);
@@ -34,8 +34,13 @@ export default function CountingSessionPanel() {
     setError("");
     setNotice("");
     try {
-      await startCountingSession(Number(roomId), Number(count));
-      setNotice("Đã hiệu chỉnh số đếm theo số người thực tế.");
+      try {
+        await calibrateRoomCount(Number(roomId), Number(count));
+      } catch (err) {
+        if (err.code !== "session_not_open") throw err;
+        await startCountingSession(Number(roomId), Number(count), true);
+      }
+      setNotice("Đã hiệu chỉnh số đếm. Camera sẽ cập nhật lại sau tối đa 45 giây.");
     } catch (err) {
       setError(err.message);
     } finally {

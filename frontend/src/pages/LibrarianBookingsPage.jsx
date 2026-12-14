@@ -13,10 +13,12 @@ const STATUS_LABELS = {
   no_show: "Vắng mặt",
 };
 
-function formatDateTime(value) {
+function formatSlotTime(value) {
   return new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "medium",
-    timeStyle: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date(value));
 }
 
@@ -150,13 +152,11 @@ export default function LibrarianBookingsPage() {
   return (
     <main className="feature-page librarian-bookings-page">
       <header className="feature-heading">
-        <p className="eyebrow">Dành cho thủ thư</p>
         <h1>Quản lý phòng được đặt</h1>
-        <p>Xem lượt đặt ở các cơ sở, theo dõi người đặt và xử lý yêu cầu hủy ngoại lệ.</p>
       </header>
 
       <section className="feature-panel">
-        <div className="librarian-section-heading"><div><h2>Danh sách lượt đặt</h2><p>Dữ liệu từ hệ thống đặt phòng</p></div><button type="button" className="button button--quiet" disabled={loading} onClick={() => loadBookings()}>Làm mới</button></div>
+        <div className="librarian-section-heading"><div><h2>Danh sách lượt đặt</h2></div><button type="button" className="button button--quiet" disabled={loading} onClick={() => loadBookings()}>Làm mới</button></div>
         <div className="librarian-booking-filters" aria-label="Lọc lượt đặt">
           <label className="form-field">
             <span>Cơ sở</span>
@@ -190,13 +190,9 @@ export default function LibrarianBookingsPage() {
 
         {error && <p className="feedback feedback--error" role="alert">{error}</p>}
         {notice && <p className="feedback feedback--success" role="status">{notice}</p>}
-        <div className="librarian-booking-summary" aria-live="polite">
-          {loading ? "Đang tải danh sách…" : error ? "Không thể cập nhật danh sách." : `${result.total} lượt đặt phù hợp`}
-        </div>
-
         <div className="librarian-booking-table-wrap">
           <table className="librarian-booking-table">
-            <thead><tr><th>Mã lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <thead><tr><th>Mã lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Ca đặt</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
               {loading && <tr><td colSpan="6" className="librarian-booking-empty">Đang tải lượt đặt…</td></tr>}
               {!loading && !error && result.items.length === 0 && <tr><td colSpan="6" className="librarian-booking-empty">Không có lượt đặt phù hợp bộ lọc.</td></tr>}
@@ -205,7 +201,7 @@ export default function LibrarianBookingsPage() {
                   <td>#{booking.id}<small>{booking.campus_code}{booking.participant_count ? ` · ${booking.participant_count} người` : ""}</small></td>
                   <td><strong>{booking.room_name}</strong><small>{booking.room_code}</small></td>
                   <td><strong>{booking.user_display_name}</strong><small>{booking.user_email}</small></td>
-                  <td>{formatDateTime(booking.starts_at)}<small>đến {formatDateTime(booking.ends_at)}</small></td>
+                  <td><strong className="librarian-booking-slot">{formatSlotTime(booking.starts_at)} → {formatSlotTime(booking.ends_at)}</strong></td>
                   <td>
                     <span className={`librarian-booking-status status-${booking.status}`}>{STATUS_LABELS[booking.status] ?? booking.status}</span>
                     {booking.cancellation_reason && <small className="librarian-cancellation-reason"><strong>Lý do hủy:</strong> {booking.cancellation_reason}</small>}
