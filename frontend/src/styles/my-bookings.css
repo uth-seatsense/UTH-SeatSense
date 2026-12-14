@@ -705,21 +705,9 @@
 .mb-help a .material-symbols-outlined {
   font-size: 14px;
 }
-.mb-bottom-note {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 9px;
-  color: var(--muted);
-  font-size: 11px;
-  padding: 12px;
-}
-.mb-bottom-note .material-symbols-outlined {
-  font-size: 19px;
-}
 .mb-site-footer {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: 20px;
   border-top: 1px solid var(--mb-line);
@@ -1181,10 +1169,6 @@
     font-size: 9px;
     padding: 20px 14px;
     gap: 12px;
-  }
-  .mb-bottom-note {
-    font-size: 10px;
-    padding: 6px;
   }
   .mb-modal {
     padding: 22px;

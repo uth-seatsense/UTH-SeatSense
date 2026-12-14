@@ -4,6 +4,7 @@ import DisplayPreferences from "../components/DisplayPreferences";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 import { getBookings, isMockEnabled } from "../services/api.js";
 import { getPreferences, updatePreferences } from "../services/profileApi.js";
 import fixtures from "../../mocks/my-bookings.json";
@@ -33,6 +34,7 @@ const date = (value) =>
   new Date(value).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 export default function ProfilePage() {
   const { user, saveProfile } = useAuth();
+  const isLibrarian = isStaffRole(user?.role);
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -45,7 +47,8 @@ export default function ProfilePage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState("");
   const mock = isMockEnabled();
-  const name = user?.display_name || "Sinh viên UTH";
+  const name =
+    user?.display_name || (isLibrarian ? "Nhân viên thư viện" : "Sinh viên UTH");
   const initials = name
     .split(/\s+/)
     .slice(-2)
@@ -53,6 +56,11 @@ export default function ProfilePage() {
     .join("")
     .toUpperCase();
   useEffect(() => {
+    if (isLibrarian) {
+      setBookings([]);
+      setLoading(false);
+      return undefined;
+    }
     const controller = new AbortController();
     const now = Date.now();
     const request = mock
@@ -79,8 +87,9 @@ export default function ProfilePage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [mock]);
+  }, [mock, isLibrarian]);
   useEffect(() => {
+    if (isLibrarian) return undefined;
     const controller = new AbortController();
     getPreferences({ signal: controller.signal })
       .then((data) => {
@@ -90,7 +99,7 @@ export default function ProfilePage() {
         if (!controller.signal.aborted) setPreferencesError(err.message);
       });
     return () => controller.abort();
-  }, []);
+  }, [isLibrarian]);
 
   async function togglePreference(field) {
     if (!preferences || savingPreferences) return;
@@ -113,7 +122,9 @@ export default function ProfilePage() {
     try {
       await saveProfile({
         display_name: draft.display_name.trim(),
-        student_code: draft.student_code || null,
+        student_code: isLibrarian
+          ? user?.student_code ?? null
+          : draft.student_code || null,
       });
       setEditing(false);
       setNotice("Đã cập nhật hồ sơ.");
@@ -135,7 +146,9 @@ export default function ProfilePage() {
     .sort((a, b) => new Date(b.starts_at) - new Date(a.starts_at))
     .slice(0, 3);
   return (
-    <div className="pf-shell uth-app-shell">
+    <div
+      className={`pf-shell uth-app-shell${isLibrarian ? " pf-shell--librarian" : ""}`}
+    >
       <AppSidebar />
       <div className="pf-workspace uth-app-workspace">
         <AppTopbar />
@@ -143,9 +156,14 @@ export default function ProfilePage() {
           <div className="pf-heading">
             <div>
               <p>
-                Hệ thống UTH-SeatSense <span>/</span> <b>Hồ sơ cá nhân</b>
+                Hệ thống UTH-SeatSense <span>/</span>{" "}
+                <b>{isLibrarian ? "Hồ sơ thủ thư" : "Hồ sơ cá nhân"}</b>
               </p>
-              <h1>Hồ sơ & Tài khoản Sinh viên</h1>
+              <h1>
+                {isLibrarian
+                  ? "Hồ sơ thủ thư"
+                  : "Hồ sơ sinh viên"}
+              </h1>
             </div>
             <span className="pf-pill">
               ● {mock ? "Chế độ xem thử" : "Tài khoản đã đăng nhập"}
@@ -171,23 +189,27 @@ export default function ProfilePage() {
             </div>
             <div className="pf-details">
               <h2>{name}</h2>
-              <p>
-                <Icon>badge</Icon>MSSV:{" "}
-                <strong>{user?.student_code || "Chưa cập nhật"}</strong>
-                <span>
-                  {{
-                    student: "Sinh viên",
-                    librarian: "Thủ thư",
-                  }[user?.role] || "Tài khoản UTH"}
-                </span>
-              </p>
+              {isLibrarian ? (
+                <p>
+                  <Icon>admin_panel_settings</Icon>Vai trò:{" "}
+                  <strong>Thủ thư</strong>
+                </p>
+              ) : (
+                <p>
+                  <Icon>badge</Icon>MSSV:{" "}
+                  <strong>{user?.student_code || "Chưa cập nhật"}</strong>
+                  <span>Sinh viên</span>
+                </p>
+              )}
               <p>
                 <Icon>mail</Icon>
                 <a href={`mailto:${user?.email}`}>{user?.email}</a>
               </p>
               <p className="pf-muted">
-                <Icon>verified_user</Icon>Thông tin từ tài khoản đăng nhập
-                UTH-SeatSense
+                <Icon>verified_user</Icon>
+                {isLibrarian
+                  ? "Tài khoản nhân viên thư viện"
+                  : "Thông tin từ tài khoản đăng nhập UTH-SeatSense"}
               </p>
             </div>
             <div className="pf-actions">
@@ -201,11 +223,14 @@ export default function ProfilePage() {
                   setEditing(true);
                 }}
               >
-                <Icon>edit_note</Icon>Chỉnh sửa thông tin
+                <Icon>edit_note</Icon>
+                {isLibrarian ? "Cập nhật hồ sơ" : "Chỉnh sửa thông tin"}
               </button>
-              <Link to="/my-bookings">
-                <Icon>badge</Icon>Xem vé điện tử của tôi
-              </Link>
+              {!isLibrarian && (
+                <Link to="/my-bookings">
+                  <Icon>badge</Icon>Xem vé điện tử của tôi
+                </Link>
+              )}
             </div>
           </section>
           {editing && (
@@ -223,21 +248,24 @@ export default function ProfilePage() {
                     }
                   />
                 </label>
-                <label className="form-field">
-                  <span>Mã số sinh viên</span>
-                  <input
-                    inputMode="numeric"
-                    pattern="[0-9]{1,30}"
-                    maxLength={30}
-                    value={draft.student_code}
-                    onChange={(event) =>
-                      setDraft({ ...draft, student_code: event.target.value })
-                    }
-                  />
-                </label>
+                {!isLibrarian && (
+                  <label className="form-field">
+                    <span>Mã số sinh viên</span>
+                    <input
+                      inputMode="numeric"
+                      pattern="[0-9]{1,30}"
+                      maxLength={30}
+                      value={draft.student_code}
+                      onChange={(event) =>
+                        setDraft({ ...draft, student_code: event.target.value })
+                      }
+                    />
+                  </label>
+                )}
                 <p className="pf-settings-note">
-                  MSSV do bạn cung cấp, chưa xác minh với nhà trường. Email và
-                  vai trò không thể tự thay đổi.
+                  {isLibrarian
+                    ? "Email và vai trò được quản lý bởi quản trị viên."
+                    : "MSSV do bạn cung cấp, chưa xác minh với nhà trường. Email và vai trò không thể tự thay đổi."}
                 </p>
                 {profileError && (
                   <p role="alert" className="feedback feedback--error">
@@ -259,7 +287,42 @@ export default function ProfilePage() {
               </form>
             </section>
           )}
-          <div className="pf-stats">
+          {isLibrarian && (
+            <section
+              className="pf-card pf-staff-workspace"
+              aria-labelledby="pf-staff-workspace-title"
+            >
+              <h2 id="pf-staff-workspace-title">Không gian làm việc</h2>
+              <div className="pf-staff-links">
+                <Link to="/librarian/bookings">
+                  <Icon>event_note</Icon>
+                  <span>
+                    <strong>Quản lý lượt đặt</strong>
+                    <small>Tra cứu và xử lý lượt đặt phòng</small>
+                  </span>
+                  <Icon>arrow_forward</Icon>
+                </Link>
+                <Link to="/librarian/checkin">
+                  <Icon>how_to_reg</Icon>
+                  <span>
+                    <strong>Check-in thủ công</strong>
+                    <small>Xác nhận lượt đến tại quầy</small>
+                  </span>
+                  <Icon>arrow_forward</Icon>
+                </Link>
+                <Link to="/librarian/reports">
+                  <Icon>bar_chart</Icon>
+                  <span>
+                    <strong>Thống kê & báo cáo</strong>
+                    <small>Xem hoạt động đặt phòng</small>
+                  </span>
+                  <Icon>arrow_forward</Icon>
+                </Link>
+              </div>
+            </section>
+          )}
+          {!isLibrarian && (
+            <div className="pf-stats">
             <section className="pf-card pf-stat">
               <div className="pf-stat-label">
                 Mượn phòng chuyên đề<Icon>meeting_room</Icon>
@@ -296,8 +359,10 @@ export default function ProfilePage() {
               </div>
               <div className="pf-rule" />
             </section>
-          </div>
-          <section className="pf-card pf-history">
+            </div>
+          )}
+          {!isLibrarian && (
+            <section className="pf-card pf-history">
             <header>
               <h2>
                 <Icon>history</Icon>Lịch sử đặt phòng & Hoạt động gần đây
@@ -369,42 +434,52 @@ export default function ProfilePage() {
                 </table>
               </div>
             )}
-          </section>
+            </section>
+          )}
           <section className="pf-card pf-settings" id="account-settings">
             <h2>
-              <Icon>tune</Icon>Cài đặt tài khoản & Tùy chọn thông báo
+              <Icon>tune</Icon>
+              {isLibrarian
+                ? "Giao diện & Trợ năng"
+                : "Cài đặt tài khoản & Tùy chọn thông báo"}
             </h2>
-            <label className="pf-setting">
-              <span>
-                <strong>Nhắc giờ hẹn đặt phòng trước 15 phút</strong>
-                <small>
-                  Hiển thị nhắc lịch trong mục thông báo của ứng dụng
-                </small>
-              </span>
-              <input
-                type="checkbox"
-                checked={preferences?.reminder ?? false}
-                disabled={!preferences || savingPreferences}
-                onChange={() => togglePreference("reminder")}
-              />
-            </label>
-            <label className="pf-setting">
-              <span>
-                <strong>Cảnh báo giải phóng chỗ tự động</strong>
-                <small>Cảnh báo nếu chưa check-in để tránh vi phạm</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={preferences?.release ?? false}
-                disabled={!preferences || savingPreferences}
-                onChange={() => togglePreference("release")}
-              />
-            </label>
-            <p className="pf-settings-note">
-              Tùy chọn được lưu trên tài khoản và áp dụng cho thông báo trong
-              ứng dụng.
-            </p>
-            {preferencesError && (
+            {!isLibrarian && (
+              <label className="pf-setting">
+                <span>
+                  <strong>Nhắc giờ hẹn đặt phòng trước 15 phút</strong>
+                  <small>
+                    Hiển thị nhắc lịch trong mục thông báo của ứng dụng
+                  </small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={preferences?.reminder ?? false}
+                  disabled={!preferences || savingPreferences}
+                  onChange={() => togglePreference("reminder")}
+                />
+              </label>
+            )}
+            {!isLibrarian && (
+              <label className="pf-setting">
+                <span>
+                  <strong>Cảnh báo giải phóng chỗ tự động</strong>
+                  <small>Cảnh báo nếu chưa check-in để tránh vi phạm</small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={preferences?.release ?? false}
+                  disabled={!preferences || savingPreferences}
+                  onChange={() => togglePreference("release")}
+                />
+              </label>
+            )}
+            {!isLibrarian && (
+              <p className="pf-settings-note">
+                Tùy chọn được lưu trên tài khoản và áp dụng cho thông báo trong
+                ứng dụng.
+              </p>
+            )}
+            {!isLibrarian && preferencesError && (
               <p role="alert" className="feedback feedback--error">
                 Không thể tải hoặc lưu tùy chọn: {preferencesError}
               </p>
@@ -412,8 +487,7 @@ export default function ProfilePage() {
             <DisplayPreferences expanded />
           </section>
           <footer className="pf-footer">
-            © {new Date().getFullYear()} UTH-SeatSense · Hệ thống Quản lý Chỗ
-            ngồi & Đặt phòng thông minh
+            UTH-SeatSense · Thư viện UTH
           </footer>
         </main>
       </div>

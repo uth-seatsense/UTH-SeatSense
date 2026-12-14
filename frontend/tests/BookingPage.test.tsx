@@ -12,6 +12,8 @@ import {
 } from "../src/services/bookingApi";
 
 vi.mock("../src/services/bookingApi", () => ({
+  BOOKING_SLOT_DURATION_MINUTES: 120,
+  BOOKING_SLOT_STARTS: ["07:30", "09:30", "11:30", "13:30", "15:30", "17:30"],
   createBooking: vi.fn(),
   getBookableRooms: vi.fn(),
   getBookingAvailability: vi.fn(),
@@ -88,7 +90,7 @@ async function chooseAvailableSlot() {
   const [slot] = await screen.findAllByRole("button", { name: /còn trống/ });
   fireEvent.click(slot);
   fireEvent.change(screen.getByRole("textbox", { name: "MSSV người đặt" }), {
-    target: { value: "2151050089" },
+    target: { value: "221510500089" },
   });
 }
 
@@ -210,7 +212,7 @@ describe("BookingPage", () => {
       expect.objectContaining({
         roomId: 3,
         participantCount: 7,
-        studentCode: "2151050089",
+        studentCode: "221510500089",
         purpose: "group",
       }),
     );
@@ -318,6 +320,7 @@ describe("Figma booking layout interactions", () => {
     expect(screen.getByRole("button", { name: /PCD2/ })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Sức chứa phòng" })).toBeNull();
     expect(screen.queryByText("Thiết bị cần thiết:")).toBeNull();
+    expect(screen.queryByText("Thông tin thiết bị đang cập nhật")).toBeNull();
     expect(document.getElementById("booking-date")).toBeTruthy();
   });
   it("books directly from a slot in the second room card", async () => {
@@ -411,21 +414,25 @@ describe("Student ID numeric input", () => {
     const input = screen.getByRole("textbox", {
       name: "MSSV người đặt",
     }) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "ab2151-0500@89" } });
-    expect(input.value).toBe("2151050089");
+    fireEvent.change(input, { target: { value: "ab2215-1050@0089" } });
+    expect(input.value).toBe("221510500089");
   });
 
-  it.each(["12345", "001234567890", "123456789012345"])(
-    "accepts digits without a fixed length: %s",
-    async (value) => {
+  it.each([
+    ["12345", "12345", false],
+    ["001234567890", "001234567890", true],
+    ["123456789012345", "123456789012", true],
+  ])(
+    "validates the 12-digit format for %s",
+    async (value, expected, isValid) => {
       renderBookingPage();
       await screen.findByRole("button", { name: /PCD1/ });
       const input = screen.getByRole("textbox", {
         name: "MSSV người đặt",
       }) as HTMLInputElement;
       fireEvent.change(input, { target: { value } });
-      expect(input.value).toBe(value);
-      expect(input.checkValidity()).toBe(true);
+      expect(input.value).toBe(expected);
+      expect(input.checkValidity()).toBe(isValid);
     },
   );
 });
@@ -444,17 +451,15 @@ describe("Required student ID", () => {
     expect(createBooking).not.toHaveBeenCalled();
   });
 
-  it("also rejects an empty student ID in the submit handler", async () => {
+  it("rejects an 11-digit student ID", async () => {
     renderBookingPage();
     await chooseAvailableSlot();
     const input = screen.getByRole("textbox", {
       name: "MSSV người đặt",
     }) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "" } });
-    fireEvent.submit(input.closest("form")!);
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Vui lòng nhập MSSV",
-    );
+    fireEvent.change(input, { target: { value: "12345678901" } });
+    expect(input.checkValidity()).toBe(false);
+    expect(input.validity.patternMismatch).toBe(true);
     expect(createBooking).not.toHaveBeenCalled();
   });
 });
