@@ -86,12 +86,12 @@ class CVCountRepository:
                 raise CVRecordConflict
         return record, True
 
-    def get_latest_webcam_for_room(self, room_id: int) -> CVCountRecord | None:
+    def get_latest_for_room(self, room_id: int, source_type: str) -> CVCountRecord | None:
         statement = (
             select(CVCountRecord)
             .where(
                 CVCountRecord.room_id == room_id,
-                CVCountRecord.source_type == 'webcam',
+                CVCountRecord.source_type == source_type,
             )
             .order_by(desc(CVCountRecord.recorded_at), desc(CVCountRecord.id))
             .limit(1)
