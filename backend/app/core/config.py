@@ -62,6 +62,10 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(extra="ignore")
 
+    @property
+    def cv_occupancy_source(self) -> Literal["video", "webcam"]:
+        return "video" if self.app_env.lower() in {"development", "local"} else "webcam"
+
     @model_validator(mode="after")
     def validate_occupancy_thresholds(self):
         if self.occupancy_sparse_threshold >= self.occupancy_crowded_threshold:

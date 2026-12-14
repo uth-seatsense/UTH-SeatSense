@@ -20,6 +20,7 @@ class HostLineCountingTests(unittest.TestCase):
             (600, (55, 65)),
             (800, (40, 70)),
             (1000, (35, 70)),
+            (1200, (30, 70)),
         ]
         crossings = []
         for timestamp, centers in frames:

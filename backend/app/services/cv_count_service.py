@@ -4,6 +4,7 @@ from uuid import NAMESPACE_URL, uuid5
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.session import get_session_factory
 from app.repositories.cv_count_repository import CVCountRepository
 from app.models.occupancy_record import OccupancyRecord
@@ -127,7 +128,7 @@ class CVCountService:
         repository = CVCountRepository(session)
         if repository.get_room(room_id) is None:
             raise RoomNotFoundError
-        record = repository.get_latest_webcam_for_room(room_id)
+        record = repository.get_latest_for_room(room_id, settings.cv_occupancy_source)
         if record is None:
             raise OccupancyNotFoundError
         return CVCountRead.model_validate(record)

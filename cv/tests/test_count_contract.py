@@ -17,12 +17,45 @@ class LineTests(unittest.TestCase):
         return self.counter.update([detection(x, y, identity)], 100, 100, time)
 
     def test_both_directions_and_cooldown(self):
-        self.assertEqual(self.move(0.6, 0), [])
-        self.assertEqual(self.move(0.4, 100)[0]["direction"], "IN")
-        self.assertEqual(self.move(0.6, 200), [])
-        self.move(0.4, 700)
-        self.assertEqual(self.move(0.6, 1300)[0]["direction"], "OUT")
-        self.assertEqual((self.counter.in_count, self.counter.out_count), (2, 1))
+        for i, x in enumerate([.6, .6, .4, .4]):
+            self.assertEqual(self.move(x, i * 50), [])
+        self.assertEqual(self.move(.4, 200)[0]["direction"], "IN")
+        for t in [250, 300, 350]:
+            self.assertEqual(self.move(.6, t), [])
+        for t in [400, 600, 800]:
+            self.assertEqual(self.move(.4, t), [])
+        self.move(.6, 900)
+        self.move(.6, 950)
+        self.assertEqual(self.move(.6, 1000)[0]["direction"], "OUT")
+        self.assertEqual((self.counter.in_count, self.counter.out_count), (1, 1))
+
+    def test_three_people_jitter_and_one_frame_jump(self):
+        from math import sin, pi
+        for line in (.25, .5, .75):
+            for amplitude in (0, 6, 12, 20):
+                counter = LineCounter(LineConfig((line, .1), (line, .9)))
+                for i in range(300):
+                    items = []
+                    for k in range(3):
+                        offset = amplitude * sin(2 * pi * i / 60 + k)
+                        if i == 120:
+                            offset = -75
+                        x, y = line * 720 + offset, 300 + 200 * k
+                        items.append(dict(track_id=k, bbox_xyxy=[x-40, y-200, x+40, y], confidence=.9))
+                    self.assertEqual(counter.update(items, 720, 1280, i * 1000 / 30), [])
+
+    def test_missing_frame_resets_confirmation_and_duplicates_do_not_advance_it(self):
+        for i, x in enumerate([.65, .65, .35, .35, None, .35, .35, .35]):
+            items = [] if x is None else [detection(x)] * 3
+            events = self.counter.update(items, 100, 100, i * 50)
+            self.assertEqual(len(events), int(i == 7))
+
+    def test_horizontal_and_diagonal_lines(self):
+        for end in [(1, .5), (1, .8)]:
+            counter = LineCounter(LineConfig((0, .5), end))
+            for i, y in enumerate([.2, .2, .9, .9, .9]):
+                counter.update([detection(.5, y)], 100, 100, i * 40)
+            self.assertEqual((counter.in_count, counter.out_count), (1, 0))
 
     def test_deadband_does_not_count_jitter(self):
         self.move(0.6, 0)
@@ -31,8 +64,8 @@ class LineTests(unittest.TestCase):
         self.assertEqual(self.counter.in_count, 0)
 
     def test_crossing_beyond_endpoint_is_ignored(self):
-        self.move(0.6, 0, y=0.95)
-        self.assertEqual(self.move(0.4, 100, y=0.95), [])
+        for i, x in enumerate([.6, .6, .4, .4, .4]):
+            self.assertEqual(self.move(x, i * 50, y=.95), [])
 
     def test_missing_track_expires_and_new_identity_does_not_cross(self):
         self.move(0.6, 0)
@@ -42,8 +75,8 @@ class LineTests(unittest.TestCase):
 
     def test_reverse_direction(self):
         counter = LineCounter(LineConfig((0.5, 0), (0.5, 1), in_direction="positive-to-negative"))
-        counter.update([detection(0.6)], 100, 100, 0)
-        events = counter.update([detection(0.4)], 100, 100, 100)
+        for i, x in enumerate([.6, .6, .4, .4, .4]):
+            events = counter.update([detection(x)], 100, 100, i * 50)
         self.assertEqual(events[0]["direction"], "OUT")
 
     def test_config_validation(self):

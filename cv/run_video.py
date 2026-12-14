@@ -25,7 +25,7 @@ def main():
     parser.add_argument("--room-id")
     parser.add_argument("--line", type=float, nargs=4, metavar=("X1", "Y1", "X2", "Y2"))
     parser.add_argument("--in-direction", choices=["negative-to-positive", "positive-to-negative"], default="negative-to-positive")
-    parser.add_argument("--deadband", type=float, default=0.01)
+    parser.add_argument("--deadband", type=float, default=LineConfig.deadband)
     parser.add_argument("--max-gap-ms", type=float, default=1000)
     parser.add_argument("--cooldown-ms", type=float, default=500)
     parser.add_argument("--initial-occupancy", type=int)
