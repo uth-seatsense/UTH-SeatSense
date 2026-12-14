@@ -227,6 +227,7 @@ describe("ChatWidget", () => {
       expect(screen.queryByRole("button", { name: absent })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: prompt }));
       await screen.findByText("Thông tin thư viện");
+      expect(screen.queryByRole("button", { name: prompt })).toBeNull();
       expect(sendChatMessage).toHaveBeenCalledWith(
         prompt,
         [],
@@ -234,6 +235,21 @@ describe("ChatWidget", () => {
       );
     },
   );
+
+  it("hides a suggested question after the user asks it with different punctuation", async () => {
+    mount();
+    open();
+    ask("Quy định check-in QR?");
+    await screen.findByText("Thông tin thư viện");
+    expect(
+      screen.queryByRole("button", { name: "Quy định check-in QR" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: "Ngày mai trống giờ nào để đặt phòng?",
+      }),
+    ).toBeTruthy();
+  });
 
   it("prevents empty input and duplicate requests while loading", async () => {
     let resolve!: (value: unknown) => void;
