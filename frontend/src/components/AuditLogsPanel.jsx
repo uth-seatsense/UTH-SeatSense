@@ -3,6 +3,13 @@ import { getAuditLogs } from "../services/api.js";
 
 const PAGE_SIZE = 10;
 const ACTION_LABELS = {
+  login: "Đăng nhập",
+  logout: "Đăng xuất",
+  login_failed: "Đăng nhập thất bại",
+  profile_update: "Cập nhật hồ sơ",
+  notification_preferences_update: "Cập nhật tùy chọn thông báo",
+  manual_count_adjustment: "Hiệu chỉnh số đếm thủ công",
+  read_notification: "Đọc thông báo",
   staff_cancel_booking: "Hủy lượt đặt",
   manual_checkin: "Check-in thủ công",
   librarian_qr_checkin: "Check-in bằng QR",
@@ -17,8 +24,8 @@ const ACTION_LABELS = {
   create_room: "Tạo phòng",
   update_room: "Cập nhật phòng",
 };
-const ENTITY_LABELS = { booking: "Lượt đặt", room: "Phòng" };
-const HIDDEN_CHANGE_FIELDS = new Set(["building", "location"]);
+const ENTITY_LABELS = { booking: "Lượt đặt", room: "Phòng", user: "Tài khoản", auth_session: "Phiên đăng nhập", notification: "Thông báo" };
+const HIDDEN_CHANGE_FIELDS = new Set(["building", "location", "ip_address", "user_agent", "role"]);
 const FIELD_LABELS = {
   amenities: "Tiện nghi",
   actual_participant_count: "Số người thực tế",
@@ -28,6 +35,16 @@ const FIELD_LABELS = {
   code: "Mã phòng",
   equipment: "Thiết bị",
   is_active: "Đang hoạt động",
+  email: "Email",
+  role: "Vai trò",
+  notify_reminder: "Nhắc lịch",
+  notify_release: "Thông báo trả phòng",
+  display_name: "Tên hiển thị",
+  student_code: "Mã sinh viên",
+  booking_id: "Mã lượt đặt",
+  notification_type: "Loại thông báo",
+  previous_count: "Số trước hiệu chỉnh",
+  new_count: "Số sau hiệu chỉnh",
   kind: "Loại lượt đặt",
   name: "Tên phòng",
   participant_count: "Số thành viên",
@@ -56,6 +73,13 @@ const BOOKING_KIND_LABELS = {
 };
 
 const ACTION_ICONS = {
+  login: "login",
+  logout: "logout",
+  login_failed: "gpp_bad",
+  profile_update: "manage_accounts",
+  notification_preferences_update: "notifications_active",
+  manual_count_adjustment: "edit_notifications",
+  read_notification: "notifications",
   staff_cancel_booking: "event_busy",
   cancel_booking: "event_busy",
   manual_checkin: "how_to_reg",
@@ -72,8 +96,11 @@ const ACTION_ICONS = {
 };
 
 function actionTone(action) {
+  if (action === "login") return "success";
+  if (action === "login_failed") return "danger";
+  if (action === "logout" || action === "manual_count_adjustment") return "warning";
   if (["staff_cancel_booking", "cancel_booking", "manual_checkin_code_failed", "no_show"].includes(action)) return "danger";
-  if (["manual_checkin", "librarian_qr_checkin", "checkin", "create_booking", "create_room"].includes(action)) return "success";
+  if (["manual_checkin", "librarian_qr_checkin", "checkin", "create_booking", "create_room", "read_notification"].includes(action)) return "success";
   if (["early_release", "staff_early_release", "auto_complete"].includes(action)) return "warning";
   return "neutral";
 }
@@ -163,6 +190,7 @@ function formatAuditChanges(changes) {
 
 export default function AuditLogsPanel() {
   const [roomId, setRoomId] = useState("");
+  const [userId, setUserId] = useState("");
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState({ items: [], total: 0 });
   const [loading, setLoading] = useState(true);
@@ -171,14 +199,14 @@ export default function AuditLogsPanel() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getAuditLogs({ roomId, offset, limit: PAGE_SIZE, signal: controller.signal })
+    getAuditLogs({ roomId, userId, offset, limit: PAGE_SIZE, signal: controller.signal })
       .then((data) => { if (!controller.signal.aborted) setResult(data); })
       .catch((err) => {
         if (!controller.signal.aborted) setError(err.message || "Không tải được nhật ký.");
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [roomId, offset, retry]);
+  }, [roomId, userId, offset, retry]);
 
   return (
     <section className="reports-audit-logs" aria-labelledby="audit-logs-title">
@@ -186,7 +214,7 @@ export default function AuditLogsPanel() {
         <div>
           <span className="audit-log-eyebrow">KIỂM SOÁT VẬN HÀNH</span>
           <h2 id="audit-logs-title">Nhật ký hoạt động</h2>
-          <p>Lịch sử thao tác của thủ thư và hệ thống, sắp xếp mới nhất trước.</p>
+          <p>Lịch sử đăng nhập, đăng xuất và các thao tác của từng người dùng, mới nhất trước.</p>
         </div>
         <span className="audit-log-total"><strong>{result.total}</strong> bản ghi</span>
       </header>
@@ -202,6 +230,16 @@ export default function AuditLogsPanel() {
               setRoomId(value); setOffset(0);
             }} placeholder="Nhập ID phòng · để trống xem tất cả" aria-describedby="audit-room-filter-help" />
             <small id="audit-room-filter-help" className="audit-log-filter-help">Bao gồm thao tác trên phòng và các lượt đặt trong phòng.</small>
+          </div>
+          <div className="audit-log-filter audit-log-user-filter">
+            <label htmlFor="audit-user-filter">Lọc nhật ký theo người dùng</label>
+            <input id="audit-user-filter" type="number" min={1} step={1} value={userId} onChange={(event) => {
+              const value = event.target.value;
+              if (value !== "" && (!Number.isInteger(Number(value)) || Number(value) < 1)) return;
+              if (value === userId) return;
+              setLoading(true); setError(""); setUserId(value); setOffset(0);
+            }} placeholder="ID người dùng · để trống xem tất cả" aria-describedby="audit-user-filter-help" />
+            <small id="audit-user-filter-help" className="audit-log-filter-help">ID người dùng hiển thị bên cạnh tên trong nhật ký.</small>
           </div>
           <button className="button button--quiet audit-log-refresh" disabled={loading} type="button" onClick={() => {
             setLoading(true); setError(""); setRetry((value) => value + 1);

@@ -86,8 +86,18 @@ export function RoomRow({ room, onSelect }) {
   let status;
   if (isBookingTracked) {
     if (bookingStatus === "in_use") {
-      tone = "full";
-      status = count > capacity ? "Vượt sức chứa" : "Đang sử dụng";
+      tone = count >= capacity ? "full" : percent >= 70 ? "busy" : "free";
+      status = count > capacity
+        ? "Vượt sức chứa"
+        : count === capacity
+          ? "Hết chỗ"
+          : percent >= 90
+            ? "Khá kín chỗ"
+            : percent >= 70
+              ? "Khá đông đúc"
+              : percent >= 40
+                ? "Thoáng"
+                : "Đang sử dụng · Rất thoáng";
     } else if (bookingStatus === "awaiting_checkin") {
       tone = "busy";
       status = "Chờ check-in";
@@ -97,8 +107,23 @@ export function RoomRow({ room, onSelect }) {
     }
   } else {
     // Classify using the raw count so rounding cannot turn a nearly full room into a full one.
-    tone = percent == null ? "unknown" : count >= capacity ? "full" : percent >= 70 ? "busy" : "free";
-    status = percent == null ? "Chưa có dữ liệu" : count > capacity ? "Vượt sức chứa" : count === capacity ? "Đã đầy" : percent >= 70 ? "Đông" : percent >= 40 ? "Thoáng" : "Rất thoáng";
+    const ratio = count != null && capacity ? count / capacity : null;
+    tone = ratio == null ? "unknown" : ratio >= 1 ? "full" : ratio >= 0.7 ? "busy" : "free";
+    status = ratio == null
+      ? "Chưa có dữ liệu"
+      : count > capacity
+        ? "Vượt sức chứa"
+        : count === capacity
+          ? "Hết chỗ"
+          : count === 0
+            ? "Phòng trống"
+            : ratio >= 0.9
+              ? "Khá kín chỗ"
+              : ratio >= 0.7
+                ? "Khá đông đúc"
+                : ratio >= 0.4
+                  ? "Thoáng"
+                  : "Rất thoáng";
   }
   const endTimeText =
     isBookingTracked && room.active_booking_ends_at

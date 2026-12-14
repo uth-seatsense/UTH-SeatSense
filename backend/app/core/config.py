@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     occupancy_sparse_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     occupancy_stale_seconds: int = Field(default=10, ge=1)
     device_offline_seconds: int = Field(default=30, ge=1)
+    manual_count_override_seconds: int = Field(default=45, ge=30, le=60)
     allowed_email_domains: str = ""
     otp_hash_secret: SecretStr | None = Field(default=None, repr=False)
     otp_ttl_minutes: int = Field(default=5, ge=1, le=15)

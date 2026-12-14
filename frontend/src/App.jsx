@@ -9,7 +9,6 @@ import LoginPage from "./pages/LoginPage.tsx";
 import RoomDetailPage from "./pages/RoomDetailPage.tsx";
 import MyBookingsPage from "./pages/MyBookingsPage.tsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
-import CheckinPage from "./pages/CheckinPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import BookingPage from "./pages/BookingPage.tsx";
 import HealthPage from "./pages/HealthPage.jsx";
@@ -124,7 +123,14 @@ function Application() {
         <Route path="/librarian/audit-logs" element={<Navigate to="/librarian/reports" replace />} />
         <Route path="/librarian/reports" element={<ReportsPage />} />
         </Route>
-        <Route path="/checkin" element={<ProtectedRoute><CheckinPage /></ProtectedRoute>} />
+        <Route
+          path="/checkin"
+          element={
+            <ProtectedRoute>
+              {isStaff ? <Navigate to="/librarian/checkin" replace /> : <Navigate to="/my-bookings" replace />}
+            </ProtectedRoute>
+          }
+        />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route
           path="/booking"

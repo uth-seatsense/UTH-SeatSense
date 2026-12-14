@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import LIBRARY_ROLES, get_current_user, require_roles
 from app.api.errors import api_error
 from app.api.v1.endpoints.bookings import _booking_read
 from app.core.config import settings
@@ -25,7 +25,7 @@ def dashboard_summary(
     from_time: datetime | None = Query(default=None, alias="from"),
     to_time: datetime | None = Query(default=None, alias="to"),
     campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
-    _user: User = Depends(require_roles("librarian")),
+    _user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> DashboardSummary:
     end = to_time or datetime.now(timezone.utc)

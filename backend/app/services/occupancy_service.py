@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.models.booking import Booking
 from app.models.campus import Campus
 from app.models.count_event import CountEvent
+from app.models.audit_log import AuditLog
 from app.models.counting_session import CountingSession
 from app.models.cv_count_record import CVCountRecord
 from app.models.occupancy_record import OccupancyRecord
@@ -74,6 +75,14 @@ class OccupancyService:
         session.calibrated_count = new_count
         session.calibrated_at = now
         db.add(record)
+        db.add(AuditLog(
+            actor_id=user_id,
+            action="manual_count_adjustment",
+            entity_type="room",
+            entity_id=room_id,
+            changes={"previous_count": record.previous_count, "new_count": new_count, "reason": record.reason},
+            created_at=now,
+        ))
         db.commit()
         return record
 
@@ -127,7 +136,8 @@ class OccupancyService:
 
     @staticmethod
     def start_counting_session(
-        db: Session, room_id: int, initial_count: int, user_id: int
+        db: Session, room_id: int, initial_count: int, user_id: int,
+        *, manual_override: bool = False,
     ) -> CountingSession:
         # Serialize transitions for this room while closing the previous session.
         room = db.scalar(
@@ -152,10 +162,21 @@ class OccupancyService:
         session = CountingSession(
             room_id=room_id,
             initial_count=initial_count,
+            calibrated_count=initial_count if manual_override else None,
+            calibrated_at=started_at if manual_override else None,
             started_by=user_id,
             started_at=started_at,
         )
         db.add(session)
+        if manual_override:
+            db.add(AuditLog(
+                actor_id=user_id,
+                action="manual_count_adjustment",
+                entity_type="room",
+                entity_id=room_id,
+                changes={"new_count": initial_count, "reason": "Initial manual headcount"},
+                created_at=started_at,
+            ))
         db.commit()
         return session
 
@@ -327,11 +348,61 @@ class OccupancyService:
                 if row.capacity_confirmed and row.capacity > 0:
                     active_booking = active_bookings_by_room.get(row.room_id)
                     if active_booking is not None and active_booking.status == "checked_in":
-                        current_count = (
-                            active_booking.participant_count
-                            if active_booking.participant_count is not None
-                            else 0
+                        # Topic rooms normally use the booked participant count.
+                        # If staff started/calibrated a counting session during
+                        # this active check-in, use that actual headcount instead.
+                        checkin_at = _as_utc(active_booking.checkin_at) if active_booking.checkin_at else None
+                        manual_count_at = _as_utc(row.calibrated_at) if row.calibrated_at is not None else None
+                        has_active_manual_count = (
+                            checkin_at is not None
+                            and manual_count_at is not None
+                            and manual_count_at >= checkin_at
                         )
+                        if has_active_manual_count:
+                            manual_override_active = (
+                                (now - manual_count_at).total_seconds()
+                                < settings.manual_count_override_seconds
+                            )
+                            cv_observed_at = (
+                                _as_utc(row.last_cv_recorded_at)
+                                if row.last_cv_recorded_at is not None else None
+                            )
+                            if (
+                                not manual_override_active
+                                and row.latest_cv_people_count is not None
+                                and cv_observed_at is not None
+                                and cv_observed_at >= manual_count_at
+                            ):
+                                current_count = max(
+                                    0,
+                                    row.latest_cv_estimated_occupancy
+                                    if row.latest_cv_estimated_occupancy is not None
+                                    else row.latest_cv_people_count,
+                                )
+                                observed_at = cv_observed_at
+                                updated_at = max(
+                                    observed_at,
+                                    _as_utc(row.last_cv_seen_at),
+                                ) if row.last_cv_seen_at is not None else observed_at
+                            elif manual_override_active:
+                                current_count = max(0, (row.initial_count or 0) + (row.net_count or 0))
+                                observed_at = max(
+                                    manual_count_at,
+                                    _as_utc(row.last_event_at) if row.last_event_at is not None else manual_count_at,
+                                )
+                                updated_at = observed_at
+                            else:
+                                current_count = (
+                                    active_booking.participant_count
+                                    if active_booking.participant_count is not None
+                                    else 0
+                                )
+                        else:
+                            current_count = (
+                                active_booking.participant_count
+                                if active_booking.participant_count is not None
+                                else 0
+                            )
                         available_seats = 0
                         booking_status = "in_use"
                         active_booking_ends_at = _as_utc(active_booking.end_time)
@@ -340,14 +411,51 @@ class OccupancyService:
                         available_seats = 0
                         booking_status = "awaiting_checkin"
                         active_booking_ends_at = _as_utc(active_booking.end_time)
+                    elif row.calibrated_at is not None:
+                        manual_count_at = _as_utc(row.calibrated_at)
+                        manual_override_active = (
+                            (now - manual_count_at).total_seconds()
+                            < settings.manual_count_override_seconds
+                        )
+                        cv_observed_at = (
+                            _as_utc(row.last_cv_recorded_at)
+                            if row.last_cv_recorded_at is not None else None
+                        )
+                        if (
+                            not manual_override_active
+                            and row.latest_cv_people_count is not None
+                            and cv_observed_at is not None
+                            and cv_observed_at >= manual_count_at
+                        ):
+                            current_count = max(
+                                0,
+                                row.latest_cv_estimated_occupancy
+                                if row.latest_cv_estimated_occupancy is not None
+                                else row.latest_cv_people_count,
+                            )
+                            observed_at = cv_observed_at
+                            updated_at = max(
+                                observed_at,
+                                _as_utc(row.last_cv_seen_at),
+                            ) if row.last_cv_seen_at is not None else observed_at
+                        elif manual_override_active:
+                            current_count = max(0, (row.initial_count or 0) + (row.net_count or 0))
+                            observed_at = manual_count_at
+                            updated_at = observed_at
+                        else:
+                            current_count = 0
+                        available_seats = max(0, row.capacity - current_count)
+                        booking_status = "in_use" if current_count > 0 else "available"
                     else:
                         current_count = 0
                         available_seats = row.capacity
                         booking_status = "available"
                     over_capacity = current_count > row.capacity
                     underflow = False
-                    observed_at = now
-                    updated_at = now
+                    if observed_at is None:
+                        observed_at = now
+                    if updated_at is None:
+                        updated_at = now
             elif row.capacity_confirmed and row.capacity > 0:
                 # A confirmed room always has a numeric baseline for display.
                 # Before a counting session starts, treat the accounted count
@@ -357,8 +465,14 @@ class OccupancyService:
                     default=None,
                 )
                 cv_observed_at = _as_utc(row.last_cv_recorded_at) if row.last_cv_recorded_at else None
+                manual_override_active = (
+                    row.calibrated_at is not None
+                    and (now - _as_utc(row.calibrated_at)).total_seconds()
+                    < settings.manual_count_override_seconds
+                )
                 if (
-                    row.latest_cv_people_count is not None
+                    not manual_override_active
+                    and row.latest_cv_people_count is not None
                     and cv_observed_at is not None
                     and (event_observed_at is None or cv_observed_at >= event_observed_at)
                 ):

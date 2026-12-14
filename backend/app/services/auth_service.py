@@ -64,7 +64,7 @@ class AuthService:
     @staticmethod
     def _is_test_librarian(db: Session, email: str) -> bool:
         user = db.scalar(select(User).where(func.lower(User.email) == email))
-        return user is not None and user.is_active and user.role == "librarian"
+        return user is not None and user.is_active and user.role in {"librarian", "admin"}
 
     def request_otp(
         self,

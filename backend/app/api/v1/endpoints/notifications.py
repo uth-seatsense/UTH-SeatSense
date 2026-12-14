@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.api.errors import api_error
 from app.db.session import get_db
+from app.models.audit_log import AuditLog
 from app.models.notification import Notification
 from app.models.user import User
 
@@ -48,6 +49,13 @@ def mark_read(notification_id: int = Path(gt=0), user: User = Depends(get_curren
         raise api_error(404, "notification_not_found", "Notification does not exist")
     if item.read_at is None:
         item.read_at = datetime.now(timezone.utc)
+        db.add(AuditLog(
+            actor_id=user.user_id,
+            action="read_notification",
+            entity_type="notification",
+            entity_id=item.notification_id,
+            changes={"notification_type": item.notification_type, "booking_id": item.booking_id},
+        ))
         db.commit()
         db.refresh(item)
     return NotificationRead(id=item.notification_id, booking_id=item.booking_id, type=item.notification_type,
