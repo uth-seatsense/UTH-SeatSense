@@ -76,6 +76,14 @@
 .librarian-workflow > a:hover { border-color: var(--primary); box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 13%, transparent); transform: translateY(-2px); }
 .librarian-workflow .librarian-workflow-arrow { margin-left: auto; color: var(--primary); font-size: 20px; }
 .librarian-bookings-page #booking-list { scroll-margin-top: 24px; }
+.librarian-booking-schedule { margin-bottom: 20px; }
+.librarian-booking-schedule-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 720px; margin-bottom: 16px; }
+.librarian-booking-schedule .feature-panel { margin-top: 12px; }
+.librarian-booking-schedule .librarian-booking-slots { --fp-line: var(--outline); --fp-navy: var(--text); --fp-teal: var(--action); }
+.librarian-booking-schedule .librarian-booking-slots > button.librarian-slot--available:disabled { border-color: color-mix(in srgb, var(--action) 55%, var(--outline)); background: color-mix(in srgb, var(--action) 14%, var(--surface-card)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action) 18%, transparent); }
+.librarian-booking-schedule .librarian-booking-slots > button.librarian-slot--available:disabled small { color: var(--action); font-weight: 700; }
+.librarian-booking-schedule .librarian-booking-slots > button.librarian-slot--booked:disabled { border-color: color-mix(in srgb, var(--error) 35%, var(--outline)); background: color-mix(in srgb, var(--error) 8%, var(--surface-card)); color: var(--text); }
+.librarian-booking-schedule .librarian-booking-slots > button.librarian-slot--booked:disabled small { color: var(--error); }
 .librarian-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .librarian-section-heading p { margin: 0; color: var(--staff-muted); font-size: 13px; }
 .librarian-shell .librarian-booking-filters { padding: 14px 16px; margin-bottom: 14px; border-radius: 12px; background: var(--surface); grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -196,6 +204,7 @@
   .librarian-shell .audit-log-filter { max-width: none; }
   .librarian-shell .audit-log-refresh { align-self: flex-start; }
   .librarian-shell .librarian-booking-filters { padding: 12px; grid-template-columns: 1fr; }
+  .librarian-booking-schedule-controls { grid-template-columns: 1fr; }
   :is(:root, :root[data-theme]) .librarian-checkin-page--desk .lc-desk-guide { padding: 16px; }
   .librarian-workflow > :is(div,a) { padding: 20px; }
   .librarian-shell .uth-sidebar :is(.uth-sidebar-nav a,.uth-sidebar-bottom a,.uth-sidebar-bottom button) { min-height: 44px; font-size: 12px; }

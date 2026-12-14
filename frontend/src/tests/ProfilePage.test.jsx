@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProfilePage from "../pages/ProfilePage.jsx";
@@ -20,7 +20,7 @@ vi.mock("../services/profileApi.js", () => ({
 const saveProfile = vi.fn();
 beforeEach(() => {
   vi.mocked(useAuth).mockReturnValue({
-    user: { id: 1, display_name: "Nguyễn Văn An", email: "an@ut.edu.vn" },
+    user: { id: 1, display_name: "Nguyễn Văn An", email: "an@ut.edu.vn", role: "student" },
     saveProfile,
   });
   vi.mocked(getBookings).mockResolvedValue([]);
@@ -40,6 +40,62 @@ function mount() {
 }
 
 describe("connected profile", () => {
+  it("shows staff tools instead of student booking history for librarians", async () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: {
+        id: 2,
+        display_name: "Thủ thư",
+        email: "librarian@ut.edu.vn",
+        role: "librarian",
+      },
+      saveProfile,
+    });
+    vi.mocked(getBookings).mockClear();
+    vi.mocked(getPreferences).mockClear();
+
+    mount();
+
+    expect(
+      screen.getByRole("heading", { name: "Hồ sơ thủ thư" }),
+    ).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /Quản lý lượt đặt/ })).toBeTruthy();
+    const staffWorkspace = screen.getByRole("region", {
+      name: "Không gian làm việc",
+    });
+    expect(
+      within(staffWorkspace).getByRole("link", { name: /Check-in thủ công/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/MSSV/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Lịch sử đặt phòng/ })).toBeNull();
+    expect(getBookings).not.toHaveBeenCalled();
+    expect(getPreferences).not.toHaveBeenCalled();
+  });
+
+  it("lets a librarian edit their display name without a student ID field", async () => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: {
+        id: 2,
+        display_name: "Thủ thư",
+        email: "librarian@ut.edu.vn",
+        role: "librarian",
+      },
+      saveProfile,
+    });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Cập nhật hồ sơ" }));
+    fireEvent.change(screen.getByLabelText("Họ và tên"), {
+      target: { value: "Nguyễn Thủ Thư" },
+    });
+    expect(screen.queryByLabelText("Mã số sinh viên")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Lưu thông tin" }));
+    await waitFor(() =>
+      expect(saveProfile).toHaveBeenCalledWith({
+        display_name: "Nguyễn Thủ Thư",
+        student_code: null,
+      }),
+    );
+  });
+
   it("loads and persists notification preferences through the API", async () => {
     vi.mocked(updatePreferences).mockResolvedValue({
       reminder: false,

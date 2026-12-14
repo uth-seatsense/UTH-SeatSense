@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  loadBookingReport, reportCsv, reportDateKey, reportPreset,
+  loadBookingReport, reportCsv, reportPreset,
   reportRangeError, summarizeBookings,
 } from "../services/reports.js";
 import AuditLogsPanel from "../components/AuditLogsPanel.jsx";
@@ -156,10 +156,6 @@ export default function ReportsPage() {
         </section>
       </>}
       <AuditLogsPanel />
-      {ready && <>
-        <section className="reports-data-note">{icon("sensors_off")}<div><h2>Mật độ & thời gian lưu lại</h2><p>Chưa có dữ liệu lịch sử camera để tính tỷ lệ lấp đầy, lượt phục vụ tại khu tự học hoặc thời gian lưu lại trung bình. Những chỉ số này chưa được đưa vào báo cáo; xem Tổng quan để theo dõi số người hiện tại.</p></div></section>
-        <p className="reports-print-note">Báo cáo theo giờ Việt Nam · Ngày xuất {dateLabel(reportDateKey())} · Nguồn: lượt đặt phòng UTH-SeatSense.</p>
-      </>}
     </main>
   );
 }
