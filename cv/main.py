@@ -32,3 +32,13 @@ async def local_origin(request: Request, call_next):
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/cv/{room_code}", include_in_schema=False)
+def room_camera(room_code: str):
+    if room_code not in {"B301A-L1", "B301A-L2", "CS3-TK1"}:
+        return JSONResponse({"detail": "Unknown webcam room"}, status_code=404)
+    return FileResponse(
+        STATIC / "index.html",
+        headers={"Cache-Control": "no-store", "Permissions-Policy": "camera=(self), microphone=()"},
+    )

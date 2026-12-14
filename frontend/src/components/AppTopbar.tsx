@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { isStaffRole } from "../auth/roles.ts";
 import AccountProfileLink from "./AccountProfileLink.jsx";
 import "../styles/app-topbar.css";
-import { getPersonalDashboard } from "../services/profileApi.js";
+import { getNotifications, markNotificationRead } from "../services/api.js";
 
 export default function AppTopbar() {
   const { user } = useAuth();
@@ -13,20 +14,22 @@ export default function AppTopbar() {
     { id: string; title: string; message: string }[] | null
   >(null);
   const [noticeError, setNoticeError] = useState("");
+  const [unreadCount, setUnreadCount] = useState(0);
   const notificationRef = useRef<HTMLDivElement>(null);
   const notificationButton = useRef<HTMLButtonElement>(null);
   const { hash } = useLocation();
   useEffect(() => {
-    if (!open || !user) return;
+    if (!user) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const result = await getPersonalDashboard({
+        const result = await getNotifications({
           signal: controller.signal,
         });
         if (!controller.signal.aborted) {
-          setNotices(result.notifications);
+          setNotices(result.items.map((item: any) => ({ ...item, id: String(item.id) })));
+          setUnreadCount(result.unread_count);
           setNoticeError("");
         }
       } catch (error) {
@@ -44,7 +47,7 @@ export default function AppTopbar() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [open, user]);
+  }, [user]);
 
   useEffect(() => {
     const anchor = hash.slice(1);
@@ -110,6 +113,7 @@ export default function AppTopbar() {
           <span className="material-symbols-outlined" aria-hidden="true">
             notifications
           </span>
+          {unreadCount > 0 && <span className="uth-topbar-unread" aria-label={`${unreadCount} thông báo chưa đọc`}>{unreadCount > 99 ? "99+" : unreadCount}</span>}
         </button>
         {open && (
           <section
@@ -127,8 +131,8 @@ export default function AppTopbar() {
             ) : !notices.length ? (
               <p>Chưa có thông báo mới.</p>
             ) : (
-              notices.map((notice) => (
-                <article key={notice.id}>
+              notices.map((notice: any) => (
+                <article key={notice.id} onClick={() => { if (!notice.read_at) markNotificationRead(Number(notice.id)).then(() => setUnreadCount((count) => Math.max(0, count - 1))).catch(() => {}); }}>
                   <strong>{notice.title}</strong>
                   <p>{notice.message}</p>
                 </article>
@@ -138,10 +142,10 @@ export default function AppTopbar() {
               Xem lịch đặt, trạng thái phòng và vé check-in trong mục Lịch đặt
               của tôi.
             </p>
-            <Link to="/my-bookings" onClick={() => setOpen(false)}>
-              Xem lịch đặt của tôi →
+            <Link to={isStaffRole(user?.role) ? "/librarian/bookings" : "/my-bookings"} onClick={() => setOpen(false)}>
+              {isStaffRole(user?.role) ? "Quản lý phòng được đặt →" : "Xem lịch đặt của tôi →"}
             </Link>
-            <Link to="/checkin" onClick={() => setOpen(false)}>
+            <Link to={isStaffRole(user?.role) ? "/librarian/checkin" : "/checkin"} onClick={() => setOpen(false)}>
               Mở trang check-in QR →
             </Link>
           </section>

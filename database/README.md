@@ -94,3 +94,18 @@ columns; existing bookings and legacy clients remain valid. In PowerShell:
 Get-Content -Raw database\init\017_booking_form_metadata.sql |
   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
+
+### Check-in fallback code migration
+
+Migration `026_checkin_fallback_code.sql` adds the hashed, five-character
+manual check-in code fields to `checkin_tokens`. For an existing volume, back
+up the database first, then apply the additive migration from PowerShell in the
+repository root:
+
+```powershell
+Get-Content -Raw database\init\026_checkin_fallback_code.sql |
+  docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+The migration is also applied automatically when a new PostgreSQL volume is
+initialized. Do not remove the existing database volume to apply it.

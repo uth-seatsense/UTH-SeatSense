@@ -15,10 +15,25 @@ class CheckInTokenRead(BaseModel):
     qr_token: str
     valid_from: datetime
     expires_at: datetime
+    fallback_code: str | None = None
+    fallback_code_expires_at: datetime | None = None
 
-    @field_validator("valid_from", "expires_at", mode="before")
+    @field_validator(
+        "valid_from", "expires_at", "fallback_code_expires_at", mode="before"
+    )
     @classmethod
-    def normalize_times(cls, value: datetime) -> datetime:
+    def normalize_times(cls, value: datetime | None) -> datetime | None:
+        return _utc(value) if value is not None else None
+
+
+class CheckInFallbackCodeRead(BaseModel):
+    booking_id: int
+    fallback_code: str
+    expires_at: datetime
+
+    @field_validator("expires_at", mode="before")
+    @classmethod
+    def normalize_expiry(cls, value: datetime) -> datetime:
         return _utc(value)
 
 
@@ -30,6 +45,8 @@ class CheckInCreate(BaseModel):
 class LibrarianCheckInCreate(BaseModel):
     booking_id: int = Field(gt=0)
     manual_code: str = Field(min_length=1, max_length=512)
+    actual_participant_count: int | None = Field(default=None, ge=2, le=500)
+    method: Literal["manual", "qr"] = "manual"
 
 
 class CheckInRead(BaseModel):

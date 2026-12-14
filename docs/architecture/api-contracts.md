@@ -43,8 +43,10 @@
 | Bookings | `DELETE /api/v1/bookings/{booking_id}` | Chủ booking | IMPLEMENTED — hủy nếu còn trong thời hạn |
 | Admin bookings | `GET /api/v1/admin/bookings` | `librarian` | IMPLEMENTED — lọc, phân trang và trả thông tin vận hành tối thiểu |
 | Admin bookings | `POST /api/v1/admin/bookings/{booking_id}/cancel` | `librarian` | IMPLEMENTED — hủy lượt chưa check-in, lưu lý do vào audit log |
-| Check-in | `POST /api/v1/bookings/{booking_id}/check-in-token` | Chủ booking | IMPLEMENTED — phát QR token opaque dùng một lần |
+| Check-in | `POST /api/v1/bookings/{booking_id}/check-in-token` | Chủ booking | IMPLEMENTED — phát QR token opaque dùng một lần; trong khung check-in có thể kèm mã dự phòng 5 ký tự |
+| Check-in | `POST /api/v1/bookings/{booking_id}/check-in-code` | Chủ booking | IMPLEMENTED — tạo/làm mới mã dự phòng 5 ký tự, hiệu lực tối đa 5 phút |
 | Check-in | `POST /api/v1/check-in` | Chủ booking | IMPLEMENTED — xác minh token và ghi nhận check-in một lần |
+| Check-in | `POST /api/v1/check-in/librarian` | `librarian` | IMPLEMENTED — xác minh QR hoặc mã dự phòng, lưu người xác minh và audit |
 | Dashboard | `GET /api/v1/dashboard/summary` | `librarian` | IMPLEMENTED - FR-DASH-01/02; live density, utilization, booking, check-in, no-show; CS1/CS3 and up to 90-day time filters |
 | Health | `GET /health`, `GET /api/v1/health`, `GET /health/db` | Public/monitoring | IMPLEMENTED — health service và database health |
 | CV | `POST /api/v1/cv/count-records` | CV service với X-API-Key | IMPLEMENTED — CountResult SEAT-34, thiếu/sai key trả 401 |
@@ -115,8 +117,10 @@ Quy ước đọc bảng dưới: body/response là JSON mẫu; `—` nghĩa kh�
 | `DELETE /api/v1/bookings/{booking_id}` IMPLEMENTED | Chủ booking | `booking_id` số nguyên dương | `—` | `204` không body | 401; 403 không phải chủ booking; 404 không tồn tại; 409 booking không hoạt động/đã qua hạn hủy |
 | `GET /api/v1/admin/bookings` IMPLEMENTED | `librarian` | Tùy chọn `campus_code` (`CS1`/`CS3`), `room_id` >0, `date=YYYY-MM-DD` (UTC), `status`, `limit` 1..100 (mặc định 50), `offset` ≥0 | `—` | `200 {"items":[{"id":456,"room_id":14,"room_code":"A101","room_name":"Phòng A101","campus_code":"CS1","user_display_name":"Nguyễn An","user_email":"sv@example.edu.vn","participant_count":3,"status":"booked","starts_at":"2026-11-30T02:00:00Z","ends_at":"2026-11-30T03:00:00Z","checkin_at":null}],"limit":50,"offset":0,"total":1}` | 401; 403 sai role; 422 filter/pagination sai |
 | `POST /api/v1/admin/bookings/{booking_id}/cancel` IMPLEMENTED | `librarian` | `booking_id` số nguyên dương | `{"reason":"Sinh viên báo hủy sau hạn tự hủy"}` | `200 {"booking_id":456,"status":"cancelled","cancelled_at":"2026-11-30T02:05:00Z","handled_by_user_id":27,"reason":"Sinh viên báo hủy sau hạn tự hủy"}`; audit log ghi actor, thời điểm, trạng thái cũ/mới và lý do | 401; 403 sai role; 404 `booking_not_found`; 409 `booking_already_checked_in`, `booking_already_no_show`, `booking_not_cancellable`; 422 lý do sai |
-| `POST /api/v1/bookings/{booking_id}/check-in-token` IMPLEMENTED | Chủ booking | Bearer token; `booking_id` số nguyên dương | `—` | `201 {"booking_id":456,"qr_token":"<opaque-single-use-token>","valid_from":"2026-11-12T02:00:00Z","expires_at":"2026-11-12T02:10:00Z"}` | 401; 403 không phải chủ booking; 404 booking không tồn tại; 409 booking không hoạt động/cửa sổ đã đóng |
+| `POST /api/v1/bookings/{booking_id}/check-in-token` IMPLEMENTED | Chủ booking | Bearer token; `booking_id` số nguyên dương | `—` | `201 {"booking_id":456,"qr_token":"<opaque-single-use-token>","valid_from":"2026-11-12T02:00:00Z","expires_at":"2026-11-12T02:10:00Z","fallback_code":"A7K2P","fallback_code_expires_at":"2026-11-12T02:05:00Z"}`; hai trường fallback là `null` trước khi cửa sổ check-in mở | 401; 403 không phải chủ booking; 404 booking không tồn tại; 409 booking không hoạt động/cửa sổ đã đóng |
+| `POST /api/v1/bookings/{booking_id}/check-in-code` IMPLEMENTED | Chủ booking | Bearer token; `booking_id` số nguyên dương | `—` | `201 {"booking_id":456,"fallback_code":"A7K2P","expires_at":"2026-11-12T02:05:00Z"}`; mã chỉ trả rõ một lần, hết hạn sau tối đa 5 phút hoặc khi cửa sổ check-in đóng | 401; 403 không phải chủ booking; 404 booking không tồn tại; 409 cửa sổ chưa mở/đã đóng hoặc QR token chưa được cấp |
 | `POST /api/v1/check-in` IMPLEMENTED | Chủ booking | Bearer token | `{"booking_id":456,"qr_token":"<opaque-single-use-token>"}` | `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2026-11-12T02:04:00Z"}` | 401 token/OTP sai hoặc QR sai; 403 không phải chủ booking; 404 booking không tồn tại; 409 cửa sổ check-in chưa mở/đã đóng hoặc booking không hoạt động |
+| `POST /api/v1/check-in/librarian` IMPLEMENTED | `librarian` | Bearer token | `{"booking_id":456,"manual_code":"A7K2P"}` hoặc QR token đã quét; `method` mặc định `manual` | `200` kết quả check-in kèm `verified_by_user_id`; thành công chỉ sử dụng mã một lần và ghi audit | 401 QR/mã sai hoặc hết hạn; 403 sai vai trò; 404 booking không tồn tại; 409 booking/cửa sổ không hợp lệ; 429 mã bị khóa sau 5 lần thử sai |
 | `GET /api/v1/dashboard/summary` IMPLEMENTED | `librarian` | `from`, `to` optional timezone-aware ISO 8601; `campus_code` optional `CS1`/`CS3` | no body | `200 {"from_time":"2026-12-01T00:00:00Z","to_time":"2026-12-02T00:00:00Z","campus_code":"CS1","current_people":12,"confirmed_capacity":40,"current_utilization_rate":30.0,"booking_count":8,"checkin_count":5,"no_show_count":1,"utilization_rate":12.5}` | 401 missing/invalid token; 403 other roles; 422 invalid filter, timezone, or range |
 | `POST /api/v1/cv/count-records` IMPLEMENTED (SEAT-34; thiếu auth) | CV service | Hiện chỉ có `Content-Type: application/json`; `X-API-Key` là yêu cầu cần tích hợp; body `records` gồm 1..1000 CountResult | `{"records":[{"schema_version":"1.0","session_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","camera_id":"cam-01","room_id":"A101","source_type":"webcam","frame_index":100,"timestamp_ms":10000,"recorded_at":"2026-11-11T08:00:00Z","people_count":3,"tracked_count":2,"line_enabled":true,"in_count":4,"out_count":1,"initial_occupancy":0,"estimated_occupancy":3,"occupancy_underflow":false}]}` | `200 {"status":"accepted","created_count":1,"duplicate_count":0,"records":[{"record_id":8123,"session_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","frame_index":100,"room_code":"A101","room_id":14,"received_at":"2026-11-11T08:00:01Z","duplicate":false}]}` | Hiện có: 400 JSON sai; 409 cùng `(session_id, frame_index)` khác payload; 422 batch/schema sai; 503 DB unavailable. Khi thêm key cần bổ sung 401/403 |
 | `POST /api/v1/cv/events` IMPLEMENTED (SEAT-53) | CV service với API key | `X-API-Key` | `{"event_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","session_id":"0acbaf47-e9f1-4f69-88e7-bab7f5a1cde0","room_id":14,"device_id":"cam-01","direction":"in","event_time":"2026-11-11T08:00:00Z","device_status":"online"}` | `201 {"event_id":"6f228318-ea31-46b3-a1a7-c562288ea97e","room_id":14,"received_at":"2026-11-11T08:00:01Z","duplicate":false}`; retry trả receipt cũ `201`/`duplicate:true` | 400 JSON sai; 401 API key sai/thiếu; 404 `room_not_found`; 409 `event_id_conflict`; 422 schema sai; 503 DB lỗi |
@@ -141,8 +145,9 @@ Các endpoint đã triển khai dùng phiên Bearer opaque của SEAT-65. Depend
 | `GET /api/v1/admin/bookings` | `librarian` | `student` và vai trò khác trả 403; chỉ trả dữ liệu vận hành cần thiết |
 | `POST /api/v1/admin/bookings/{booking_id}/cancel` | `librarian` | Bỏ giới hạn tự hủy 30 phút của FR-BOOK-06/BR-19 cho thao tác nhân viên; chỉ booking chưa check-in/no-show; lưu người xử lý, thời gian và lý do trong `audit_logs` cùng transaction |
 | `POST /api/v1/bookings/{booking_id}/check-in-token` | Chủ booking đã đăng nhập | Không phải chủ trả 403; kiểm tra trạng thái booking |
+| `POST /api/v1/bookings/{booking_id}/check-in-code` | Chủ booking đã đăng nhập | Chỉ cấp trong cửa sổ check-in; mã gắn với booking và không vượt hạn QR |
 | `POST /api/v1/check-in` | Chủ booking đã đăng nhập | Không phải chủ trả 403; kiểm tra QR và cửa sổ check-in |
-| `POST /api/v1/check-in/librarian` | `librarian` | Sinh viên và vai trò khác trả 403; ghi người xác minh/thời điểm; check-in thành công tạo `manual_checkin` trong `audit_logs` cùng transaction với `CheckIn` |
+| `POST /api/v1/check-in/librarian` | `librarian` | Sinh viên và vai trò khác trả 403; mã dự phòng gắn booking, hết hạn sau 5 phút, tối đa 5 lần thử rồi khóa 5 phút; ghi người xác minh/thời điểm và audit |
 | `POST /api/v1/occupancy/rooms/{room_id}/counting-sessions` | `librarian` | `student` và vai trò khác trả 403 |
 | `GET /api/v1/dashboard/summary` | `librarian` | A student account is denied with HTTP 403; missing or invalid bearer token returns HTTP 401 |
 
@@ -165,8 +170,8 @@ SRS 1.9, FR-OPT-01 xếp dự báo mật độ 1–2 giờ hoặc thông báo ch
 | FR-AUTH-05, BR-16 | Portal/SSO seam được đánh dấu chờ trường | Chỉ bật sau văn bản đồng ý, đầu mối kỹ thuật và giao thức/claim chính thức. |
 | FR-SITE-01 | Đã thêm entity `campuses` và `rooms.campus_id` vào schema/migration; contract room mang cả `campus_id` và `campus_code` | Phòng dữ liệu cũ được để `campus_id = null` cho tới khi xác minh CS1/CS3. Phải ánh xạ dữ liệu phòng trước khi bật filter/tổng hợp theo campus; không tự suy ra campus từ `building`. |
 | FR-OCC-01–06, BR-01/02 | Runtime tính occupancy từ N0 và CountEvent có event UUID; khi chưa có phiên, event CV online đầu tiên tự tạo phiên N0=0 (`started_by = NULL`) | N0=0 giả định phòng trống lúc bắt đầu; người vận hành cần hiệu chỉnh nếu phòng đã có người/số đếm lệch. Không công bố số chỗ trống/mức đông chính thức khi baseline hoặc sức chứa chưa đáng tin cậy. |
-| FR-BOOK-02–06, BR-03/04/18/19 | Booking create/list/get/cancel có khung; request có `participant_count`, response có object `room` để tránh gọi bổ sung từng phòng | Quy tắc 30–120 phút, đặt trước tối đa 7 ngày, buffer 15 phút, 2–6 người, quota một lượt/người/ngày và cutoff hủy 30 phút đã ghi theo SRS 1.9; giá trị tạm nội bộ, cần thư viện xác nhận trước vận hành. |
-| FR-CHK-01–03, BR-05–08 (Should) | Đã đề xuất endpoint phát token QR; token opaque, dùng một lần; đã mô tả cửa sổ check-in và xử lý no-show định kỳ | QR/no-show là Should, không phải điều kiện FR Must. Runtime hiện đặt mặc định 10 phút qua `CHECKIN_GRACE_MINUTES`/`NOSHOW_TIMEOUT_MINUTES`; SRS 1.9 vẫn ghi 15 phút và cần thư viện xác nhận trước vận hành. |
+| FR-BOOK-02–06, BR-03/04/18/19 | Booking create/list/get/cancel; API dùng sáu ca cố định 2 giờ, đặt trước tối đa 7 ngày, một lượt/người/ngày; trả loại lượt và thời hạn check-in | Giao diện client phải đọc `booking_kind`, `checkin_open_at` và `checkin_deadline` từ API để hiển thị đúng cửa sổ. |
+| FR-CHK-01–03, BR-05–08 (Should) | QR token dùng một lần; cửa sổ check-in theo loại lượt; no-show được đánh giá theo giờ hiện tại khi đọc/đặt phòng, worker chỉ quét bù | QR/no-show là Should, không phải điều kiện FR Must. Quy tắc runtime/SRS đã đồng bộ theo quyết định ngày 11/12/2026. |
 | FR-DASH-01/02, BR-10 (Should) | SEAT-86 dashboard summary implemented | Current density, capacity, booking, check-in, no-show and room-hour utilization; filters CS1/CS3 and an aware time range up to 90 days. |
 | FR-ADMIN-01, BR-09/20 | Chưa có endpoint quản trị | Cần operation quản lý phòng/sức chứa/active state, gán vai trò, cấu hình chính sách và audit log; giới hạn cho tài khoản `librarian` được cấp quyền. |
 | FR-OPT-01 | Đã thêm option subscription thông báo | Could, ngoài MVP; channel/threshold/cooldown cần xác nhận. |
@@ -196,9 +201,9 @@ the QR placeholder with the staff cancellation message and reason.
 
 ### Check-in
 
-`POST /bookings/{booking_id}/check-in-token` chỉ cấp cho chủ booking đang `booked`. QR dùng payload phiên bản, mã booking, hạn dùng, nonce ngẫu nhiên và chữ ký HMAC-SHA256 từ `CHECKIN_QR_SECRET` (tối thiểu 32 ký tự); QR không chứa email, tên hoặc mã sinh viên. Backend lưu SHA-256 của token để thu hồi và bảo đảm dùng một lần; phát QR mới sẽ thu hồi token chưa dùng trước đó. Token hợp lệ từ `start_time` đến trước `start_time + CHECKIN_GRACE_MINUTES` (mặc định 10 phút). `POST /check-in` nhận `{"booking_id":456,"qr_token":"<signed-single-use-token>"}` và trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z"}`. Mã sai/hết hạn trả `401`; booking hủy, ngoài khung giờ hoặc check-in lặp bị từ chối `409`.
+`POST /bookings/{booking_id}/check-in-token` chỉ cấp cho chủ booking đang `booked`. QR dùng payload phiên bản, mã booking, hạn dùng, nonce ngẫu nhiên và chữ ký HMAC-SHA256 từ `CHECKIN_QR_SECRET` (tối thiểu 32 ký tự); QR không chứa email, tên hoặc mã sinh viên. Backend lưu SHA-256 của token để thu hồi và bảo đảm dùng một lần. Token hợp lệ từ `start_time` đến trước `start_time + CHECKIN_GRACE_MINUTES`. Trong cửa sổ check-in, phản hồi có thể kèm mã dự phòng 5 ký tự. Nếu mã chưa được cấp hoặc đã hết hạn, chủ booking gọi `POST /bookings/{booking_id}/check-in-code` để tạo mã mới mà không thay QR. Mã được sinh bằng CSPRNG, ràng buộc với booking, chỉ lưu dưới dạng HMAC-SHA256 có khóa máy chủ và hết hạn sau 5 phút hoặc khi cửa sổ check-in đóng (điều kiện nào đến trước). `POST /check-in` tiếp tục xác minh QR token dài như trước.
 
-Luồng dự phòng Q-07: `POST /check-in/librarian` dành cho tài khoản nhân viên thư viện có role `librarian`. Gửi `{"booking_id":456,"manual_code":"<mã hiển thị cùng QR>"}`; đây là cùng mã check-in dùng một lần. Thành công trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z","verified_by_user_id":27}`. Hệ thống lưu `method="manual"`, `verified_by_user_id` và `checkin_time` trong `check_ins`, đồng thời tạo audit `manual_checkin` cho entity `booking` với trạng thái `booked` → `checked_in` trong cùng transaction. Mã sai/hết hạn trả `401`; mã đã dùng, booking không hoạt động hoặc cửa sổ đóng trả `409` và không tạo audit thành công. Backend chỉ lưu SHA-256 của mã.
+Luồng dự phòng Q-07: `POST /check-in/librarian` dành cho tài khoản nhân viên thư viện có role `librarian`. Sinh viên đưa mã phòng và ID booking cùng mã dự phòng cho thủ thư; thủ thư gửi `{"booking_id":456,"manual_code":"A7K2P"}`. Mã dùng một lần; 5 lần nhập sai khóa thử lại trong 5 phút. Thành công trả `200 {"booking_id":456,"status":"checked_in","checked_in_at":"2030-01-01T10:05:00Z","verified_by_user_id":27}`. Hệ thống lưu `method="manual"`, `verified_by_user_id` và `checkin_time` trong `check_ins`, đồng thời tạo audit `manual_checkin` cho check-in thành công; mỗi lần mã dự phòng sai cũng được ghi audit nhưng không lưu mã đã nhập. Mã sai/hết hạn trả `401`; khóa thử trả `429`; booking không hoạt động hoặc cửa sổ đóng trả `409`.
 
 Tác vụ nền SEAT-67 khởi động/dừng cùng lifespan của backend (`backend/main.py`), quét khi khởi động và mỗi `NOSHOW_SCAN_INTERVAL_SECONDS` (30–60 giây, mặc định 30), rồi chuyển nguyên tử các booking đủ điều kiện sang `no_show`. Tác vụ ghi `no_show_at`, `updated_at` theo UTC, log khi chuyển thành công, giữ nguyên khung giờ booking ban đầu và thử lại ở chu kỳ tiếp theo nếu transaction lỗi.
 
@@ -246,7 +251,7 @@ Lưu ý về scope CV: SEAT-34 chốt nhận CountResult batch với idempotency
 2. Chốt role matrix và scope xem dashboard/booking; thêm auth middleware và API key CV.
 3. Chốt token/OTP và Portal SSO dựa trên thông tin trường; không chặn MVP OTP.
 4. Đồng bộ schema/router legacy `reservations` sang target `bookings`; xác nhận pagination, timezone và chính sách xung đột trước khi triển khai.
-5. Xác nhận với thư viện việc runtime đang dùng 10 phút trong khi SRS 1.9 ghi 15 phút; FR-CHK và dashboard thuộc Should. Giờ hoạt động chưa được SRS quy định, cần quyết định nghiệp vụ trước khi thêm validation.
+5. Đối chiếu các triển khai client với cửa sổ và metadata booking trong API contract; giữ giờ địa phương `Asia/Ho_Chi_Minh` nhất quán.
 6. Đã sinh OpenAPI runtime 3.1.0 từ source; lưu snapshot hoặc thêm đối chiếu CI sau khi các route còn thiếu được triển khai.
 
 ---
@@ -1555,3 +1560,23 @@ occupancy/booking services. Only provider HTTP is mocked; no API key, external
 LLM call, application database or Jira write is needed. These tests do not
 replace SEAT-101's broader chatbot acceptance/security testing or a live-model
 smoke test after credentials and privacy approval are available.
+
+## Fixed-shift booking lifecycle (2026-12-11)
+
+`POST /api/v1/bookings` accepts one of six local shift starts (07:30 through
+17:30 in two-hour increments) and a two-hour requested range. The service
+classifies the reservation as `first` or `follow_up`; follow-up bookings start
+immediately and end at the shift close. First bookings check in from 15 minutes
+before through the exact shift start. Follow-up bookings check in for 15
+minutes after booking, capped at shift close. Responses include `booking_kind`,
+`checkin_open_at`, `checkin_deadline` and the existing `starts_at`/`ends_at`
+fields. Availability returns
+only shifts that are currently bookable, including a shift released by an
+expired check-in even before the background worker runs.
+
+`POST /api/v1/bookings/{booking_id}/return` completes an active check-in and
+releases the remaining room time. `GET /api/v1/notifications` returns up to
+50 notifications and `unread_count`; `POST
+/api/v1/notifications/{notification_id}/read` marks the caller's notification
+read. Notifications cover booking creation, check-in, cancellation, early
+return, staff actions, no-show, reminders, and automatic completion.

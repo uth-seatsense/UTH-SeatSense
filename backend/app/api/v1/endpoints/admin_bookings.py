@@ -12,6 +12,7 @@ from app.models.user import User
 from app.schemas.booking import (
     AdminBookingCancelRead,
     AdminBookingCancelRequest,
+    AdminBookingCompleteRead,
     AdminBookingListResponse,
     AdminBookingRead,
 )
@@ -31,6 +32,7 @@ router = APIRouter()
 )
 def list_all_bookings(
     campus_code: str | None = Query(default=None, pattern=r"^(CS1|CS3)$"),
+    booking_id: int | None = Query(default=None, gt=0),
     room_id: int | None = Query(default=None, gt=0),
     booking_date: date | None = Query(default=None, alias="date"),
     booking_status: Literal[
@@ -44,6 +46,7 @@ def list_all_bookings(
     rows, total = BookingService(settings).list_for_admin(
         db,
         campus_code=campus_code,
+        booking_id=booking_id,
         room_id=room_id,
         booking_date=booking_date,
         status=booking_status,
@@ -123,4 +126,30 @@ def cancel_booking_as_staff(
         cancelled_at=booking.updated_at,
         handled_by_user_id=user.user_id,
         reason=payload.reason,
+    )
+
+
+@router.post(
+    "/{booking_id}/complete",
+    response_model=AdminBookingCompleteRead,
+    summary="Complete a checked-in booking early as staff",
+)
+def complete_booking_as_staff(
+    booking_id: int = Path(gt=0),
+    user: User = Depends(require_roles("librarian")),
+    db: Session = Depends(get_db),
+) -> AdminBookingCompleteRead:
+    try:
+        booking = BookingService(settings).complete_by_staff(
+            db,
+            booking_id=booking_id,
+            actor_id=user.user_id,
+        )
+    except BookingError as error:
+        raise api_error(error.status_code, error.code, error.message) from None
+    return AdminBookingCompleteRead(
+        booking_id=booking.booking_id,
+        status="completed",
+        completed_at=booking.updated_at,
+        handled_by_user_id=user.user_id,
     )

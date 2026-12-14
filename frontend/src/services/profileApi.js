@@ -5,7 +5,7 @@ export async function updateProfile(profile) {
   if (!isMockEnabled())
     return requestApi("auth/me", { method: "PATCH", body: profile });
   const user = { ...(await getCurrentUser()), ...profile };
-  sessionStorage.setItem("seatsense_mock_user", JSON.stringify(user));
+  localStorage.setItem("seatsense_mock_user", JSON.stringify(user));
   return user;
 }
 
@@ -14,7 +14,7 @@ export async function getPreferences({ signal } = {}) {
   const user = await getCurrentUser();
   return (
     JSON.parse(
-      sessionStorage.getItem(`seatsense_mock_preferences_${user.id}`) || "null",
+      localStorage.getItem(`seatsense_mock_preferences_${user.id}`) || "null",
     ) || { reminder: true, release: true }
   );
 }
@@ -26,7 +26,7 @@ export async function updatePreferences(preferences) {
       body: preferences,
     });
   const user = await getCurrentUser();
-  sessionStorage.setItem(
+  localStorage.setItem(
     `seatsense_mock_preferences_${user.id}`,
     JSON.stringify(preferences),
   );

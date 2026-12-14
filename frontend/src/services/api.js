@@ -44,6 +44,14 @@ export function getDashboardSummary({ signal, campus } = {}) {
   return requestApi(`dashboard/summary${query}`, { signal });
 }
 
+export function getNotifications({ signal } = {}) {
+  return requestApi("notifications", { signal });
+}
+
+export function markNotificationRead(id) {
+  return requestApi(`notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(
   /\/$/,
   "",
@@ -67,6 +75,10 @@ const API_ERROR_MESSAGES = {
   checkin_window_not_open: "Chưa đến thời gian check-in.",
   checkin_window_closed: "Đã hết thời gian check-in.",
   invalid_qr_token: "Mã QR không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
+  invalid_manual_code: "Mã dự phòng không đúng hoặc đã hết hạn.",
+  manual_code_expired: "Mã dự phòng 5 ký tự đã hết hạn. Hãy tạo mã mới.",
+  manual_code_locked: "Đã nhập sai quá số lần cho phép. Vui lòng đợi 5 phút.",
+  checkin_token_not_available: "Vui lòng tải lại mã QR rồi thử tạo mã dự phòng.",
   checkin_token_expired: "Mã check-in đã hết hạn.",
   checkin_already_used: "Mã check-in đã được sử dụng.",
 };
@@ -81,15 +93,22 @@ export class ApiError extends Error {
 }
 
 export function getAccessToken() {
-  return globalThis.sessionStorage?.getItem(AUTH_TOKEN_KEY) ?? null;
+  const sharedToken = globalThis.localStorage?.getItem(AUTH_TOKEN_KEY);
+  if (sharedToken) return sharedToken;
+  const legacyToken = globalThis.sessionStorage?.getItem(AUTH_TOKEN_KEY);
+  if (legacyToken) {
+    globalThis.localStorage?.setItem(AUTH_TOKEN_KEY, legacyToken);
+    globalThis.sessionStorage?.removeItem(AUTH_TOKEN_KEY);
+  }
+  return legacyToken ?? null;
 }
 
 export function saveAccessToken(token) {
-  globalThis.sessionStorage?.setItem(AUTH_TOKEN_KEY, token);
+  globalThis.localStorage?.setItem(AUTH_TOKEN_KEY, token);
 }
 
 export function clearAccessToken() {
-  globalThis.sessionStorage?.removeItem(AUTH_TOKEN_KEY);
+  globalThis.localStorage?.removeItem(AUTH_TOKEN_KEY);
 }
 
 /**
@@ -151,6 +170,9 @@ export async function requestApi(
     // A rejected check-in code does not invalidate the staff login session.
     const isCheckInCodeError = [
       "invalid_qr_token",
+      "invalid_manual_code",
+      "manual_code_expired",
+      "manual_code_locked",
       "checkin_token_expired",
       "checkin_already_used",
     ].includes(code);
@@ -222,12 +244,12 @@ export function getCurrentUser({ signal } = {}) {
 
   if (mockEnabled) {
     try {
-      const savedProfile = globalThis.sessionStorage?.getItem(
+      const savedProfile = globalThis.localStorage?.getItem(
         "seatsense_mock_user",
       );
       if (savedProfile) return Promise.resolve(JSON.parse(savedProfile));
     } catch {
-      globalThis.sessionStorage?.removeItem("seatsense_mock_user");
+      globalThis.localStorage?.removeItem("seatsense_mock_user");
     }
     return Promise.resolve({
       id: 1,
@@ -291,9 +313,10 @@ export function getTopicRooms(campusCode, { signal } = {}) {
   );
 }
 
-export function getAdminBookings({ campusCode, roomId, date, status, limit = 20, offset = 0, signal } = {}) {
+export function getAdminBookings({ campusCode, bookingId, roomId, date, status, limit = 20, offset = 0, signal } = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (campusCode) params.set("campus_code", campusCode);
+  if (bookingId) params.set("booking_id", String(bookingId));
   if (roomId) params.set("room_id", String(roomId));
   if (date) params.set("date", date);
   if (status) params.set("status", status);
@@ -373,8 +396,18 @@ export function cancelBooking(bookingId) {
   return requestApi(`bookings/${bookingId}`, { method: "DELETE" });
 }
 
+export function returnBookingEarly(bookingId) {
+  return requestApi(`bookings/${bookingId}/return`, { method: "POST" });
+}
+
 export function createCheckInToken(bookingId) {
   return requestApi(`bookings/${bookingId}/check-in-token`, {
+    method: "POST",
+  });
+}
+
+export function createCheckInFallbackCode(bookingId) {
+  return requestApi(`bookings/${bookingId}/check-in-code`, {
     method: "POST",
   });
 }
@@ -386,10 +419,23 @@ export function checkIn({ bookingId, qrToken }) {
   });
 }
 
-export function librarianCheckIn({ bookingId, manualCode }) {
+export function librarianCheckIn({ bookingId, manualCode, actualParticipantCount, method }) {
+  const body = { booking_id: bookingId, manual_code: manualCode };
+  if (actualParticipantCount !== undefined && actualParticipantCount !== null) {
+    body.actual_participant_count = actualParticipantCount;
+  }
+  if (method) {
+    body.method = method;
+  }
   return requestApi("check-in/librarian", {
     method: "POST",
-    body: { booking_id: bookingId, manual_code: manualCode },
+    body,
+  });
+}
+
+export function completeAdminBooking(bookingId) {
+  return requestApi(`admin/bookings/${bookingId}/complete`, {
+    method: "POST",
   });
 }
 

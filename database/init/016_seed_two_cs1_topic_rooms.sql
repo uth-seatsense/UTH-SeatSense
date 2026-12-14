@@ -26,22 +26,22 @@ SET name = U&'Ph\00F2ng chuy\00EAn \0111\1EC1 1',
 WHERE code = 'PCD1';
 
 INSERT INTO rooms (
-    code, name, room_type, building, capacity,
+    code, name, room_type, building, capacity, capacity_confirmed,
     is_active, location, status, campus_id
 )
 SELECT
-    'PCD1', U&'Ph\00F2ng chuy\00EAn \0111\1EC1 1', 'topic_room', 'CS1', 12,
+    'PCD1', U&'Ph\00F2ng chuy\00EAn \0111\1EC1 1', 'topic_room', 'CS1', 12, TRUE,
     TRUE, U&'T\1EA7ng 2, Khu A', 'active', campus.campus_id
 FROM campuses AS campus
 WHERE campus.code = 'CS1'
   AND NOT EXISTS (SELECT 1 FROM rooms WHERE code = 'PCD1');
 
 INSERT INTO rooms (
-    code, name, room_type, building, capacity,
+    code, name, room_type, building, capacity, capacity_confirmed,
     is_active, location, status, campus_id
 )
 SELECT
-    'PCD2', U&'Ph\00F2ng chuy\00EAn \0111\1EC1 2', 'topic_room', 'CS1', 10,
+    'PCD2', U&'Ph\00F2ng chuy\00EAn \0111\1EC1 2', 'topic_room', 'CS1', 10, TRUE,
     TRUE, U&'T\1EA7ng 2, Khu A', 'active', campus.campus_id
 FROM campuses AS campus
 WHERE campus.code = 'CS1'
@@ -50,6 +50,7 @@ SET name = EXCLUDED.name,
     room_type = EXCLUDED.room_type,
     building = EXCLUDED.building,
     capacity = EXCLUDED.capacity,
+    capacity_confirmed = TRUE,
     is_active = TRUE,
     location = EXCLUDED.location,
     status = 'active',
@@ -61,6 +62,7 @@ SET name = U&'Ph\00F2ng chuy\00EAn \0111\1EC1 1',
     is_active = TRUE,
     status = 'active',
     capacity = 12,
+    capacity_confirmed = TRUE,
     building = 'CS1',
     location = U&'T\1EA7ng 2, Khu A',
     campus_id = (SELECT campus_id FROM campuses WHERE code = 'CS1')

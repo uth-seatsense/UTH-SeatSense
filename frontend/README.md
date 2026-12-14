@@ -72,6 +72,9 @@ gọi chung Backend API với Android. Các trang phòng, booking và check-in y
 đăng nhập; token Bearer chỉ lưu trong `sessionStorage` của tab hiện tại.
 QR được tạo trong trình duyệt; quét camera dùng `BarcodeDetector` khi trình
 duyệt hỗ trợ, nếu không có thể dán nội dung QR SeatSense.
+Trong khung giờ check-in, sinh viên có thể tạo mã dự phòng 5 ký tự khi camera
+không quét được; mã chỉ có hiệu lực tối đa 5 phút. Thủ thư đối chiếu mã phòng
+và ID lượt đặt rồi nhập mã dự phòng trên trang check-in thủ thư.
 
 Quy ước khi bổ sung: component React viết PascalCase (ví dụ `RoomCard.jsx`);
 custom hook bắt đầu bằng `use` (ví dụ `useOccupancy.js`). Component dùng chung

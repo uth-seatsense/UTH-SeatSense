@@ -4,14 +4,15 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.db.session import get_session_factory
 from app.models.booking import Booking
-from app.models.check_in import CheckIn
-from app.services.booking_service import _utc
+from app.models.audit_log import AuditLog
+from app.models.notification import Notification
+from app.services.booking_service import CHECKIN_GRACE_MINUTES, _checkin_deadline, _utc, mark_booking_no_show
 
 logger = logging.getLogger(__name__)
 
@@ -23,12 +24,12 @@ class NoShowConfig:
 
     @classmethod
     def from_environment(cls, settings: Settings) -> "NoShowConfig":
-        timeout = int(os.getenv("NOSHOW_TIMEOUT_MINUTES", str(settings.checkin_grace_minutes)))
+        timeout = int(os.getenv("NOSHOW_TIMEOUT_MINUTES", str(CHECKIN_GRACE_MINUTES)))
         interval = int(os.getenv("NOSHOW_SCAN_INTERVAL_SECONDS", "30"))
         if not 1 <= timeout <= 60:
             raise ValueError("NOSHOW_TIMEOUT_MINUTES must be between 1 and 60")
-        if timeout != settings.checkin_grace_minutes:
-            raise ValueError("NOSHOW_TIMEOUT_MINUTES must equal CHECKIN_GRACE_MINUTES")
+        if timeout != CHECKIN_GRACE_MINUTES:
+            raise ValueError("NOSHOW_TIMEOUT_MINUTES must be 15")
         if not 30 <= interval <= 60:
             raise ValueError("NOSHOW_SCAN_INTERVAL_SECONDS must be between 30 and 60")
         return cls(timeout_minutes=timeout, scan_seconds=interval)
@@ -41,26 +42,15 @@ def mark_no_shows(
     if not 1 <= timeout_minutes <= 60:
         raise ValueError("timeout_minutes must be between 1 and 60")
     current_time = _utc(now or datetime.now(timezone.utc))
-    successful_checkin = exists(
-        select(CheckIn.checkin_id).where(
-            CheckIn.booking_id == Booking.booking_id,
-            CheckIn.status == "success",
-        )
-    )
-    # PostgreSQL rechecks this predicate after waiting on a concurrent row update.
-    statement = (
-        update(Booking)
-        .where(
-            Booking.status == "booked",
-            Booking.checkin_at.is_(None),
-            ~successful_checkin,
-            Booking.start_time <= current_time - timedelta(minutes=timeout_minutes),
-        )
-        .values(status="no_show", no_show_at=current_time, updated_at=current_time)
-        .returning(Booking.booking_id)
-        .execution_options(synchronize_session=False)
-    )
-    return list(db.scalars(statement))
+    due = db.scalars(select(Booking).where(Booking.status == "booked").with_for_update()).all()
+    ids = []
+    for booking in due:
+        deadline = _checkin_deadline(booking, Settings(checkin_grace_minutes=CHECKIN_GRACE_MINUTES))
+        if current_time >= deadline:
+            mark_booking_no_show(db, booking, current_time,
+                Settings(checkin_grace_minutes=CHECKIN_GRACE_MINUTES))
+            ids.append(booking.booking_id)
+    return ids
 
 
 def sweep_no_shows(config: NoShowConfig, *, now: datetime | None = None) -> list[int]:
@@ -70,12 +60,26 @@ def sweep_no_shows(config: NoShowConfig, *, now: datetime | None = None) -> list
             booking_ids = mark_no_shows(
                 db, timeout_minutes=config.timeout_minutes, now=current_time
             )
-            db.execute(
-                update(Booking).where(
-                    Booking.status == "checked_in",
-                    Booking.end_time <= current_time,
-                ).values(status="completed", updated_at=current_time)
-            )
+            completed = db.scalars(select(Booking).where(
+                Booking.status == "checked_in", Booking.end_time <= current_time
+            ).with_for_update()).all()
+            for booking in completed:
+                booking.status = "completed"
+                booking.updated_at = current_time
+                db.add(AuditLog(actor_id=None, action="auto_complete", entity_type="booking",
+                    entity_id=booking.booking_id,
+                    changes={"status": {"old": "checked_in", "new": "completed"}},
+                    created_at=current_time))
+                db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id,
+                    notification_type="auto_complete", title="Ca đặt đã kết thúc",
+                    message="Ca sử dụng phòng của bạn đã tự động kết thúc.", created_at=current_time))
+            reminders = db.scalars(select(Booking).where(Booking.status == "booked", Booking.reminder_sent.is_(False),
+                Booking.checkin_deadline.is_not(None), Booking.checkin_deadline <= current_time + timedelta(minutes=5),
+                Booking.checkin_deadline > current_time).with_for_update()).all()
+            for booking in reminders:
+                booking.reminder_sent = True
+                db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id, notification_type="checkin_reminder",
+                    title="Sắp hết hạn check-in", message="Vui lòng check-in trước hạn để không mất lượt đặt.", created_at=current_time))
     for booking_id in booking_ids:
         logger.info(
             "booking_no_show booking_id=%s processed_at=%s",

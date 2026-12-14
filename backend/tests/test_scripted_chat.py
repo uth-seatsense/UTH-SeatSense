@@ -36,10 +36,10 @@ def add_booking(chat, start="2030-01-02T09:00:00+07:00", end="2030-01-02T11:00:0
         ))
 
 
-def test_scripted_is_default():
+def test_llm_is_default():
     from app.core.config import Settings
 
-    assert Settings(_env_file=None).chat_mode == "scripted"
+    assert Settings(_env_file=None).chat_mode == "llm"
 
 
 def test_rooms_use_live_database_without_key(scripted):

@@ -4,6 +4,7 @@ import {
   cancelBooking,
   checkIn,
   createBooking,
+  createCheckInFallbackCode,
   createCheckInToken,
   getBookings,
   getCurrentUser,
@@ -32,7 +33,12 @@ function response(status, payload) {
 }
 
 describe("shared Backend API", () => {
-  it.each(["invalid_qr_token", "checkin_token_expired"])(
+  it.each([
+    "invalid_qr_token",
+    "invalid_manual_code",
+    "manual_code_expired",
+    "checkin_token_expired",
+  ])(
     "does not expire the staff session for %s",
     async (code) => {
       const dispatch = vi.fn();
@@ -151,11 +157,12 @@ describe("shared Backend API", () => {
     });
     await cancelBooking(7);
     await createCheckInToken(7);
+    await createCheckInFallbackCode(7);
     await checkIn({ bookingId: 7, qrToken: "secret" });
     await logout();
 
     const calls = fetchMock.mock.calls;
-    expect(calls).toHaveLength(9);
+    expect(calls).toHaveLength(10);
     expect(
       calls.every(
         ([, options]) =>
@@ -170,6 +177,7 @@ describe("shared Backend API", () => {
       "/api/v1/bookings",
       "/api/v1/bookings/7",
       "/api/v1/bookings/7/check-in-token",
+      "/api/v1/bookings/7/check-in-code",
       "/api/v1/check-in",
       "/api/v1/auth/logout",
     ]);

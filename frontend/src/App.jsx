@@ -25,9 +25,9 @@ import { isStaffRole } from "./auth/roles.ts";
 import ChatWidget from "./components/ChatWidget.tsx";
 
 const navigation = [
-  ["/dashboard", "T\u1ed5ng quan"],
-  ["/booking", "\u0110\u1eb7t ph\u00f2ng"],
-  ["/my-bookings", "L\u1ecbch \u0111\u1eb7t c\u1ee7a t\u00f4i"],
+  ["/dashboard", "Tổng quan"],
+  ["/booking", "Đặt phòng"],
+  ["/my-bookings", "Lịch đặt của tôi"],
 ];
 
 export default function App() {
@@ -60,7 +60,7 @@ function Application() {
               {label}
             </NavLink>
           ))}
-          {isStaff && <NavLink to="/librarian/bookings">Qu\u1ea3n l\u00fd ph\u00f2ng \u0111\u01b0\u1ee3c \u0111\u1eb7t</NavLink>}
+          {isStaff && <NavLink to="/librarian/bookings">Quản lý phòng được đặt</NavLink>}
           {isStaff && <NavLink to="/librarian/checkin">Check-in thủ công</NavLink>}
         </div>
         {path === "/login" && (

@@ -81,6 +81,7 @@ class RoomOccupancyStatus(OccupancyStatusFields):
     room_id: int
     room_code: str
     room_name: str
+    room_type: str | None = None
     campus_code: str | None = None
     campus_name: str | None = None
     capacity: int
@@ -90,6 +91,9 @@ class RoomOccupancyStatus(OccupancyStatusFields):
     over_capacity: bool | None
     updated_at: datetime | None
     occupancy_status: RoomDataStatus
+    count_source: Literal["cv", "booking"] | None = None
+    booking_status: Literal["available", "awaiting_checkin", "in_use"] | None = None
+    active_booking_ends_at: AwareDatetime | None = None
 
 
 class RoomOccupancyStatusResponse(BaseModel):
@@ -279,7 +283,9 @@ def get_room_occupancy_status(
         rooms=rooms,
         total_rooms=len(rooms),
         web_logged_in_count=_web_logged_in_count(db),
-        total_people_in_rooms=sum(counts) if rooms and len(counts) == len(rooms) else None,
+        # Preserve a numeric campus total when some configured rooms have no
+        # confirmed capacity/camera yet; only include rooms with an observed count.
+        total_people_in_rooms=sum(counts) if rooms else None,
         updated_at=max(
             (room.updated_at for room in rooms if room.updated_at is not None),
             default=None,

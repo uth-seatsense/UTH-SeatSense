@@ -137,7 +137,7 @@ describe("LoginPage OTP flow", () => {
       fireEvent.submit(getFormFor(/OTP/));
     });
 
-    expect(screen.getByRole("alert").textContent).toContain("M\u00e3 OTP kh\u00f4ng \u0111\u00fang");
+    expect(screen.getByRole("alert").textContent).toContain("Mã OTP không đúng");
   });
 
   it("shows an expired-code message when the OTP has expired", async () => {
@@ -150,7 +150,7 @@ describe("LoginPage OTP flow", () => {
       fireEvent.submit(getFormFor(/OTP/));
     });
 
-    expect(screen.getByRole("alert").textContent).toContain("M\u00e3 OTP \u0111\u00e3 h\u1ebft h\u1ea1n");
+    expect(screen.getByRole("alert").textContent).toContain("Mã OTP đã hết hạn");
     expect(mocks.login).not.toHaveBeenCalled();
   });
 
@@ -168,8 +168,8 @@ describe("LoginPage OTP flow", () => {
     });
 
     const message = screen.getByRole("alert").textContent ?? "";
-    expect(message).toContain("M\u00e3 OTP kh\u00f4ng \u0111\u00fang");
-    expect(message).not.toContain("M\u00e3 OTP \u0111\u00e3 h\u1ebft h\u1ea1n");
+    expect(message).toContain("Mã OTP không đúng");
+    expect(message).not.toContain("Mã OTP đã hết hạn");
   });
 
   it("starts a 60-second cooldown and requests another code after it ends", async () => {

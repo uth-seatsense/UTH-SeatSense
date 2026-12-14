@@ -53,6 +53,22 @@
   color: var(--muted);
   cursor: pointer;
 }
+
+.uth-topbar-bell { position: relative; }
+.uth-topbar-unread {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.3rem;
+  min-width: 1.1rem;
+  padding: 0.08rem 0.22rem;
+  border-radius: 999px;
+  background: #c62828;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
 .uth-topbar-bell:hover,
 .uth-topbar-bell[aria-expanded="true"],
 .uth-topbar-logout:hover {
