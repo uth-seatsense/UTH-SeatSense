@@ -111,7 +111,6 @@
 .reports-data-note > .material-symbols-outlined, .reports-empty .material-symbols-outlined { color: var(--primary); }
 .reports-state { display: grid; justify-items: center; gap: 16px; padding: 48px !important; text-align: center; color: var(--staff-muted); line-height: 1.7; }
 .reports-state p { margin: 0; }
-.reports-print-note { color: var(--staff-muted); font-size: 12px; line-height: 1.7; }
 @media (max-width: 1200px) {
   .reports-heading { flex-direction: column; }
   .reports-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

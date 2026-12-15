@@ -198,6 +198,19 @@ def test_empty_batch_and_malformed_json_are_rejected(client: TestClient) -> None
     assert malformed.json()["error"]["code"] == "malformed_json"
 
 
+def test_local_video_ignores_newer_webcam(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "app_env", "development")
+    video = cv_record(source_type="video", camera_id="clip")
+    webcam = cv_record(frame_index=101, in_count=1, estimated_occupancy=0)
+    response = client.post("/api/v1/cv/count-records", json={"records": [video, webcam]})
+    assert response.status_code == 200
+    latest = client.get("/api/v1/occupancy/rooms/14/latest")
+    assert latest.status_code == 200
+    assert latest.json()["source_type"] == "video"
+    assert latest.json()["camera_id"] == "clip"
+    assert latest.json()["estimated_occupancy"] == 3
+
+
 def test_latest_live_occupancy_filters_webcam_and_preserves_zero(
     client: TestClient,
 ) -> None:

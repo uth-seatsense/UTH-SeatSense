@@ -8,7 +8,7 @@ class LineConfig:
     start: tuple[float, float]
     end: tuple[float, float]
     in_direction: str = "negative-to-positive"
-    deadband: float = 0.01
+    deadband: float = 0.025
     max_gap_ms: float = 1000
     cooldown_ms: float = 500
 
@@ -23,6 +23,18 @@ class LineConfig:
             raise ValueError("Invalid line timing or deadband")
 
 
+@dataclass
+class _Track:
+    last_seen: float
+    side: int = 0
+    anchor: tuple[float, float] | None = None
+    origin_confirmed: bool = False
+    reach: float = 0
+    frames: int = 0
+    crosses_segment: bool = False
+    last_event: float = -math.inf
+
+
 class LineCounter:
     def __init__(self, config):
         self.config = config
@@ -32,36 +44,64 @@ class LineCounter:
 
     def update(self, detections, width, height, timestamp_ms):
         cfg = self.config
-        self.states = {key: value for key, value in self.states.items() if timestamp_ms - value[2] <= cfg.max_gap_ms}
+        self.states = {k: s for k, s in self.states.items() if timestamp_ms - s.last_seen <= cfg.max_gap_ms}
         ax, ay = cfg.start
         dx, dy = cfg.end[0] - ax, cfg.end[1] - ay
         length = math.hypot(dx, dy)
         events = []
+        seen = set()
         for detection in detections:
             identity = detection["track_id"]
-            if identity is None:
+            if identity is None or identity in seen:
                 continue
+            seen.add(identity)
             x1, _, x2, y2 = detection["bbox_xyxy"]
             point = ((x1 + x2) / (2 * width), y2 / height)
             distance = (dx * (point[1] - ay) - dy * (point[0] - ax)) / length
-            previous = self.states.get(identity)
-            if abs(distance) <= cfg.deadband:
-                if previous:
-                    self.states[identity] = (previous[0], previous[1], timestamp_ms, previous[3])
+            track = self.states.setdefault(identity, _Track(timestamp_ms))
+            track.last_seen = timestamp_ms
+            gap = abs(distance)
+            if gap <= cfg.deadband:
+                # A new track can enter the buffer on its second frame.
+                if track.side and not track.frames:
+                    track.origin_confirmed = True
+                track.frames = 0
                 continue
             side = 1 if distance > 0 else -1
-            last_event = previous[3] if previous else -math.inf
-            if previous and previous[0] != side:
-                old = previous[1]
+            if not track.side or side == track.side:
+                track.origin_confirmed = bool(track.side)
+                track.side = side
+                track.reach = max(track.reach, gap)
+                track.anchor = point
+                track.frames = 0
+                continue
+            track.frames += 1
+            # Check the first crossing, not the position several frames later.
+            if track.frames == 1 and track.anchor is not None:
+                old = track.anchor
                 old_distance = dx * (old[1] - ay) - dy * (old[0] - ax)
                 ratio = old_distance / (old_distance - distance * length)
                 crossing = (old[0] + ratio * (point[0] - old[0]), old[1] + ratio * (point[1] - old[1]))
                 projection = ((crossing[0] - ax) * dx + (crossing[1] - ay) * dy) / (length * length)
-                if 0 <= projection <= 1 and timestamp_ms - last_event >= cfg.cooldown_ms:
-                    is_in = (side == 1) == (cfg.in_direction == "negative-to-positive")
-                    self.in_count += int(is_in)
-                    self.out_count += int(not is_in)
-                    events.append({"track_id": identity, "direction": "IN" if is_in else "OUT", "confidence": detection["confidence"]})
-                    last_event = timestamp_ms
-            self.states[identity] = (side, point, timestamp_ms, last_event)
+                track.crosses_segment = 0 <= projection <= 1
+            if track.frames < 3:
+                continue
+            # A brief reversal must not re-arm the counter on the wrong side.
+            if timestamp_ms - track.last_event < cfg.cooldown_ms:
+                continue
+            if track.origin_confirmed and track.reach + gap < 3 * cfg.deadband:
+                continue
+            if track.origin_confirmed and track.crosses_segment:
+                is_in = (side == 1) == (cfg.in_direction == "negative-to-positive")
+                self.in_count += int(is_in)
+                self.out_count += int(not is_in)
+                events.append({"track_id": identity, "direction": "IN" if is_in else "OUT", "confidence": detection["confidence"]})
+                track.last_event = timestamp_ms
+            track.side, track.anchor, track.frames = side, point, 0
+            track.reach, track.origin_confirmed = gap, True
+        for identity, track in self.states.items():
+            if identity not in seen:
+                track.frames = 0
+                if not track.origin_confirmed:
+                    track.side, track.anchor, track.reach = 0, None, 0
         return events
