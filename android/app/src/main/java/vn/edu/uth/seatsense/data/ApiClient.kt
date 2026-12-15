@@ -62,6 +62,7 @@ data class Room(
     val building: String? = null,
     val location: String? = null,
     val isActive: Boolean = true,
+    val capacityConfirmed: Boolean = true,
 )
 
 data class RoomOccupancy(
@@ -109,6 +110,34 @@ data class RoomOccupancyStatusItem(
     val crowdLevel: String? = null,
     val recordedAt: String? = null,
     val dataStatus: String? = occupancyStatus,
+    val roomType: String? = null,
+    val countSource: String? = null,
+    val bookingStatus: String? = null,
+    val activeBookingEndsAt: String? = null,
+)
+
+data class RoomOccupancyHistoryPoint(
+    val id: Int,
+    val currentCount: Int,
+    val availableSeats: Int?,
+    val recordedAt: String,
+    val source: String,
+    val deviceStatus: String?,
+    val occupancyLevel: String? = null,
+    val densityRatio: Double? = null,
+)
+
+data class RoomOccupancyHistory(
+    val roomId: Int,
+    val roomCode: String,
+    val startTime: String,
+    val endTime: String,
+    val records: List<RoomOccupancyHistoryPoint>,
+    val limit: Int,
+    val offset: Int,
+    val total: Int,
+    val averageCount: Double? = null,
+    val averageDensityRatio: Double? = null,
 )
 
 data class RoomOccupancyStatusOverview(
@@ -117,6 +146,21 @@ data class RoomOccupancyStatusOverview(
     val webLoggedInCount: Int,
     val totalPeopleInRooms: Int?,
     val updatedAt: String?,
+)
+
+data class LibraryNotification(
+    val id: Int,
+    val bookingId: Int? = null,
+    val type: String,
+    val title: String,
+    val message: String,
+    val createdAt: String,
+    val readAt: String? = null,
+)
+
+data class NotificationListResult(
+    val items: List<LibraryNotification>,
+    val unreadCount: Int,
 )
 
 data class Booking(
@@ -131,7 +175,10 @@ data class Booking(
     val campusCode: String? = null,
     val building: String? = null,
     val location: String? = null,
+    val bookingKind: String = "first",
+    val checkinOpenAt: String? = null,
     val checkinAt: String? = null,
+    val checkinDeadline: String? = null,
     val noShowAt: String? = null,
     val studentCode: String? = null,
     val purpose: String? = null,
@@ -148,6 +195,14 @@ data class CheckInToken(
     val token: String,
     val expiresAt: String,
     val validFrom: String = "",
+    val fallbackCode: String? = null,
+    val fallbackCodeExpiresAt: String? = null,
+)
+
+data class CheckInFallbackCode(
+    val bookingId: Int,
+    val fallbackCode: String,
+    val expiresAt: String,
 )
 
 data class ChatHistoryItem(
@@ -161,6 +216,11 @@ data class ChatSuggestedAction(
     val url: String,
     val roomId: Int? = null,
     val date: String? = null,
+    val startTime: String? = null,
+    val durationMinutes: Int? = null,
+    val participantCount: Int? = null,
+    val purpose: String? = null,
+    val availableShifts: List<String> = emptyList(),
 )
 
 data class ChatRoomLink(
@@ -194,6 +254,8 @@ class ApiFailure(
         val NON_SESSION_401_CODES = setOf(
             "invalid_qr_token",
             "checkin_token_expired",
+            "invalid_manual_code",
+            "manual_code_expired",
             "invalid_otp",
         )
     }
@@ -242,8 +304,8 @@ class ApiClient(
 ) {
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     @Volatile
@@ -442,6 +504,10 @@ class ApiClient(
                     ?: item.optionalString("density_level"),
                 recordedAt = item.optionalString("recorded_at"),
                 dataStatus = resolvedStatus,
+                roomType = item.optionalString("room_type"),
+                countSource = item.optionalString("count_source"),
+                bookingStatus = item.optionalString("booking_status"),
+                activeBookingEndsAt = item.optionalString("active_booking_ends_at"),
             )
         }
         return RoomOccupancyStatusOverview(
@@ -488,6 +554,48 @@ class ApiClient(
             dataStatus = resolvedStatus,
             sourceType = body.optionalString("source_type"),
             occupancyUnderflow = body.optionalBoolean("occupancy_underflow"),
+        )
+    }
+
+    suspend fun roomOccupancyHistory(
+        roomId: Int,
+        startTime: String,
+        endTime: String,
+        interval: Int = 15,
+        limit: Int = 100,
+        offset: Int = 0,
+    ): RoomOccupancyHistory {
+        val encodedStart = URLEncoder.encode(startTime, Charsets.UTF_8.name())
+        val encodedEnd = URLEncoder.encode(endTime, Charsets.UTF_8.name())
+        val body = request(
+            "GET",
+            "rooms/$roomId/occupancy-history?start_time=$encodedStart&end_time=$encodedEnd&interval=$interval&limit=$limit&offset=$offset",
+        )
+        val items = body.optJSONArray("records") ?: JSONArray()
+        val records = (0 until items.length()).map { index ->
+            val item = items.getJSONObject(index)
+            RoomOccupancyHistoryPoint(
+                id = item.getInt("id"),
+                currentCount = item.getInt("current_count"),
+                availableSeats = item.optionalInt("available_seats"),
+                recordedAt = item.getString("recorded_at"),
+                source = item.getString("source"),
+                deviceStatus = item.optionalString("device_status"),
+                occupancyLevel = item.optionalString("occupancy_level"),
+                densityRatio = item.optionalDouble("density_ratio"),
+            )
+        }
+        return RoomOccupancyHistory(
+            roomId = body.getInt("room_id"),
+            roomCode = body.getString("room_code"),
+            startTime = body.getString("start_time"),
+            endTime = body.getString("end_time"),
+            records = records,
+            limit = body.optInt("limit", limit),
+            offset = body.optInt("offset", offset),
+            total = body.optInt("total", records.size),
+            averageCount = body.optionalDouble("average_count"),
+            averageDensityRatio = body.optionalDouble("average_density_ratio"),
         )
     }
 
@@ -572,6 +680,27 @@ class ApiClient(
         request("DELETE", "bookings/$bookingId")
     }
 
+    suspend fun returnBookingEarly(bookingId: Int): Booking {
+        val body = request("POST", "bookings/$bookingId/return")
+        return parseBooking(body)
+    }
+
+    suspend fun notifications(): NotificationListResult {
+        val body = request("GET", "notifications")
+        val itemsArray = body.optJSONArray("items") ?: JSONArray()
+        val items = (0 until itemsArray.length()).map { index ->
+            parseNotification(itemsArray.getJSONObject(index))
+        }
+        return NotificationListResult(
+            items = items,
+            unreadCount = body.optInt("unread_count", items.count { it.readAt == null }),
+        )
+    }
+
+    suspend fun markNotificationRead(notificationId: Int): LibraryNotification {
+        return parseNotification(request("POST", "notifications/$notificationId/read"))
+    }
+
     suspend fun createCheckInToken(bookingId: Int): CheckInToken {
         val body = request("POST", "bookings/$bookingId/check-in-token")
         return CheckInToken(
@@ -579,6 +708,17 @@ class ApiClient(
             token = body.getString("qr_token"),
             expiresAt = body.getString("expires_at"),
             validFrom = body.optString("valid_from", ""),
+            fallbackCode = body.optionalString("fallback_code"),
+            fallbackCodeExpiresAt = body.optionalString("fallback_code_expires_at"),
+        )
+    }
+
+    suspend fun createCheckInFallbackCode(bookingId: Int): CheckInFallbackCode {
+        val body = request("POST", "bookings/$bookingId/check-in-code")
+        return CheckInFallbackCode(
+            bookingId = body.getInt("booking_id"),
+            fallbackCode = body.getString("fallback_code"),
+            expiresAt = body.getString("expires_at"),
         )
     }
 
@@ -739,10 +879,10 @@ class ApiClient(
         val issue = first.optionalString("issue") ?: first.optionalString("msg").orEmpty()
         val normalizedField = rawField.substringAfterLast('.').lowercase()
         return when (normalizedField) {
-            "participant_count" -> if (issue.contains("7")) {
-                "Số lượng thành viên tối thiểu là 7 sinh viên."
-            } else {
-                "Số lượng thành viên chưa hợp lệ (tối thiểu 7, tối đa theo sức chứa phòng)."
+            "participant_count" -> when {
+                issue.contains("6") -> "Số lượng thành viên tối thiểu là 6 sinh viên."
+                issue.contains("7") -> "Số lượng thành viên tối thiểu là 7 sinh viên."
+                else -> "Số lượng thành viên chưa hợp lệ (tối thiểu 6, tối đa theo sức chứa phòng)."
             }
             "student_code" -> "Mã số sinh viên chỉ được gồm chữ số."
             "email" -> "Địa chỉ email không hợp lệ."
@@ -774,12 +914,25 @@ class ApiClient(
                 val type = item.optionalString("type") ?: return@mapNotNull null
                 val label = item.optionalString("label") ?: return@mapNotNull null
                 val url = item.optString("url", "")
+                val shiftsArray = item.optJSONArray("available_shifts")
+                val availableShifts = if (shiftsArray != null) {
+                    (0 until shiftsArray.length()).mapNotNull { idx ->
+                        shiftsArray.optString(idx, "").trim().takeIf(String::isNotEmpty)
+                    }
+                } else {
+                    emptyList()
+                }
                 ChatSuggestedAction(
                     type = type,
                     label = label,
                     url = url,
                     roomId = item.optionalInt("room_id"),
                     date = item.optionalString("date"),
+                    startTime = item.optionalString("start_time"),
+                    durationMinutes = item.optionalInt("duration_minutes"),
+                    participantCount = item.optionalInt("participant_count"),
+                    purpose = item.optionalString("purpose"),
+                    availableShifts = availableShifts,
                 )
             }
         } else {
@@ -846,6 +999,17 @@ class ApiClient(
         building = item.optionalString("building"),
         location = item.optionalString("location"),
         isActive = item.optBoolean("is_active", true),
+        capacityConfirmed = item.optBoolean("capacity_confirmed", true),
+    )
+
+    private fun parseNotification(item: JSONObject): LibraryNotification = LibraryNotification(
+        id = item.getInt("id"),
+        bookingId = item.optionalInt("booking_id"),
+        type = item.optString("type", "info"),
+        title = item.getString("title"),
+        message = item.getString("message"),
+        createdAt = item.getString("created_at"),
+        readAt = item.optionalString("read_at"),
     )
 
     private fun parseBooking(item: JSONObject): Booking {
@@ -862,7 +1026,10 @@ class ApiClient(
             campusCode = room.optionalString("campus_code"),
             building = room.optionalString("building"),
             location = room.optionalString("location"),
+            bookingKind = item.optString("booking_kind", "first"),
+            checkinOpenAt = item.optionalString("checkin_open_at"),
             checkinAt = item.optionalString("checkin_at"),
+            checkinDeadline = item.optionalString("checkin_deadline"),
             noShowAt = item.optionalString("no_show_at"),
             studentCode = item.optionalString("student_code"),
             purpose = item.optionalString("purpose"),
@@ -904,24 +1071,32 @@ class ApiClient(
             "booking_conflict" to "Phòng đã có lượt đặt trùng thời gian này.",
             "daily_limit_exceeded" to "Bạn đã đạt giới hạn đặt phòng trong ngày.",
             "room_not_bookable" to "Không thể đặt loại không gian này.",
-            "participant_limit_exceeded" to "Số thành viên không hợp lệ (tối thiểu 7, tối đa theo sức chứa phòng).",
-            "invalid_booking_time" to "Giờ bắt đầu phải nằm trong tương lai.",
-            "invalid_booking_duration" to "Thời lượng đặt phòng phải từ 30 đến 120 phút.",
+            "participant_limit_exceeded" to "Số thành viên không hợp lệ (tối thiểu 6, tối đa theo sức chứa phòng).",
+            "invalid_booking_time" to "Vui lòng chọn một trong 6 ca cố định 2 giờ còn hiệu lực (07:30 – 19:30).",
+            "booking_too_late" to "Ca này chỉ còn dưới 5 phút nên đã đóng nhận đặt.",
+            "invalid_booking_duration" to "Mỗi ca đặt phòng cố định kéo dài 2 giờ.",
             "booking_advance_limit" to "Thời gian đặt vượt quá giới hạn đặt trước (tối đa 7 ngày).",
             "invalid_booking_date" to "Ngày đặt phòng không hợp lệ.",
             "availability_limit_exceeded" to "Khoảng thời gian kiểm tra vượt quá giới hạn cho phép.",
-            "booking_cancel_window_closed" to "Đã qua thời hạn hủy lượt đặt trực tuyến (trước giờ bắt đầu 30 phút).",
+            "booking_cancel_window_closed" to "Đã qua hạn check-in; không thể hủy lượt đặt trực tuyến.",
             "booking_not_active" to "Lượt đặt này không còn ở trạng thái hoạt động.",
-            "checkin_window_not_open" to "Chưa đến thời gian check-in (mở từ đúng giờ bắt đầu).",
-            "checkin_window_closed" to "Đã quá thời hạn check-in 15 phút.",
+            "booking_not_checked_in" to "Chỉ lượt đặt đã check-in mới có thể trả phòng sớm.",
+            "checkin_window_not_open" to "Chưa đến khung giờ check-in (mở từ 15 phút trước ca đặt trước).",
+            "checkin_window_closed" to "Đã quá hạn check-in cho lượt đặt này.",
             "invalid_qr_token" to "Mã QR không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
             "checkin_token_expired" to "Mã check-in đã hết hạn.",
+            "checkin_token_not_available" to "Vui lòng bấm \"Cấp mã QR\" mới trước khi tạo mã dự phòng.",
             "checkin_already_used" to "Mã check-in đã được sử dụng.",
             "checkin_signing_unavailable" to "Dịch vụ ký mã QR check-in chưa sẵn sàng trên máy chủ.",
+            "invalid_manual_code" to "Mã dự phòng check-in không hợp lệ.",
+            "manual_code_expired" to "Mã dự phòng đã hết hạn. Vui lòng tạo mã mới.",
+            "manual_code_locked" to "Nhập sai mã dự phòng quá số lần cho phép. Vui lòng thử lại sau vài phút.",
             "occupancy_unavailable" to "Chưa có dữ liệu chỗ trống cho phòng này.",
             "chat_disabled" to "Trợ lý AI hiện chưa được bật trên máy chủ.",
             "chat_unavailable" to "Trợ lý AI hiện chưa sẵn sàng. Vui lòng thử lại sau.",
             "chat_llm_unavailable" to "Dịch vụ trợ lý AI tạm thời gián đoạn. Vui lòng thử lại sau.",
+            "chat_context_unavailable" to "Dữ liệu hướng dẫn của trợ lý AI hiện chưa sẵn sàng trên máy chủ.",
+            "chat_data_unavailable" to "Chưa thể tra cứu dữ liệu thư viện. Bạn có thể hỏi tại quầy thủ thư để biết thêm chi tiết.",
             "chat_llm_invalid_response" to "Trợ lý AI trả về dữ liệu không hợp lệ.",
             "chat_tool_limit" to "Trợ lý AI xử lý quá giới hạn truy vấn. Vui lòng thử lại.",
             "chat_timeout" to "Trợ lý AI phản hồi quá thời gian. Vui lòng thử lại.",

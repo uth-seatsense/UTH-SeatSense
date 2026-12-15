@@ -150,6 +150,7 @@ internal data class BookingSlotOption(
     val startsAt: OffsetDateTime,
     val endsAt: OffsetDateTime,
     val state: SlotState,
+    val isFollowUp: Boolean = false,
 ) {
     val label: String
         get() = "%02d:%02d - %02d:%02d".format(
@@ -246,22 +247,24 @@ internal object SeatSenseFormatters {
         crowdLevel: String? = null,
         overCapacity: Boolean? = null,
         serverAvailableSeats: Int? = null,
+        bookingStatus: String? = null,
+        capacityConfirmed: Boolean = true,
     ): DensityAppearance {
+        if (!capacityConfirmed) {
+            return DensityAppearance(
+                percent = null,
+                availableSeats = null,
+                pillLabel = "Chưa xác nhận",
+                summaryLabel = "Chờ xác nhận",
+                tone = DensityTone.Unavailable,
+            )
+        }
         if (occupancyStatus == "offline" || occupancyStatus == "disconnected") {
             return DensityAppearance(
                 percent = null,
                 availableSeats = null,
                 pillLabel = "Mất kết nối",
                 summaryLabel = "Camera ngoại tuyến",
-                tone = DensityTone.Unavailable,
-            )
-        }
-        if (currentCount == null || capacity <= 0 || occupancyStatus == "insufficient") {
-            return DensityAppearance(
-                percent = null,
-                availableSeats = null,
-                pillLabel = "Chưa có dữ liệu",
-                summaryLabel = "Chờ tín hiệu",
                 tone = DensityTone.Unavailable,
             )
         }
@@ -274,6 +277,15 @@ internal object SeatSenseFormatters {
                 tone = DensityTone.Medium,
             )
         }
+        if (currentCount == null || capacity <= 0) {
+            return DensityAppearance(
+                percent = null,
+                availableSeats = null,
+                pillLabel = "Chưa có dữ liệu",
+                summaryLabel = "Chờ tín hiệu",
+                tone = DensityTone.Unavailable,
+            )
+        }
 
         val percent = ((currentCount.toFloat() / capacity.toFloat()) * 100f).toInt().coerceAtLeast(0)
         val isOverCapacity = overCapacity == true || currentCount > capacity
@@ -281,6 +293,48 @@ internal object SeatSenseFormatters {
             0
         } else {
             (serverAvailableSeats ?: (capacity - currentCount)).coerceAtLeast(0)
+        }
+        val normalizedBooking = bookingStatus?.trim()?.lowercase(Locale.US)
+        if (normalizedBooking == "in_use" || normalizedBooking == "awaiting_checkin" || normalizedBooking == "available") {
+            return when {
+                isOverCapacity -> DensityAppearance(
+                    percent = percent,
+                    availableSeats = 0,
+                    pillLabel = "Vượt sức chứa ($percent%)",
+                    summaryLabel = "0 chỗ (Quá tải)",
+                    tone = DensityTone.Full,
+                )
+                normalizedBooking == "in_use" -> DensityAppearance(
+                    percent = percent,
+                    availableSeats = 0,
+                    pillLabel = "Đang sử dụng",
+                    summaryLabel = "Hết chỗ trống",
+                    tone = DensityTone.Full,
+                )
+                normalizedBooking == "awaiting_checkin" -> DensityAppearance(
+                    percent = percent,
+                    availableSeats = 0,
+                    pillLabel = "Chờ check-in",
+                    summaryLabel = "Đã giữ chỗ",
+                    tone = DensityTone.Medium,
+                )
+                else -> DensityAppearance(
+                    percent = percent,
+                    availableSeats = available,
+                    pillLabel = "Phòng trống",
+                    summaryLabel = "Còn $available chỗ",
+                    tone = DensityTone.Low,
+                )
+            }
+        }
+        if (occupancyStatus == "insufficient") {
+            return DensityAppearance(
+                percent = percent,
+                availableSeats = available,
+                pillLabel = "Chờ camera",
+                summaryLabel = "Còn $available chỗ",
+                tone = DensityTone.Low,
+            )
         }
         val normalizedCrowd = crowdLevel?.trim()?.lowercase(Locale.US)
         return when {
@@ -389,8 +443,11 @@ internal object SeatSenseFormatters {
             val blockedByServerAvailability = parsedWindows != null && parsedWindows.none { (wStart, wEnd) ->
                 !startsInstant.isBefore(wStart) && !endsInstant.isAfter(wEnd)
             }
+            val nowInstant = now.toInstant()
+            val endedOrClosing = !endsInstant.isAfter(nowInstant.plusSeconds(5 * 60L))
+            val ongoingFollowUp = !endedOrClosing && !startsInstant.isAfter(nowInstant)
             val state = when {
-                !startZoned.isAfter(now) -> SlotState.Past
+                endedOrClosing -> SlotState.Past
                 overlapsOwn -> SlotState.BookedByUser
                 overlapsBusy || blockedByServerAvailability -> SlotState.Busy
                 else -> SlotState.Available
@@ -402,8 +459,53 @@ internal object SeatSenseFormatters {
                 startsAt = startZoned,
                 endsAt = endZoned,
                 state = state,
+                isFollowUp = ongoingFollowUp && state == SlotState.Available,
             )
         }
+    }
+
+    fun effectiveCheckInOpenInstant(booking: Booking): Instant? {
+        parseInstantOrNull(booking.checkinOpenAt)?.let { return it }
+        val start = parseInstantOrNull(booking.startsAt) ?: return null
+        return if (booking.bookingKind == "follow_up") start else start.minusSeconds(15 * 60L)
+    }
+
+    fun effectiveCheckInDeadlineInstant(booking: Booking): Instant? {
+        parseInstantOrNull(booking.checkinDeadline)?.let { return it }
+        val start = parseInstantOrNull(booking.startsAt) ?: return null
+        if (booking.bookingKind == "follow_up") {
+            val end = parseInstantOrNull(booking.endsAt)
+            val fallback = start.plusSeconds(15 * 60L)
+            return if (end != null && end.isBefore(fallback)) end else fallback
+        }
+        return start
+    }
+
+    fun canCancelBooking(booking: Booking, nowInstant: Instant = Instant.now()): Boolean {
+        val startsInstant = parseInstantOrNull(booking.startsAt) ?: return false
+        val deadlineInstant = effectiveCheckInDeadlineInstant(booking) ?: startsInstant
+        val statusAllowed = booking.status == "booked" ||
+            (booking.status == "checked_in" && nowInstant.isBefore(startsInstant))
+        return statusAllowed && nowInstant.isBefore(deadlineInstant)
+    }
+
+    fun checkInWindowRangeForBooking(
+        booking: Booking,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Pair<String, String> {
+        val openAt = effectiveCheckInOpenInstant(booking) ?: return "--:--" to "--:--"
+        val deadline = effectiveCheckInDeadlineInstant(booking) ?: return "--:--" to "--:--"
+        return openAt.atZone(zoneId).format(hmFormatter) to deadline.atZone(zoneId).format(hmFormatter)
+    }
+
+    fun checkInCountdownText(
+        booking: Booking,
+        nowInstant: Instant,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Pair<String, Boolean> {
+        val openAt = effectiveCheckInOpenInstant(booking) ?: return "Chưa rõ thời gian" to false
+        val deadline = effectiveCheckInDeadlineInstant(booking) ?: openAt
+        return formatCheckInCountdownWindow(openAt, deadline, nowInstant, zoneId)
     }
 
     fun checkInWindowRange(
@@ -433,20 +535,29 @@ internal object SeatSenseFormatters {
     ): Pair<String, Boolean> {
         val start = parseInstantOrNull(startsAtIso) ?: return "Chưa rõ thời gian" to false
         val expiry = start.plusSeconds(graceMinutes * 60L)
+        return formatCheckInCountdownWindow(start, expiry, nowInstant, zoneId)
+    }
+
+    private fun formatCheckInCountdownWindow(
+        openAt: Instant,
+        deadline: Instant,
+        nowInstant: Instant,
+        zoneId: ZoneId,
+    ): Pair<String, Boolean> {
         return when {
-            nowInstant.isBefore(start) -> {
-                val untilOpen = Duration.between(nowInstant, start).seconds.coerceAtLeast(0)
+            nowInstant.isBefore(openAt) -> {
+                val untilOpen = Duration.between(nowInstant, openAt).seconds.coerceAtLeast(0)
                 if (untilOpen <= 3600L) {
                     "Mở check-in sau: ${OtpLoginHelper.formatCountdown(untilOpen.toInt())}" to false
                 } else {
-                    "Mở check-in lúc ${start.atZone(zoneId).format(hmFormatter)} (${start.atZone(zoneId).format(dmFormatter)})" to false
+                    "Mở check-in lúc ${openAt.atZone(zoneId).format(hmFormatter)} (${openAt.atZone(zoneId).format(dmFormatter)})" to false
                 }
             }
-            nowInstant.isBefore(expiry) -> {
-                val remaining = Duration.between(nowInstant, expiry).seconds.coerceAtLeast(0)
-                "Hết hạn check-in sau: ${OtpLoginHelper.formatCountdown(remaining.toInt())}" to true
+            nowInstant.isBefore(deadline) -> {
+                val remaining = Duration.between(nowInstant, deadline).seconds.coerceAtLeast(0)
+                "Hạn check-in còn: ${OtpLoginHelper.formatCountdown(remaining.toInt())}" to true
             }
-            else -> "Đã quá hạn check-in 15 phút" to true
+            else -> "Đã quá hạn check-in" to true
         }
     }
 

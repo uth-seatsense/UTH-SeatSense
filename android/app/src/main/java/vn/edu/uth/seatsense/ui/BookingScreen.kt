@@ -132,6 +132,8 @@ internal fun BookingScreen(
     existingBookings: List<Booking>,
     initialSelectedRoomId: Int?,
     initialSelectedDate: String? = null,
+    initialStartTime: String? = null,
+    initialDurationMinutes: Int? = null,
     defaultStudentCode: String = "",
     busy: Boolean,
     error: String?,
@@ -172,39 +174,34 @@ internal fun BookingScreen(
     }
     val selectedDate = advanceDates[selectedDateIndex]
 
-    var serverBusySlots by remember { mutableStateOf<List<AvailabilitySlot>?>(null) }
+    var serverAvailableWindows by remember { mutableStateOf<List<AvailabilitySlot>?>(null) }
     var loadingAvailability by remember { mutableStateOf(false) }
     var availabilityError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(selectedRoomId, selectedDate, existingBookings.size) {
         val rId = selectedRoomId
         if (rId == null) {
-            serverBusySlots = null
+            serverAvailableWindows = null
             loadingAvailability = false
             availabilityError = null
         } else {
             loadingAvailability = true
             availabilityError = null
             try {
-                val queryDates = SeatSenseFormatters.utcQueryDatesForLocalDate(selectedDate)
-                val collected = mutableListOf<AvailabilitySlot>()
-                for (utcDate in queryDates) {
-                    collected += onLoadAvailability(rId, utcDate.toString())
-                }
-                serverBusySlots = collected.distinctBy { it.startsAt to it.endsAt }
+                serverAvailableWindows = onLoadAvailability(rId, selectedDate.toString())
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: ApiFailure) {
-                serverBusySlots = null
+                serverAvailableWindows = null
                 if (failure.requiresRelogin) {
                     onSessionExpired(failure.message)
                 } else {
                     availabilityError = failure.message
                 }
             } catch (_: IOException) {
-                serverBusySlots = null
-                availabilityError = "Không tải được khung giờ bận từ máy chủ."
+                serverAvailableWindows = null
+                availabilityError = "Không tải được danh sách ca trống từ máy chủ."
             } catch (_: JSONException) {
-                serverBusySlots = null
+                serverAvailableWindows = null
                 availabilityError = "Dữ liệu lịch phòng từ máy chủ không hợp lệ."
             } finally {
                 loadingAvailability = false
@@ -217,7 +214,7 @@ internal fun BookingScreen(
         selectedDate,
         selectedRoomId,
         existingBookings,
-        serverBusySlots,
+        serverAvailableWindows,
         now.hour,
         now.minute,
     ) {
@@ -226,34 +223,36 @@ internal fun BookingScreen(
             now = OffsetDateTime.now(),
             existingBookings = existingBookings,
             roomId = selectedRoomId,
-            busySlots = serverBusySlots,
+            availabilityWindows = serverAvailableWindows,
         )
     }
-    var useCustomTime by remember { mutableStateOf(false) }
-    var selectedSlotId by remember(selectedDate, selectedRoomId) {
+    val parsedInitialStartTime = remember(initialStartTime) {
+        initialStartTime?.let { runCatching { LocalTime.parse(it.trim()) }.getOrNull() }
+    }
+    val initialPresetMatch = remember(presetSlots, parsedInitialStartTime) {
+        parsedInitialStartTime?.let { target ->
+            presetSlots.firstOrNull {
+                it.startTime == target && it.state == SlotState.Available
+            }
+        }
+    }
+    var selectedSlotId by remember(
+        selectedDate,
+        selectedRoomId,
+        initialStartTime,
+        initialDurationMinutes,
+    ) {
         mutableStateOf(
-            presetSlots.firstOrNull { it.state == SlotState.Available }?.id,
+            initialPresetMatch?.id ?: presetSlots.firstOrNull { it.state == SlotState.Available }?.id,
         )
     }
-    LaunchedEffect(presetSlots, useCustomTime) {
-        if (!useCustomTime && presetSlots.none { it.id == selectedSlotId && it.state == SlotState.Available }) {
+    LaunchedEffect(presetSlots) {
+        if (presetSlots.none { it.id == selectedSlotId && it.state == SlotState.Available }) {
             selectedSlotId = presetSlots.firstOrNull { it.state == SlotState.Available }?.id
         }
     }
 
-    // Custom start/duration state (30..120 minutes, useful after 19:30 or for short test windows).
-    var customStartTime by remember(selectedDate) {
-        mutableStateOf(
-            if (selectedDate == today) {
-                LocalTime.now().plusMinutes(15).withSecond(0).withNano(0)
-            } else {
-                LocalTime.of(8, 0)
-            },
-        )
-    }
-    var customDurationMinutes by remember { mutableIntStateOf(60) }
-
-    val minParticipants = 7
+    val minParticipants = 6
     val maxParticipants = remember(selectedRoom) {
         (selectedRoom?.capacity ?: minParticipants).coerceAtLeast(minParticipants)
     }
@@ -264,31 +263,10 @@ internal fun BookingScreen(
         mutableStateOf(defaultStudentCode.filter(Char::isDigit))
     }
     var selectedPurpose by remember { mutableStateOf("group") }
+    var shortSlotConfirmWindow by remember { mutableStateOf<Pair<OffsetDateTime, OffsetDateTime>?>(null) }
 
     val selectedPreset = presetSlots.firstOrNull { it.id == selectedSlotId && it.state == SlotState.Available }
-    val computedWindow: Pair<OffsetDateTime, OffsetDateTime>? = remember(
-        useCustomTime,
-        selectedPreset,
-        selectedDate,
-        customStartTime,
-        customDurationMinutes,
-    ) {
-        if (!useCustomTime) {
-            selectedPreset?.let { it.startsAt to it.endsAt }
-        } else {
-            val zone = OffsetDateTime.now().offset
-            val start = selectedDate.atTime(customStartTime).atZone(zone).toOffsetDateTime()
-            val end = start.plusMinutes(customDurationMinutes.toLong())
-            start to end
-        }
-    }
-    val customOverlapsBusy = remember(useCustomTime, computedWindow, serverBusySlots) {
-        useCustomTime && computedWindow != null && SeatSenseFormatters.windowOverlapsBusySlots(
-            startsInstant = computedWindow.first.toInstant(),
-            endsInstant = computedWindow.second.toInstant(),
-            busySlots = serverBusySlots,
-        )
-    }
+    val computedWindow: Pair<OffsetDateTime, OffsetDateTime>? = selectedPreset?.let { it.startsAt to it.endsAt }
 
     val hmFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.US) }
     val summaryTimeLabel = computedWindow?.let { (start, end) ->
@@ -418,7 +396,7 @@ internal fun BookingScreen(
                 }
             }
 
-            // Step 3: Select Time Slot (Preset 2h grid + Custom 30–120m toggle)
+            // Step 3: Select Fixed 2-Hour Shift
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -427,8 +405,8 @@ internal fun BookingScreen(
             ) {
                 StepHeader(
                     number = 3,
-                    title = "Chọn khung giờ",
-                    trailingText = if (loadingAvailability) "Đang kiểm tra..." else "Thời lượng: 30–120p",
+                    title = "Chọn ca học cố định",
+                    trailingText = if (loadingAvailability) "Đang kiểm tra..." else "6 ca · 2 giờ/ca",
                 )
 
                 if (availabilityError != null) {
@@ -445,43 +423,16 @@ internal fun BookingScreen(
                         )
                     }
                 } else {
-                    val busyOnDay = remember(serverBusySlots, selectedDate) {
-                        val dayStart = selectedDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
-                        val dayEnd = selectedDate.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
-                        serverBusySlots.orEmpty().filter { slot ->
-                            val s = SeatSenseFormatters.parseInstantOrNull(slot.startsAt)
-                            val e = SeatSenseFormatters.parseInstantOrNull(slot.endsAt)
-                            s != null && e != null && s < dayEnd && e > dayStart
-                        }
-                    }
-                    if (busyOnDay.isNotEmpty()) {
-                        Surface(
-                            color = SeatSenseColors.ErrorBg.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, SeatSenseColors.ErrorRed.copy(alpha = 0.25f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Text(
-                                    text = "Khung giờ đã bận (đã gồm 15p đệm):",
-                                    color = SeatSenseColors.ErrorText,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = busyOnDay.joinToString(" • ") {
-                                        SeatSenseFormatters.formatTimeRange(it.startsAt, it.endsAt)
-                                    },
-                                    color = SeatSenseColors.ErrorRed,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
+                    val openCount = presetSlots.count { it.state == SlotState.Available }
+                    Text(
+                        text = if (openCount > 0) {
+                            "Còn trống $openCount/${presetSlots.size} ca cố định trong ngày (không cần khoảng đệm 15 phút)."
+                        } else {
+                            "Không còn ca cố định trống trong ngày đã chọn."
+                        },
+                        color = SeatSenseColors.TextSecondary,
+                        fontSize = 11.5.sp,
+                    )
                 }
 
                 presetSlots.chunked(2).forEach { pair ->
@@ -492,125 +443,12 @@ internal fun BookingScreen(
                         pair.forEach { slot ->
                             TimeSlotCard(
                                 slot = slot,
-                                selected = !useCustomTime && slot.id == selectedSlotId && slot.state == SlotState.Available,
+                                selected = slot.id == selectedSlotId && slot.state == SlotState.Available,
                                 onSelect = {
-                                    useCustomTime = false
                                     selectedSlotId = slot.id
                                 },
                                 modifier = Modifier.weight(1f),
                             )
-                        }
-                    }
-                }
-
-                // Custom time mode for bookings outside 2h fixed slots (e.g. evening testing or 30-90m)
-                Surface(
-                    color = if (useCustomTime) Color.White else SeatSenseColors.BgSoft.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(
-                        width = if (useCustomTime) 1.5.dp else 1.dp,
-                        color = if (useCustomTime) SeatSenseColors.BrandTeal else SeatSenseColors.BorderSubtle.copy(alpha = 0.5f),
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { useCustomTime = !useCustomTime },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Tùy chỉnh giờ bắt đầu & thời lượng",
-                                    color = SeatSenseColors.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = "Dùng khi muốn đặt ca 30/60/90 phút hoặc đặt gần hiện tại",
-                                    color = SeatSenseColors.TextMuted,
-                                    fontSize = 10.5.sp,
-                                )
-                            }
-                            Surface(
-                                color = if (useCustomTime) SeatSenseColors.BrandTeal else Color.White,
-                                shape = RoundedCornerShape(999.dp),
-                                border = BorderStroke(1.dp, SeatSenseColors.BrandTeal.copy(alpha = 0.4f)),
-                            ) {
-                                Text(
-                                    text = if (useCustomTime) "Đang bật" else "Chọn giờ khác",
-                                    color = if (useCustomTime) Color.White else SeatSenseColors.BrandTeal,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-
-                        if (useCustomTime) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Bắt đầu: ${customStartTime.format(hmFormatter)}",
-                                    color = SeatSenseColors.BrandTeal,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SmallChipButton("-15p") {
-                                        customStartTime = customStartTime.minusMinutes(15)
-                                    }
-                                    SmallChipButton("+15p") {
-                                        customStartTime = customStartTime.plusMinutes(15)
-                                    }
-                                    if (selectedDate == today) {
-                                        SmallChipButton("Sau 10p") {
-                                            customStartTime = LocalTime.now().plusMinutes(10).withSecond(0).withNano(0)
-                                        }
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                listOf(30, 60, 90, 120).forEach { mins ->
-                                    val chosen = customDurationMinutes == mins
-                                    Surface(
-                                        color = if (chosen) SeatSenseColors.BrandTeal else SeatSenseColors.BgSoft,
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { customDurationMinutes = mins },
-                                    ) {
-                                        Text(
-                                            text = "${mins}p",
-                                            color = if (chosen) Color.White else SeatSenseColors.TextSecondary,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(vertical = 7.dp),
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        )
-                                    }
-                                }
-                            }
-                            if (customOverlapsBusy) {
-                                Text(
-                                    text = "Khung giờ đang chọn giao với lịch bận của phòng (gồm 15p đệm). Nếu gửi vẫn có thể bị từ chối (409).",
-                                    color = SeatSenseColors.ErrorRed,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
                         }
                     }
                 }
@@ -817,14 +655,17 @@ internal fun BookingScreen(
                     onClick = {
                         val room = selectedRoom
                         val window = computedWindow
+                        val nowTime = OffsetDateTime.now()
                         if (room == null) {
                             onError("Vui lòng chọn phòng học chuyên đề.")
                         } else if (window == null) {
-                            onError("Vui lòng chọn khung giờ còn trống.")
-                        } else if (!window.first.isAfter(OffsetDateTime.now())) {
-                            onError("Giờ bắt đầu phải nằm trong tương lai.")
+                            onError("Vui lòng chọn ca còn trống.")
+                        } else if (!window.second.isAfter(nowTime.plusMinutes(5))) {
+                            onError("Ca này đã kết thúc hoặc chỉ còn dưới 5 phút nên đã đóng nhận đặt.")
                         } else if (participants < minParticipants || participants > maxParticipants) {
                             onError("Số lượng thành viên phải từ $minParticipants đến $maxParticipants người.")
+                        } else if (window.second.isBefore(nowTime.plusMinutes(30))) {
+                            shortSlotConfirmWindow = window
                         } else {
                             onCreateBooking(
                                 room.id,
@@ -860,18 +701,58 @@ internal fun BookingScreen(
         }
     }
 
+    shortSlotConfirmWindow?.let { pendingWindow ->
+        val room = selectedRoom
+        val endLabel = pendingWindow.second.toLocalTime().format(hmFormatter)
+        AlertDialog(
+            onDismissRequest = { shortSlotConfirmWindow = null },
+            title = { Text("Lưu ý thời gian trả phòng", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "Ca này hiện còn dưới 30 phút. Bạn vẫn có thể đặt nhanh; vui lòng trả phòng trước $endLabel.",
+                    fontSize = 12.5.sp,
+                    color = SeatSenseColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        shortSlotConfirmWindow = null
+                        if (room != null) {
+                            onCreateBooking(
+                                room.id,
+                                pendingWindow.first,
+                                pendingWindow.second,
+                                participants,
+                                studentCode.trim().takeIf { it.isNotEmpty() },
+                                selectedPurpose,
+                            )
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
+                ) {
+                    Text("Tiếp tục đặt")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { shortSlotConfirmWindow = null }) {
+                    Text("Chọn ca khác")
+                }
+            },
+        )
+    }
+
     if (showHelpDialog) {
         AlertDialog(
             onDismissRequest = onDismissHelpDialog,
             title = { Text("Quy định Đặt phòng Chuyên đề", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "• Số lượng thành viên: 7 – 12 sinh viên (tối thiểu 7, không vượt sức chứa phòng).\n" +
-                        "• Thời lượng mỗi lượt: từ 30 đến 120 phút.\n" +
-                        "• Đặt trước tối đa 7 ngày; mỗi tài khoản tối đa 1 lượt/ngày.\n" +
-                        "• Khoảng cách tối thiểu giữa các lượt liên tiếp: 15 phút.\n" +
-                        "• Check-in QR hợp lệ trong 15 phút đầu kể từ giờ bắt đầu.\n" +
-                        "• Hủy trực tuyến trước giờ bắt đầu ít nhất 30 phút.",
+                    text = "• Số lượng thành viên: $minParticipants – $maxParticipants sinh viên (tối thiểu 6, không vượt sức chứa phòng).\n" +
+                        "• 6 ca cố định mỗi ngày: 07:30, 09:30, 11:30, 13:30, 15:30, 17:30 (mỗi ca 2 giờ, đóng cửa 19:30, không cần đệm 15 phút).\n" +
+                        "• Đặt trước tối đa 7 ngày; mỗi tài khoản tối đa 1 lượt chưa hủy/ngày.\n" +
+                        "• Ca đặt trước: check-in từ 15 phút trước đến đúng giờ bắt đầu ca. Ca nhận thêm giữa ca: check-in trong 15 phút từ lúc đặt (đóng nhận 5 phút cuối ca).\n" +
+                        "• Có thể hủy trực tuyến trước hạn check-in (kể cả đã check-in sớm khi ca chưa bắt đầu), hoặc bấm Trả phòng sớm sau khi vào ca.",
                     fontSize = 12.sp,
                     color = SeatSenseColors.TextSecondary,
                     lineHeight = 18.sp,
@@ -1159,7 +1040,12 @@ private fun TimeSlotCard(
                                     tint = Color.White,
                                     modifier = Modifier.size(10.dp),
                                 )
-                                Text("Đang chọn", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = if (slot.isFollowUp) "Đang chọn · Nhận nhanh" else "Đang chọn",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
                             } else {
                                 Box(
                                     modifier = Modifier
@@ -1167,7 +1053,12 @@ private fun TimeSlotCard(
                                         .clip(CircleShape)
                                         .background(SeatSenseColors.BrandSlateTeal),
                                 )
-                                Text("Còn trống", color = SeatSenseColors.BrandSlateTeal, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = if (slot.isFollowUp) "Đang diễn ra · Đặt nhanh" else "Còn trống",
+                                    color = SeatSenseColors.BrandSlateTeal,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
                             }
                         }
                     }
@@ -1215,28 +1106,5 @@ private fun StepperIconButton(
                 modifier = Modifier.size(10.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun SmallChipButton(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        color = SeatSenseColors.BgSoft,
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, SeatSenseColors.BorderSubtle.copy(alpha = 0.6f)),
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .clickable { onClick() },
-    ) {
-        Text(
-            text = label,
-            color = SeatSenseColors.BrandTeal,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
     }
 }
