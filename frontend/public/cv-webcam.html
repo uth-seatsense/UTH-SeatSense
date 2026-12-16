@@ -23,6 +23,7 @@
 <small>Ảnh webcam được gửi qua HTTPS tới Render và YOLO Modal để xử lý. Không ghi ảnh/video; số đếm, sự kiện và thời gian được lưu vào hệ thống. Máy này cần mở trang trong suốt phiên đếm.</small>
 <div id="previewBox" class="preview"><video id="video" muted playsinline></video><canvas id="preview" width="640" height="480"></canvas></div>
 <div class="stats"><div>Đang thấy<strong id="visible">—</strong></div><div>IN<strong id="in">—</strong></div><div>OUT<strong id="out">—</strong></div><div>Ước tính trong phòng<strong id="occupancy">—</strong></div><div>Khung hình/giây<strong id="frame">—</strong></div></div>
+<small id="recovery"></small>
 <small id="audit"></small>
 <small>“Đang thấy” là người trong khung hình. Ước tính trong phòng = số ban đầu + IN − OUT. Đếm theo vạch không xác định ghế có người hay đồ vật.</small>
 </section>
@@ -36,9 +37,8 @@ const endpoint='/api/v1/webcam/'+encodeURIComponent(code);
 const video=el('video'),canvas=el('preview'),ctx=canvas.getContext('2d');
 const previewBox=el('previewBox');
 const capture=document.createElement('canvas'),captureContext=capture.getContext('2d');
-let stream=null,session=null,running=false,index=0,generation=0,overlayTimer;
+let stream=null,session=null,running=false,index=0,generation=0;
 function clearOverlay(){
- clearTimeout(overlayTimer);
  ctx.clearRect(0,0,canvas.width,canvas.height);
 }
 function status(message,error=false){el('status').textContent=message;el('status').classList.toggle('error',error);}
@@ -80,10 +80,34 @@ async function start(){
   previewBox.style.aspectRatio=video.videoWidth+' / '+video.videoHeight;
   previewBox.classList.add('active');
   for(const id of ['in','out','frame'])el(id).textContent='0';
-  el('audit').textContent='';el('occupancy').textContent=initial;el('visible').textContent='—';
+  el('recovery').textContent='';el('audit').textContent='';el('occupancy').textContent=initial;el('visible').textContent='—';
   const result=await request(endpoint+'/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initial_count:initial,in_direction:el('direction').value})});
   session=result.session;index=0;running=true;generation++;el('stop').disabled=false;loop(generation);
  }catch(error){await stop();status(error.name==='NotAllowedError'?'Camera bị từ chối. Cho phép quyền camera cho trang này trong trình duyệt/Windows rồi thử lại.':error.message,true);}
+}
+async function sendFrame(run,token,frameIndex,blob){
+ for(let attempt=0;attempt<4;attempt++){
+  if(!running||run!==generation)return;
+  const slow=setTimeout(()=>{
+   if(run!==generation)return;
+   el('frame').textContent='0';
+   status(attempt?'Đang kết nối lại với YOLO…':'YOLO đang xử lý… Ảnh hiển thị là kết quả gần nhất.');
+  },1200);
+  try{
+   return await request(endpoint+'/frames?frame_index='+frameIndex,{
+    method:'POST',headers:{'Content-Type':'image/jpeg','X-CV-Session':token},body:blob,
+    signal:AbortSignal.timeout(60000)
+   });
+  }catch(error){
+   if(run!==generation)return;
+   const transient=error instanceof TypeError||error.name==='TimeoutError'||[502,503,504].includes(error.status);
+   if(!transient||attempt===3)throw error;
+   clearTimeout(slow);
+   el('frame').textContent='0';
+   status('Mất kết nối YOLO · Đang thử lại '+(attempt+1)+'/3. Ảnh và số đếm đang tạm giữ.',true);
+   await new Promise(resolve=>setTimeout(resolve,800*2**attempt));
+  }finally{clearTimeout(slow);}
+ }
 }
 async function loop(run){
  let measuredAt=performance.now(),frames=0;
@@ -96,18 +120,20 @@ async function loop(run){
   try{
    if(!running||run!==generation)return;
    if(!blob)throw new Error('Không chụp được frame webcam.');
-   let data;for(let attempt=0;attempt<2;attempt++){try{data=await request(endpoint+'/frames?frame_index='+index,{method:'POST',headers:{'Content-Type':'image/jpeg','X-CV-Session':session},body:blob});break;}catch(error){if(attempt||![502,503,504].includes(error.status))throw error;await new Promise(resolve=>setTimeout(resolve,800));}}
+   const data=await sendFrame(run,session,index,blob);
    if(!running||run!==generation)return;
-   clearOverlay();
+   if(data.frame_index!==index)throw new Error('Kết quả YOLO sai thứ tự.');
+   if(data.recovered)el('recovery').textContent='Đã nối lại YOLO lúc '+new Date().toLocaleTimeString('vi-VN')+' · Giữ IN/OUT đã lưu. Kiểm tra các lượt qua cửa lúc gián đoạn.';
+   if(data.already_saved){index++;continue;}
    const w=data.frame_width||width,h=data.frame_height||height;
    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+   // The next capture starts only after painting this frame and its detections.
+   ctx.drawImage(capture,0,0,w,h);
    ctx.strokeStyle='#22ff77';ctx.lineWidth=3;
    for(const item of data.detections){
     const [x1,y1,x2,y2]=item.bbox_xyxy;
     ctx.strokeRect(x1,y1,x2-x1,y2-y1);
    }
-   // Keep the latest detections until the next result, with a stale-frame cutoff.
-   overlayTimer=setTimeout(clearOverlay,Math.min(3000,Math.max(1000,2*(performance.now()-before))));
    const now=performance.now();
    frames++;
    if(now-measuredAt>=1000){
@@ -116,13 +142,13 @@ async function loop(run){
    }
    el('visible').textContent=data.visible_people;el('in').textContent=data.in_count;el('out').textContent=data.out_count;el('occupancy').textContent=data.estimated_occupancy;
    el('audit').textContent='OUT phát hiện: '+(data.raw_out_count??data.out_count)+' · Chờ đối soát: '+(data.pending_out_count??0)+' · Đã loại: '+(data.rejected_out_count??0);
-   status(code+' · Đã lưu vào backend · '+new Date().toLocaleTimeString('vi-VN'));index++;
-  }catch(error){if(run===generation){await stop();status(error.message+' Phiên đã dừng; kiểm tra số ban đầu trước khi bắt đầu lại.',true);}return;}
+   status(code+' · YOLO đã xử lý · '+new Date().toLocaleTimeString('vi-VN'));index++;
+  }catch(error){if(run===generation){status(error.message+' Phiên đã dừng. Kiểm tra số ban đầu trước khi bắt đầu lại.',true);await stop();}return;}
   await new Promise(resolve=>setTimeout(resolve,Math.max(0,200-(performance.now()-before))));
  }
 }
 el('scan').onclick=()=>cameras(true).then(()=>status('Chọn đúng webcam trong danh sách.')).catch(error=>status(error.message,true));
-el('start').onclick=start;el('stop').onclick=()=>stop().then(()=>status('Đã dừng camera. Dashboard sẽ đánh dấu dữ liệu cũ khi không nhận thêm bản ghi.'));
+el('start').onclick=start;el('stop').onclick=()=>{status('Đã dừng camera.');return stop();};
 window.addEventListener('pagehide',()=>{stream?.getTracks().forEach(track=>track.stop());if(session)fetch(endpoint+'/stop',{method:'POST',headers:{'X-CV-Session':session},keepalive:true}).catch(()=>{});});
 access();
 </script></body></html>

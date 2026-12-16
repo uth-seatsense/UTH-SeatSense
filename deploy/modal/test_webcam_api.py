@@ -41,3 +41,23 @@ def test_real_tracker_and_counter_crossing_and_idempotent_frame(monkeypatch):
     assert len(results[-1]['events']) == 1
     assert client.post(route+'?frame_index=5', content=jpeg.tobytes(), headers=headers).json() == results[-1]
     assert client.post(route+'?frame_index=0', content=jpeg.tobytes(), headers=headers).status_code == 409
+
+    # Simulate a fresh Modal worker, then restore totals without restoring stale tracks.
+    app = FastAPI()
+    install(app, Model(), [0], threading.Lock())
+    client = TestClient(app)
+    def frame(index):
+        return client.post(route+f'?frame_index={index}', content=jpeg.tobytes(), headers=headers)
+    assert frame(6).status_code == 410
+    resume = dict(options, resume=dict(next_frame=6, timestamp_ms=500, in_count=1, out_count=1))
+    assert client.post('/webcam/sessions', json=resume, headers=auth).status_code == 200
+    assert frame(5).status_code == 409
+    restored = frame(6).json()
+    assert restored["record"]["in_count"] == restored["record"]["out_count"] == 1
+    assert restored["record"]["estimated_occupancy"] == 1
+    assert restored["record"]["timestamp_ms"] >= 500
+    assert restored["events"] == []
+    assert client.post('/webcam/sessions', json=resume, headers=auth).status_code == 200
+    assert frame(6).json() == restored
+    other = dict(resume, session_id=str(uuid4()))
+    assert client.post('/webcam/sessions', json=other, headers=auth).status_code == 409
