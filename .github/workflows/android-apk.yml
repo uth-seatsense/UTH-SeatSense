@@ -16,9 +16,9 @@ on:
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: "API Base URL (mặc định emulator; đổi sang http://<LAN_IP>:8000/api/v1/ nếu muốn build sẵn cho điện thoại)"
+        description: "API Base URL (mặc định Cloud Render; đổi sang http://10.0.2.2:8000/api/v1/ cho Docker local hoặc http://<LAN_IP>:8000/api/v1/ cho điện thoại cùng Wi-Fi)"
         required: false
-        default: "http://10.0.2.2:8000/api/v1/"
+        default: "https://uth-seatsense-api.onrender.com/api/v1/"
 
 jobs:
   build:
@@ -55,7 +55,7 @@ jobs:
 
       - name: Run unit tests and build debug APK
         env:
-          SEATSENSE_API_BASE_URL: ${{ github.event.inputs.api_base_url || 'http://10.0.2.2:8000/api/v1/' }}
+          SEATSENSE_API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://uth-seatsense-api.onrender.com/api/v1/' }}
         run: |
           set -o pipefail
           if ! ./gradlew testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee gradle.log; then
