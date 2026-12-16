@@ -301,6 +301,8 @@ class BookingService:
         status: str | None,
         limit: int,
         offset: int,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
     ) -> tuple[list[tuple], int]:
         query = (
             select(
@@ -340,6 +342,10 @@ class BookingService:
             filters.extend(
                 (Booking.start_time >= day_start, Booking.start_time < day_end)
             )
+        if start_time is not None:
+            filters.append(Booking.start_time >= start_time)
+        if end_time is not None:
+            filters.append(Booking.start_time < end_time)
         if status is not None:
             filters.append(Booking.status == status)
         if filters:

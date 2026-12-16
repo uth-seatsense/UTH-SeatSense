@@ -44,6 +44,12 @@ export function getDashboardSummary({ signal, campus } = {}) {
   return requestApi(`dashboard/summary${query}`, { signal });
 }
 
+export function getDashboardPeopleFlow({ startDate, endDate, campusCode, signal }) {
+  const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
+  if (campusCode) params.set("campus_code", campusCode);
+  return requestApi(`dashboard/people-flow?${params}`, { signal });
+}
+
 export function getNotifications({ signal } = {}) {
   return requestApi("notifications", { signal });
 }
@@ -313,12 +319,14 @@ export function getTopicRooms(campusCode, { signal } = {}) {
   );
 }
 
-export function getAdminBookings({ campusCode, bookingId, roomId, date, status, limit = 20, offset = 0, signal } = {}) {
+export function getAdminBookings({ campusCode, bookingId, roomId, date, startDate, endDate, status, limit = 20, offset = 0, signal } = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (campusCode) params.set("campus_code", campusCode);
   if (bookingId) params.set("booking_id", String(bookingId));
   if (roomId) params.set("room_id", String(roomId));
   if (date) params.set("date", date);
+  if (startDate) params.set("start_date", startDate);
+  if (endDate) params.set("end_date", endDate);
   if (status) params.set("status", status);
   return requestApi(`admin/bookings?${params}`, { signal });
 }

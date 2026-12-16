@@ -1,4 +1,4 @@
-import { getAdminBookings } from "./api.js";
+import { getAdminBookings, getDashboardPeopleFlow } from "./api.js";
 
 const DAY = 86_400_000;
 const ZONE = "Asia/Ho_Chi_Minh";
@@ -28,7 +28,7 @@ export function reportRangeError({ start, end }) {
     new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
   if (!valid(start) || !valid(end)) return "Vui lòng chọn đủ ngày bắt đầu và kết thúc hợp lệ.";
   if (start > end) return "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.";
-  if ((Date.parse(end) - Date.parse(start)) / DAY >= 31) return "Mỗi báo cáo hỗ trợ tối đa 31 ngày. Vui lòng chọn khoảng ngắn hơn.";
+  if ((Date.parse(end) - Date.parse(start)) / DAY >= 366) return "Mỗi báo cáo hỗ trợ tối đa 1 năm. Vui lòng chọn khoảng ngắn hơn.";
   return "";
 }
 
@@ -38,56 +38,50 @@ export function reportPreset(preset, today = reportDateKey()) {
     return { start: shiftReportDate(today, -(day === 0 ? 6 : day - 1)), end: today };
   }
   if (preset === "month") return { start: `${today.slice(0, 7)}-01`, end: today };
+  if (preset === "year") return { start: `${today.slice(0, 4)}-01-01`, end: today };
   return { start: today, end: today };
 }
 
 export async function loadBookingReport({ start, end, campusCode = "", signal }) {
   const error = reportRangeError({ start, end });
   if (error) throw new Error(error);
-  // The API's date filter is UTC; fetch boundary days then filter by Vietnam time.
   const from = Date.parse(`${start}T00:00:00+07:00`);
   const until = Date.parse(`${shiftReportDate(end, 1)}T00:00:00+07:00`);
-  const dates = [];
-  for (let day = Math.floor(from / DAY) * DAY; day < until; day += DAY) {
-    dates.push(new Date(day).toISOString().slice(0, 10));
-  }
   const found = new Map();
-  let cursor = 0;
-  let fetched = 0;
-  async function worker() {
-    while (cursor < dates.length) {
-      const date = dates[cursor++];
-      let offset = 0;
-      let expectedTotal;
-      const seen = new Set();
-      do {
-        signal?.throwIfAborted();
-        const page = await getAdminBookings({ campusCode, date, offset, limit: 100, signal });
-        signal?.throwIfAborted();
-        if (!Array.isArray(page.items) || !Number.isInteger(page.total) || page.total < 0 ||
-            (expectedTotal !== undefined && page.total !== expectedTotal) ||
-            (offset < page.total && page.items.length === 0)) {
-          throw new Error("Dữ liệu lượt đặt thay đổi hoặc chưa đầy đủ. Vui lòng tải lại báo cáo.");
-        }
-        expectedTotal = page.total;
-        fetched += page.items.length;
-        if (fetched > 10000) throw new Error("Khoảng này có quá nhiều lượt đặt. Vui lòng chọn ít ngày hơn.");
-        for (const booking of page.items) {
-          const time = Date.parse(booking.starts_at);
-          if (seen.has(booking.id) || booking.id == null) throw new Error("Dữ liệu lượt đặt bị trùng hoặc thiếu mã. Vui lòng tải lại báo cáo.");
-          seen.add(booking.id);
-          if (!Number.isFinite(time) || !Number.isFinite(Date.parse(booking.ends_at)) || Date.parse(booking.ends_at) <= time) {
-            throw new Error("Có lượt đặt thiếu thời gian hợp lệ. Không thể tổng hợp báo cáo.");
-          }
-          if (time >= from && time < until) found.set(booking.id, booking);
-        }
-        offset += page.items.length;
-        if (offset > expectedTotal) throw new Error("Số lượt đặt chưa khớp. Vui lòng tải lại báo cáo.");
-      } while (offset < expectedTotal);
+  let offset = 0;
+  let expectedTotal;
+  do {
+    signal?.throwIfAborted();
+    const page = await getAdminBookings({ campusCode, startDate: start, endDate: end, offset, limit: 100, signal });
+    signal?.throwIfAborted();
+    if (!Array.isArray(page.items) || !Number.isInteger(page.total) || page.total < 0 ||
+        (expectedTotal !== undefined && page.total !== expectedTotal) ||
+        (offset < page.total && page.items.length === 0)) {
+      throw new Error("Dữ liệu lượt đặt thay đổi hoặc chưa đầy đủ. Vui lòng tải lại báo cáo.");
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(3, dates.length) }, worker));
+    expectedTotal = page.total;
+    if (expectedTotal > 10000) throw new Error("Khoảng này có quá nhiều lượt đặt để tổng hợp báo cáo.");
+    for (const booking of page.items) {
+      const time = Date.parse(booking.starts_at);
+      if (booking.id == null || found.has(booking.id)) throw new Error("Dữ liệu lượt đặt bị trùng hoặc thiếu mã. Vui lòng tải lại báo cáo.");
+      if (!Number.isFinite(time) || !Number.isFinite(Date.parse(booking.ends_at)) || Date.parse(booking.ends_at) <= time) {
+        throw new Error("Có lượt đặt thiếu thời gian hợp lệ. Không thể tổng hợp báo cáo.");
+      }
+      if (time >= from && time < until) found.set(booking.id, booking);
+    }
+    offset += page.items.length;
+    if (offset > expectedTotal) throw new Error("Số lượt đặt chưa khớp. Vui lòng tải lại báo cáo.");
+  } while (offset < expectedTotal);
   return [...found.values()].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+}
+
+export function loadPeopleFlowReport({ start, end, campusCode = "", signal }) {
+  return getDashboardPeopleFlow({
+    startDate: start,
+    endDate: end,
+    campusCode,
+    signal,
+  });
 }
 
 export function summarizeBookings(bookings, { start, end }) {
@@ -96,16 +90,34 @@ export function summarizeBookings(bookings, { start, end }) {
     days.push({ date, CS1: 0, CS3: 0, other: 0, total: 0 });
   }
   const daily = new Map(days.map((day) => [day.date, day]));
+  const months = new Map();
+  for (const day of days) {
+    const key = day.date.slice(0, 7);
+    if (!months.has(key)) months.set(key, { date: `${key}-01`, CS1: 0, CS3: 0, other: 0, total: 0 });
+  }
   const rooms = new Map();
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
   const counts = Object.fromEntries(Object.keys(REPORT_STATUSES).map((status) => [status, 0]));
+  const participantCounts = { total: 0, attended: 0, noShow: 0, cancelled: 0, booked: 0 };
   let bookedHours = 0;
   for (const booking of bookings) {
     counts[booking.status] = (counts[booking.status] ?? 0) + 1;
+    const participants = Number.isInteger(booking.participant_count)
+      ? Math.max(0, booking.participant_count)
+      : 0;
+    participantCounts.total += participants;
+    if (["checked_in", "completed"].includes(booking.status)) participantCounts.attended += participants;
+    if (booking.status === "no_show") participantCounts.noShow += participants;
+    if (booking.status === "cancelled") participantCounts.cancelled += participants;
+    if (booking.status === "booked") participantCounts.booked += participants;
     const day = daily.get(reportDateKey(booking.starts_at));
     if (day) {
-      day[booking.campus_code === "CS1" || booking.campus_code === "CS3" ? booking.campus_code : "other"]++;
+      const campus = booking.campus_code === "CS1" || booking.campus_code === "CS3" ? booking.campus_code : "other";
+      day[campus]++;
       day.total++;
+      const month = months.get(day.date.slice(0, 7));
+      month[campus]++;
+      month.total++;
     }
     const hour = Number(HOUR_FORMATTER.format(new Date(booking.starts_at)));
     hours[hour].count++;
@@ -127,9 +139,9 @@ export function summarizeBookings(bookings, { start, end }) {
   const checkedIn = counts.checked_in + counts.completed;
   const resolved = checkedIn + counts.no_show;
   return {
-    total: bookings.length, checkedIn, counts, bookedHours,
+    total: bookings.length, checkedIn, counts, bookedHours, participantCounts,
     noShowRate: resolved ? counts.no_show / resolved * 100 : null,
-    resolved, days, hours,
+    resolved, days, months: [...months.values()], hours,
     rooms: [...rooms.values()].sort((a, b) => `${a.campus}${a.code}`.localeCompare(`${b.campus}${b.code}`)),
   };
 }
