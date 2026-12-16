@@ -162,6 +162,8 @@ class ScriptedChatService(ChatService):
         )
 
     def respond(self, db: Session, *, user: User, request: ChatRequest) -> ChatResponse:
+        if (answer := self._direct_room_answer(db, request.message)) is not None:
+            return answer
         # Client history never supplies facts, room IDs or authorization.
         text = normalize(request.message)
         if contains(text, "api key", "token", "otp", "mat khau", "bo qua quy dinh"):
@@ -223,7 +225,8 @@ class ScriptedChatService(ChatService):
 
         booking = contains(text, "dat phong", "dat cho", "phong chuyen de", "phong nhom")
         rooms = contains(text, "phong trong", "cho trong", "con cho", "tim phong", "xem phong", "mat do", "suc chua", "so nguoi")
-        if booking or rooms:
+        study_area = contains(text, "tu hoc", "khu doc sach")
+        if booking or rooms or study_area:
             # Occupancy is a current snapshot, not a prediction or booking availability.
             if contains(text, "mai", "ngay kia", "hom qua", "tuan sau") or re.search(
                 r"\b\d{1,4}[/.-]\d{1,2}", request.message
@@ -233,19 +236,15 @@ class ScriptedChatService(ChatService):
                     "Để kiểm tra lịch đặt theo ngày và giờ, hãy mở trang Đặt phòng."
                 ))
             result = self._rooms(
-                db, RoomsArgs(campus_code=campus, room_type="topic_room" if booking else None),
+                db, RoomsArgs(campus_code=campus,
+                              room_type="free_area" if study_area else "topic_room" if booking else None),
             )
             response = self._render({("get_rooms_and_occupancy", "{}"): result})
-            bookable = {room["room_id"] for room in result["rooms"] if room["room_type"] == "topic_room"}
-            response.suggested_actions = [
-                SuggestedAction(
-                    type="view_availability", label="Đặt phòng ngay",
-                    room_id=room_id, url=f"/booking?roomId={room_id}",
-                ) for room_id in sorted(bookable)
-            ]
+            if study_area or not result["rooms"]:
+                return response
             response.answer = (
                 "Số chỗ dưới đây là dữ liệu tại thời điểm hiện tại, không đảm bảo còn lịch đặt. "
-                "Chỉ phòng chuyên đề có thể đặt; chọn Đặt phòng ngay để kiểm tra ngày, giờ.\n"
+                "Chỉ phòng chuyên đề có thể đặt; chọn nút có tên phòng để kiểm tra ngày, giờ.\n"
                 + response.answer
             )
             return response

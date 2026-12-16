@@ -36,8 +36,9 @@ function normalizeSuggestedQuestion(value: string) {
 }
 
 function actionPath(action: Action) {
+  if (action.type === "view_booking") return "/booking";
   if (
-    ["view_room", "view_availability"].includes(action.type) &&
+    action.type === "view_availability" &&
     Number.isSafeInteger(action.room_id) &&
     action.room_id! > 0
   ) {
@@ -420,11 +421,7 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
                         className="chat-action"
                         onClick={close}
                       >
-                        {path.startsWith("/booking?")
-                          ? staff
-                            ? "Xem phòng"
-                            : "Đặt phòng ngay"
-                          : action.label || "Xem lịch đặt"}
+                        {action.label || "Xem lịch đặt"}
                       </Link>
                     ) : null;
                   })}

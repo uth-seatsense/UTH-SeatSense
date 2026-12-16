@@ -50,7 +50,7 @@ def api(
     monkeypatch.setattr(
         auth,
         "send_otp_email",
-        lambda _settings, email, otp: sent_codes.append((email, otp)),
+        lambda _settings, email, otp, display_name: sent_codes.append((email, otp)),
     )
 
     with session_factory() as db:

@@ -145,9 +145,11 @@ export default function AppTopbar() {
             <Link to={isStaffRole(user?.role) ? "/librarian/bookings" : "/my-bookings"} onClick={() => setOpen(false)}>
               {isStaffRole(user?.role) ? "Quản lý phòng được đặt →" : "Xem lịch đặt của tôi →"}
             </Link>
-            <Link to={isStaffRole(user?.role) ? "/librarian/checkin" : "/checkin"} onClick={() => setOpen(false)}>
-              Mở trang check-in QR →
-            </Link>
+            {isStaffRole(user?.role) && (
+              <Link to="/librarian/checkin" onClick={() => setOpen(false)}>
+                Mở trang check-in QR →
+              </Link>
+            )}
           </section>
         )}
       </div>

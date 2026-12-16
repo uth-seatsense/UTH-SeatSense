@@ -338,9 +338,10 @@ export function updateRoom(roomId, payload) {
   return requestApi(`rooms/${roomId}`, { method: "PATCH", body: payload });
 }
 
-export function getAuditLogs({ roomId, limit = 20, offset = 0, signal } = {}) {
+export function getAuditLogs({ roomId, userId, limit = 20, offset = 0, signal } = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (roomId) params.set("room_id", String(roomId));
+  if (userId) params.set("user_id", String(userId));
   return requestApi(`admin/audit-logs?${params}`, { signal });
 }
 
@@ -439,9 +440,16 @@ export function completeAdminBooking(bookingId) {
   });
 }
 
-export function startCountingSession(roomId, initialCount) {
+export function startCountingSession(roomId, initialCount, manualOverride = false) {
   return requestApi(`occupancy/rooms/${roomId}/counting-sessions`, {
     method: "POST",
-    body: { initial_count: initialCount },
+    body: { initial_count: initialCount, manual_override: manualOverride },
+  });
+}
+
+export function calibrateRoomCount(roomId, newCount) {
+  return requestApi(`occupancy/rooms/${roomId}/calibrations`, {
+    method: "POST",
+    body: { new_count: newCount, reason: "Hiệu chỉnh số người thực tế" },
   });
 }
