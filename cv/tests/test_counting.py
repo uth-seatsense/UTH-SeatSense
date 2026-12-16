@@ -12,9 +12,11 @@ def test_counting_modules_are_importable() -> None:
 
 class HostLineCountingTests(unittest.TestCase):
     def test_two_tracks_cross_while_one_lingers_at_line(self):
-        counter = LineCounter(LineConfig((0.5, 0), (0.5, 1)))
+        counter = LineCounter(LineConfig((0.5, 0), (0.5, 1)), initial_count=1)
         frames = [
             (0, (60, 30)),
+            (50, (60, 30)),
+            (100, (60, 30)),
             (200, (50.5, 40)),
             (400, (49.5, 60)),
             (600, (55, 65)),

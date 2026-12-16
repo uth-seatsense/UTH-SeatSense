@@ -50,8 +50,9 @@ class Settings(BaseSettings):
     booking_cancel_cutoff_minutes: int = Field(default=30, ge=0, le=1440)
     checkin_grace_minutes: int = Field(default=15, ge=1, le=60)
     llm_api_key: SecretStr | None = Field(default=None, repr=False)
-    llm_provider: Literal["openai", "shopaipro"] = "shopaipro"
+    llm_provider: Literal["openai", "shopaipro", "gemini"] = "shopaipro"
     llm_model: str = Field(default="nemotron-super", min_length=1, max_length=100)
+    chat_rag_enabled: bool = True
     chat_enabled: bool = False
     chat_mode: Literal["scripted", "llm"] = "llm"
     chat_rate_limit_per_minute: int = Field(default=15, ge=1, le=120)

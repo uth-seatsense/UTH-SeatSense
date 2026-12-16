@@ -23,7 +23,7 @@ def process_video(source, output_root, detector, fallback_fps=None, annotate=Fal
     CountResult(session_id="validation", camera_id=camera_id, room_id=room_id,
                 frame_index=0, timestamp_ms=0, recorded_at=datetime.now(timezone.utc),
                 people_count=0, tracked_count=0, line_enabled=False)
-    counter = LineCounter(line_config) if line_config else None
+    counter = LineCounter(line_config, initial_count=initial_occupancy or 0) if line_config else None
     source = Path(source)
     if not source.is_file():
         raise FileNotFoundError(f"Video not found: {source}")
@@ -114,6 +114,8 @@ def process_video(source, output_root, detector, fallback_fps=None, annotate=Fal
                        initial_occupancy=initial_occupancy,
                        estimated_occupancy=payload["estimated_occupancy"] if index else initial_occupancy,
                        occupancy_underflow=payload["occupancy_underflow"] if index else False)
+        if counter:
+            summary.update(counter.out_stats())
         (output / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         return summary
     finally:

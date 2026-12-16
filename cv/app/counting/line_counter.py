@@ -1,6 +1,9 @@
 """Finite normalized line crossing using tracked bbox bottom centers."""
 from dataclasses import dataclass
+import logging
 import math
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -28,15 +31,31 @@ class _Track:
     last_seen: float
     side: int = 0
     anchor: tuple[float, float] | None = None
-    origin_confirmed: bool = False
+    approach: tuple[float, float] | None = None
+    candidate_side: int = 0
+    candidate_since: float = 0
     reach: float = 0
     frames: int = 0
     crosses_segment: bool = False
     last_event: float = -math.inf
 
 
+def _overlaps(a, b):
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    union = (a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - w*h
+    return union > 0 and w*h >= 0.7 * union
+
+
 class LineCounter:
-    def __init__(self, config):
+    def __init__(self, config, initial_count=0):
+        if initial_count < 0:
+            raise ValueError("Negative initial count")
+        self.initial_count = initial_count
+        self.untracked = None
+        self.raw_out_count = 0
+        self.pending_out = []
+        self.rejected_out_count = 0
         self.config = config
         self.states = {}
         self.in_count = 0
@@ -49,32 +68,54 @@ class LineCounter:
         dx, dy = cfg.end[0] - ax, cfg.end[1] - ay
         length = math.hypot(dx, dy)
         events = []
+        # ByteTrack can assign an ID one frame late. Only link unambiguous
+        # single-person frames, never guess among nearby people.
+        previous = self.untracked
+        self.untracked = None
         seen = set()
         for detection in detections:
             identity = detection["track_id"]
-            if identity is None or identity in seen:
+            if identity in seen:
                 continue
             seen.add(identity)
             x1, _, x2, y2 = detection["bbox_xyxy"]
             point = ((x1 + x2) / (2 * width), y2 / height)
             distance = (dx * (point[1] - ay) - dy * (point[0] - ax)) / length
+            if identity is None:
+                if len(detections) == 1:
+                    self.untracked = (timestamp_ms, detection["bbox_xyxy"], distance)
+                continue
+            if previous and len(detections) == 1 and identity not in self.states:
+                when, box, old_distance = previous
+                if (0 < timestamp_ms - when <= min(300, cfg.max_gap_ms)
+                        and abs(old_distance) > cfg.deadband and abs(distance) > cfg.deadband
+                        and old_distance * distance > 0 and abs(distance) < abs(old_distance)
+                        and _overlaps(box, detection["bbox_xyxy"])):
+                    self.states[identity] = _Track(timestamp_ms, approach=point,
+                        reach=abs(old_distance), candidate_side=1 if distance > 0 else -1, frames=1)
             track = self.states.setdefault(identity, _Track(timestamp_ms))
             track.last_seen = timestamp_ms
             gap = abs(distance)
             if gap <= cfg.deadband:
-                # A new track can enter the buffer on its second frame.
-                if track.side and not track.frames:
-                    track.origin_confirmed = True
+                # Two matching approach boxes plus the buffer confirm the origin.
+                # The destination still needs three consecutive frames.
+                if track.approach and not track.side and track.frames == 2:
+                    track.side, track.anchor = track.candidate_side, track.approach
+                track.approach = None
                 track.frames = 0
                 continue
             side = 1 if distance > 0 else -1
-            if not track.side or side == track.side:
-                track.origin_confirmed = bool(track.side)
-                track.side = side
+            if side == track.side:
                 track.reach = max(track.reach, gap)
                 track.anchor = point
                 track.frames = 0
                 continue
+            if track.frames == 0 or side != track.candidate_side:
+                track.approach = None
+                track.candidate_side = side
+                track.candidate_since = timestamp_ms
+                track.frames = 0
+                track.crosses_segment = False
             track.frames += 1
             # Check the first crossing, not the position several frames later.
             if track.frames == 1 and track.anchor is not None:
@@ -89,19 +130,54 @@ class LineCounter:
             # A brief reversal must not re-arm the counter on the wrong side.
             if timestamp_ms - track.last_event < cfg.cooldown_ms:
                 continue
-            if track.origin_confirmed and track.reach + gap < 3 * cfg.deadband:
+            if track.side and track.reach + gap < 3 * cfg.deadband:
                 continue
-            if track.origin_confirmed and track.crosses_segment:
+            if track.side and track.crosses_segment:
                 is_in = (side == 1) == (cfg.in_direction == "negative-to-positive")
-                self.in_count += int(is_in)
-                self.out_count += int(not is_in)
-                events.append({"track_id": identity, "direction": "IN" if is_in else "OUT", "confidence": detection["confidence"]})
+                events.append((track.candidate_since, {
+                    "track_id": identity, "direction": "IN" if is_in else "OUT",
+                    "confidence": detection["confidence"],
+                }))
                 track.last_event = timestamp_ms
             track.side, track.anchor, track.frames = side, point, 0
-            track.reach, track.origin_confirmed = gap, True
+            track.reach = gap
         for identity, track in self.states.items():
             if identity not in seen:
                 track.frames = 0
-                if not track.origin_confirmed:
-                    track.side, track.anchor, track.reach = 0, None, 0
-        return events
+        return self._reconcile(events, timestamp_ms)
+
+    def out_stats(self):
+        return {
+            "raw_out_count": self.raw_out_count,
+            "pending_out_count": len(self.pending_out),
+            "rejected_out_count": self.rejected_out_count,
+        }
+
+    def _reconcile(self, events, now):
+        # Only an IN already crossing at the time of a disputed OUT can resolve it.
+        while self.pending_out and now - self.pending_out[0][0] >= 5000:
+            _, expired = self.pending_out.pop(0)
+            self.rejected_out_count += 1
+            logger.warning("Discarded unmatched OUT track=%s", expired["track_id"])
+        accepted = []
+        for started, event in events:
+            if event["direction"] != "IN":
+                continue
+            self.in_count += 1
+            accepted.append(event)
+            for i, (observed, pending) in enumerate(self.pending_out):
+                if started <= observed and event["track_id"] != pending["track_id"]:
+                    self.pending_out.pop(i)
+                    self.out_count += 1
+                    accepted.append(pending)
+                    break
+        for _, event in events:
+            if event["direction"] != "OUT":
+                continue
+            self.raw_out_count += 1
+            if self.out_count < self.initial_count + self.in_count:
+                self.out_count += 1
+                accepted.append(event)
+            else:
+                self.pending_out.append((now, event))
+        return accepted
