@@ -7,6 +7,77 @@
   color: var(--pf-ink);
   background: var(--surface);
 }
+.pf-shell--librarian {
+  --pf-teal: var(--primary);
+  background:
+    radial-gradient(ellipse at top right, color-mix(in srgb, var(--primary) 8%, transparent), transparent 56%),
+    var(--surface);
+}
+.pf-shell--librarian .pf-heading h1 {
+  color: var(--text);
+}
+.pf-shell--librarian .pf-heading b {
+  font-weight: 700;
+}
+.pf-shell--librarian .pf-avatar {
+  border-color: var(--primary);
+  background: radial-gradient(circle at 25% 20%, var(--surface-card) 0, color-mix(in srgb, var(--primary) 20%, var(--surface-card)) 58%, color-mix(in srgb, var(--primary) 45%, var(--surface-card)) 100%);
+  color: var(--primary);
+}
+.pf-staff-workspace {
+  margin: 26px 0;
+  padding: 24px;
+}
+.pf-staff-workspace h2 {
+  margin: 0 0 16px;
+  color: var(--text);
+}
+.pf-staff-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.pf-staff-links a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 100px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--outline));
+  border-inline-start: 4px solid var(--primary);
+  border-radius: 12px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--primary) 7%, var(--surface-card)), var(--surface-card) 75%);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.pf-staff-links a:hover {
+  border-color: var(--primary);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 12%, transparent);
+  transform: translateY(-2px);
+}
+.pf-staff-links a > .material-symbols-outlined:first-child {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface-card));
+  color: var(--primary);
+}
+.pf-staff-links a > .material-symbols-outlined:last-child {
+  color: var(--primary);
+}
+.pf-staff-links a > span {
+  display: grid;
+  gap: 5px;
+}
+.pf-staff-links small {
+  color: var(--muted);
+  line-height: 1.5;
+}
 .pf-shell a {
   text-decoration: none;
 }
@@ -563,6 +634,9 @@
   .pf-stats {
     grid-template-columns: repeat(2, 1fr);
   }
+  .pf-staff-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 760px) {
   .pf-shell {
@@ -647,6 +721,12 @@
   }
   .pf-stats {
     gap: 12px;
+  }
+  .pf-staff-workspace {
+    padding: 18px;
+  }
+  .pf-staff-links {
+    grid-template-columns: 1fr;
   }
   .pf-stat {
     padding: 16px;

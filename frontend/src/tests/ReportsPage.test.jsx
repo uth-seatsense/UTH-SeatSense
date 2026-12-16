@@ -29,7 +29,7 @@ describe("reports page", () => {
     const roomDetails = screen.getByRole("heading", { name: "Chi tiết lượt đặt theo phòng" });
     const auditLogs = screen.getByRole("heading", { name: "Nhật ký hoạt động" });
     expect(roomDetails.compareDocumentPosition(auditLogs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText(/Chưa có dữ liệu lịch sử camera/)).toBeTruthy();
+    expect(screen.queryByText(/Chưa có dữ liệu lịch sử camera/)).toBeNull();
     expect(screen.getByRole("button", { name: /Xuất CSV/ }).disabled).toBe(false);
   });
 

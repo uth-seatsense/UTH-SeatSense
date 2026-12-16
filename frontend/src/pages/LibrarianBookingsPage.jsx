@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { cancelAdminBooking, completeAdminBooking, getAdminBookings } from "../services/api.js";
+import RoomAvailability from "../components/RoomAvailability.tsx";
+import { cancelAdminBooking, completeAdminBooking, getAdminBookings, getRooms } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { isStaffRole } from "../auth/roles.ts";
 
 const PAGE_SIZE = 20;
+const LIBRARY_TIME_ZONE = "Asia/Ho_Chi_Minh";
 const STATUS_LABELS = {
   booked: "Đã đặt",
   checked_in: "Đã check-in",
@@ -18,7 +20,7 @@ function formatSlotTime(value) {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-    timeZone: "Asia/Ho_Chi_Minh",
+    timeZone: LIBRARY_TIME_ZONE,
   }).format(new Date(value));
 }
 
@@ -31,6 +33,20 @@ export default function LibrarianBookingsPage() {
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState({ items: [], total: 0 });
+  const [scheduleRooms, setScheduleRooms] = useState([]);
+  const [scheduleRoomId, setScheduleRoomId] = useState("");
+  const [scheduleDate, setScheduleDate] = useState(() => {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: LIBRARY_TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+    const part = (type) => parts.find((item) => item.type === type)?.value ?? "";
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  });
+  const [scheduleRoomsLoading, setScheduleRoomsLoading] = useState(true);
+  const [scheduleRoomsError, setScheduleRoomsError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -90,6 +106,41 @@ export default function LibrarianBookingsPage() {
     loadBookings(controller.signal);
     return () => controller.abort();
   }, [loadBookings]);
+
+  useEffect(() => {
+    if (!isStaffRole(user?.role)) return undefined;
+    const controller = new AbortController();
+    getRooms({ signal: controller.signal })
+      .then((rooms) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(rooms)) {
+          throw new Error("Danh sách phòng trả về không hợp lệ.");
+        }
+        const activeRooms = rooms
+          .filter((room) => room.is_active && room.room_type === "topic_room")
+          .sort((left, right) =>
+            `${left.campus_code ?? ""} ${left.name}`.localeCompare(
+              `${right.campus_code ?? ""} ${right.name}`,
+              "vi",
+            ),
+          );
+        setScheduleRooms(activeRooms);
+        setScheduleRoomId((currentRoomId) =>
+          activeRooms.some((room) => String(room.id) === currentRoomId)
+            ? currentRoomId
+            : String(activeRooms[0]?.id ?? ""),
+        );
+      })
+      .catch((loadError) => {
+        if (!controller.signal.aborted) {
+          setScheduleRoomsError(loadError.message || "Không tải được danh sách phòng.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setScheduleRoomsLoading(false);
+      });
+    return () => controller.abort();
+  }, [user?.role]);
 
   if (!isStaffRole(user?.role)) {
     return (
@@ -155,6 +206,54 @@ export default function LibrarianBookingsPage() {
         <h1>Quản lý phòng được đặt</h1>
       </header>
 
+      <section className="feature-panel librarian-booking-schedule">
+        <div className="librarian-section-heading">
+          <div><h2>Khung giờ booking</h2></div>
+        </div>
+        <div className="librarian-booking-schedule-controls">
+          <label className="form-field">
+            <span>Phòng xem khung giờ</span>
+            <select
+              value={scheduleRoomId}
+              disabled={scheduleRoomsLoading || scheduleRooms.length === 0}
+              onChange={(event) => setScheduleRoomId(event.target.value)}
+            >
+              {scheduleRooms.map((room) => (
+                <option key={room.id} value={room.id}>
+                  {room.name} ({room.code}) · {room.campus_code ?? "Chưa rõ cơ sở"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="form-field">
+            <span>Ngày xem</span>
+            <input
+              type="date"
+              required
+              value={scheduleDate}
+              onChange={(event) => {
+                if (event.target.value) setScheduleDate(event.target.value);
+              }}
+            />
+          </label>
+        </div>
+        {scheduleRoomsLoading ? (
+          <p role="status">Đang tải danh sách phòng…</p>
+        ) : scheduleRoomsError ? (
+          <p className="feedback feedback--error" role="alert">{scheduleRoomsError}</p>
+        ) : scheduleRoomId ? (
+          <RoomAvailability
+            key={`${scheduleRoomId}-${scheduleDate}`}
+            roomId={Number(scheduleRoomId)}
+            selectedDate={scheduleDate}
+            timeZone={LIBRARY_TIME_ZONE}
+            showFullDaySchedule
+          />
+        ) : (
+          <p>Không có phòng đặt được.</p>
+        )}
+      </section>
+
       <section className="feature-panel">
         <div className="librarian-section-heading"><div><h2>Danh sách lượt đặt</h2></div><button type="button" className="button button--quiet" disabled={loading} onClick={() => loadBookings()}>Làm mới</button></div>
         <div className="librarian-booking-filters" aria-label="Lọc lượt đặt">
@@ -192,7 +291,7 @@ export default function LibrarianBookingsPage() {
         {notice && <p className="feedback feedback--success" role="status">{notice}</p>}
         <div className="librarian-booking-table-wrap">
           <table className="librarian-booking-table">
-            <thead><tr><th>Mã lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Ca đặt</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+            <thead><tr><th>Mã lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
               {loading && <tr><td colSpan="6" className="librarian-booking-empty">Đang tải lượt đặt…</td></tr>}
               {!loading && !error && result.items.length === 0 && <tr><td colSpan="6" className="librarian-booking-empty">Không có lượt đặt phù hợp bộ lọc.</td></tr>}

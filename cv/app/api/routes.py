@@ -12,6 +12,7 @@ from app.services.backend_ingest import (
     BackendIngestError,
 )
 from app.services.webcam import WebcamSession
+from app.services.backend_sender import video_backend
 
 router = APIRouter()
 
@@ -42,6 +43,7 @@ def configuration(request: Request):
         "max_upload_mb": 200,
         "backend_sync_url_configured": bool(backend_url),
         "backend_sync_enabled": bool(backend_url and api_key),
+        "video_sync_enabled": all(video_backend()),
     }
     launch_token = os.environ.get("CV_LAUNCH_TOKEN")
     supplied_token = request.headers.get("X-CV-Launch-Token")

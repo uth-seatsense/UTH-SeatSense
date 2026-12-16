@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import LIBRARY_ROLES, require_roles
 from app.api.errors import api_error
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.auth_session import AuthSession
 from app.models.user import User
@@ -109,7 +110,7 @@ class RoomOccupancyDetail(OccupancyStatusFields):
     room_id: int
     room_code: str
     camera_id: str | None
-    source_type: Literal["webcam"]
+    source_type: Literal["video", "webcam"]
     people_count: int | None
     tracked_count: int | None
     estimated_occupancy: int | None = Field(deprecated=True)
@@ -215,11 +216,11 @@ def read_latest_occupancy(
         room_id=room_id,
         room_code=room["room_code"],
         camera_id=snapshot.camera_id if snapshot else None,
-        source_type="webcam",
+        source_type=settings.cv_occupancy_source,
         people_count=snapshot.people_count if snapshot else None,
         tracked_count=snapshot.tracked_count if snapshot else None,
-        estimated_occupancy=room["current_count"],
-        available_seats=room["available_seats"],
+        estimated_occupancy=room["current_count"] if data_status != "insufficient" else None,
+        available_seats=room["available_seats"] if data_status != "insufficient" else None,
         over_capacity=room["over_capacity"],
         occupancy_underflow=room["underflow"],
         recorded_at=room["observed_at"],

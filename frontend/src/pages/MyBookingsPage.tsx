@@ -701,16 +701,11 @@ export default function MyBookingsPage() {
                     </article>
                   </div>
                 </section>
-                <div className="mb-bottom-note">
-                  <Icon>school</Icon>
-                  <span>Một chỗ ngồi tốt. Một buổi học hiệu quả.</span>
-                </div>
               </div>
             </div>
           )}
         </main>
         <footer className="mb-site-footer">
-          <span>UTH-SeatSense · Không gian học tập, kết nối tri thức</span>
           <Link to="/checkin">
             Hướng dẫn Check-in QR <Icon>arrow_outward</Icon>
           </Link>

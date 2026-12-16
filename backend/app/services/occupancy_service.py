@@ -185,6 +185,7 @@ class OccupancyService:
         db: Session, *, room_id: int | None = None, campus: str | None = None
     ) -> list[dict]:
         now = datetime.now(timezone.utc)
+        source = settings.cv_occupancy_source
         # The capacity fixture migration manages this column separately from the Room ORM.
         capacity_confirmed = literal_column("rooms.capacity_confirmed", Boolean)
         delta = case(
@@ -196,7 +197,7 @@ class OccupancyService:
             select(func.max(CVCountRecord.received_at))
             .where(
                 CVCountRecord.room_id == Room.id,
-                CVCountRecord.source_type == "webcam",
+                CVCountRecord.source_type == source,
             )
             .correlate(Room)
             .scalar_subquery()
@@ -205,7 +206,7 @@ class OccupancyService:
             select(func.max(CVCountRecord.recorded_at))
             .where(
                 CVCountRecord.room_id == Room.id,
-                CVCountRecord.source_type == "webcam",
+                CVCountRecord.source_type == source,
                 CVCountRecord.recorded_at <= now,
             )
             .correlate(Room)
@@ -215,7 +216,7 @@ class OccupancyService:
             select(CVCountRecord.people_count)
             .where(
                 CVCountRecord.room_id == Room.id,
-                CVCountRecord.source_type == "webcam",
+                CVCountRecord.source_type == source,
                 CVCountRecord.recorded_at <= now,
             )
             .order_by(CVCountRecord.recorded_at.desc(), CVCountRecord.id.desc())
@@ -227,7 +228,7 @@ class OccupancyService:
             select(CVCountRecord.estimated_occupancy)
             .where(
                 CVCountRecord.room_id == Room.id,
-                CVCountRecord.source_type == "webcam",
+                CVCountRecord.source_type == source,
                 CVCountRecord.recorded_at <= now,
             )
             .order_by(CVCountRecord.recorded_at.desc(), CVCountRecord.id.desc())
@@ -274,6 +275,7 @@ class OccupancyService:
             .outerjoin(
                 CountingSession,
                 and_(
+                    source == "webcam",
                     CountingSession.room_id == Room.id,
                     CountingSession.ended_at.is_(None),
                 ),
@@ -498,7 +500,7 @@ class OccupancyService:
                 over_capacity = current_count > row.capacity
             status_fields = OccupancyService.room_status(
                 current_count, row.capacity, observed_at,
-                device_status=None if row.room_type in TOPIC_ROOM_TYPES else row.device_status,
+                device_status=None if source == "video" or row.room_type in TOPIC_ROOM_TYPES else row.device_status,
                 now=now,
             )
             if row.room_type in TOPIC_ROOM_TYPES:
