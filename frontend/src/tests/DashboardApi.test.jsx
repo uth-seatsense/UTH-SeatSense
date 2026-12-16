@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardPage from "../pages/DashboardPage.jsx";
@@ -23,6 +23,28 @@ vi.mock("../services/api.js", () => ({
 describe("live dashboard occupancy", () => {
   beforeEach(() => vi.mocked(useAuth).mockReturnValue({ user: null }));
 
+  it("polls each second without hiding values or overlapping a slow request", async () => {
+    vi.useFakeTimers();
+    let finish;
+    vi.mocked(getCurrentOccupancy).mockReset().mockResolvedValueOnce({ count: 7 })
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(getRoomOccupancyStatus).mockResolvedValue({ rooms: [] });
+    try {
+      const page = render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(getCurrentOccupancy).toHaveBeenCalledTimes(2);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(getCurrentOccupancy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("7")).toBeTruthy();
+      expect(screen.queryByText(/đang làm mới/i)).toBeNull();
+      await act(async () => { finish({ count: 8 }); });
+      expect(screen.getByText("8")).toBeTruthy();
+      page.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("loads operational metrics for librarians from the dashboard API", async () => {
     vi.mocked(useAuth).mockReturnValue({ user: { role: "librarian" } });
     vi.mocked(getCurrentOccupancy).mockResolvedValue(null);
@@ -34,7 +56,7 @@ describe("live dashboard occupancy", () => {
       utilization_rate: 25,
     });
     render(<MemoryRouter><DashboardPage /></MemoryRouter>);
-    await screen.findByTestId("dashboard-operations");
+    await waitFor(() => expect(screen.getByTestId("dashboard-operations").textContent).toContain("8"));
     expect(getDashboardSummary).toHaveBeenCalledWith(expect.objectContaining({ campus: "CS1" }));
     expect(screen.getByText("Bookings").closest("section").textContent).toContain("8");
     expect(screen.getByText("Check-ins").closest("section").textContent).toContain("5");

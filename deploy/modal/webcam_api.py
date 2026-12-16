@@ -80,10 +80,12 @@ def install(web, model, person_classes, lock):
             now = datetime.now(timezone.utc).isoformat()
             elapsed = (time.monotonic()-session["started"])*1000
             counter, options = session["counter"], session["options"]
-            crossings = counter.update(detections, image.shape[1], image.shape[0], elapsed)
             if session["baseline_count"] is None:
                 session["baseline_count"] = len(detections)
             baseline = session["baseline_count"]
+            if frame_index == 0:
+                counter.initial_count = baseline
+            crossings = counter.update(detections, image.shape[1], image.shape[0], elapsed)
             raw = baseline+counter.in_count-counter.out_count
             record = dict(schema_version="1.0", session_id=str(identity), camera_id=options.camera_id,
                 room_id=options.room_code, source_type="webcam", frame_index=frame_index,
@@ -95,6 +97,7 @@ def install(web, model, person_classes, lock):
                 device_id=options.camera_id, direction=e["direction"].lower(), event_time=now,
                 device_status="online") for e in crossings]
             result = dict(record=record, events=events, detections=detections,
+                **counter.out_stats(),
                 frame_width=image.shape[1], frame_height=image.shape[0])
             session.update(index=frame_index, last=result, seen=time.monotonic())
             return result

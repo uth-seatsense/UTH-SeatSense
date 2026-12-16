@@ -10,7 +10,7 @@ image = (
     .pip_install("lap>=0.5.12,<1")
     .add_local_file(ROOT / "best.pt", "/models/best.pt")
     .add_local_file(ROOT / "webcam_api.py", "/opt/seatsense/webcam_api.py")
-    .add_local_file(ROOT / "webcam_counter.py", "/opt/seatsense/webcam_counter.py")
+    .add_local_file(ROOT.parents[1] / "cv/app/counting/line_counter.py", "/opt/seatsense/webcam_counter.py")
     .add_local_file(ROOT.parent.parent / "backend/app/assets/uth-logo.png", "/opt/seatsense/uth-logo.png")
 )
 app = modal.App("uth-seatsense-yolo", image=image)

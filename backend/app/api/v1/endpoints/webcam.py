@@ -145,6 +145,9 @@ def _persist(claims, result):
             OccupancyService().receive_count_event(db, CountEventCreate.model_validate(event))
     CVCountService().save_many([record])
     return {"room_code": claims["room_code"], "frame_index": record.frame_index,
+        "raw_out_count": result.get("raw_out_count", record.out_count),
+        "pending_out_count": result.get("pending_out_count", 0),
+        "rejected_out_count": result.get("rejected_out_count", 0),
         "visible_people": record.people_count, "in_count": record.in_count, "out_count": record.out_count,
         "estimated_occupancy": record.estimated_occupancy, "detections": result["detections"],
         "frame_width": result["frame_width"], "frame_height": result["frame_height"]}

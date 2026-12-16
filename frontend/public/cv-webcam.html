@@ -16,13 +16,14 @@
 <div class="controls">
 <label>Thiết bị webcam<select id="device"><option value="">Chọn webcam</option></select></label>
 <button id="scan" class="secondary">Quét camera</button>
-<label>Số người ban đầu (để trống để camera tự đếm)<input id="initial" type="number" min="0" max="10000" step="1" placeholder="Tự nhận diện ở frame đầu"></label>
+<label>Số người ban đầu trong phòng<input id="initial" type="number" min="0" max="10000" step="1" required value="0"></label>
 <label>Chiều IN qua vạch<select id="direction"><option value="positive-to-negative">Trái → phải</option><option value="negative-to-positive">Phải → trái</option></select></label>
 <button id="start">Bắt đầu</button><button id="stop" class="secondary" disabled>Dừng</button>
 </div>
 <small>Ảnh webcam được gửi qua HTTPS tới Render và YOLO Modal để xử lý. Không ghi ảnh/video; số đếm, sự kiện và thời gian được lưu vào hệ thống. Máy này cần mở trang trong suốt phiên đếm.</small>
 <div id="previewBox" class="preview"><video id="video" muted playsinline></video><canvas id="preview" width="640" height="480"></canvas></div>
-<div class="stats"><div>Đang thấy<strong id="visible">—</strong></div><div>IN<strong id="in">—</strong></div><div>OUT<strong id="out">—</strong></div><div>Ước tính trong phòng<strong id="occupancy">—</strong></div><div>Frame đã lưu<strong id="frame">—</strong></div></div>
+<div class="stats"><div>Đang thấy<strong id="visible">—</strong></div><div>IN<strong id="in">—</strong></div><div>OUT<strong id="out">—</strong></div><div>Ước tính trong phòng<strong id="occupancy">—</strong></div><div>Khung hình/giây<strong id="frame">—</strong></div></div>
+<small id="audit"></small>
 <small>“Đang thấy” là người trong khung hình. Ước tính trong phòng = số ban đầu + IN − OUT. Đếm theo vạch không xác định ghế có người hay đồ vật.</small>
 </section>
 </main>
@@ -49,7 +50,7 @@ async function request(path,options={}){
 async function access(){
  if(!rooms[code]){status('URL phòng không hợp lệ.',true);return;}
  el('heading').textContent='Camera · '+code;el('fixedRoom').textContent=code;el('roomName').textContent=rooms[code];
- try{const config=await request(endpoint+'/config');el('camera').hidden=false;status((config.public?'Trang webcam công khai (thử nghiệm). ':'')+'Phòng: '+code+'. Chọn webcam và để trống số ban đầu để camera nhận diện.');await cameras(false);}
+ try{const config=await request(endpoint+'/config');el('camera').hidden=false;status((config.public?'Trang webcam công khai (thử nghiệm). ':'')+'Phòng: '+code+'. Chọn webcam và xác nhận số người đang có trong phòng.');await cameras(false);}
  catch(error){status('Camera service connection failed: '+error.message,true);}
 }
 async function cameras(permission){
@@ -70,7 +71,7 @@ async function stop(){
 async function start(){
  if(running)return;
  const initialValue=el('initial').value,initial=initialValue===''?null:Number(initialValue),device=el('device').value;
- if(initial!==null&&(!Number.isInteger(initial)||initial<0||initial>10000)){status('Nhập số ban đầu hợp lệ hoặc để trống để camera tự nhận diện.',true);return;}
+ if(!el("initial").checkValidity()||!Number.isInteger(initial)){status('Nhập số người ban đầu từ 0 đến 10.000.',true);return;}
  if(!device){status('Bấm Quét camera rồi chọn đúng webcam.',true);return;}
  controls(true);el('stop').disabled=true;status('Đang mở camera và khởi tạo YOLO Modal…');
  try{
@@ -78,11 +79,14 @@ async function start(){
   video.srcObject=stream;await video.play();
   previewBox.style.aspectRatio=video.videoWidth+' / '+video.videoHeight;
   previewBox.classList.add('active');
+  for(const id of ['in','out','frame'])el(id).textContent='0';
+  el('audit').textContent='';el('occupancy').textContent=initial;el('visible').textContent='—';
   const result=await request(endpoint+'/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initial_count:initial,in_direction:el('direction').value})});
   session=result.session;index=0;running=true;generation++;el('stop').disabled=false;loop(generation);
  }catch(error){await stop();status(error.name==='NotAllowedError'?'Camera bị từ chối. Cho phép quyền camera cho trang này trong trình duyệt/Windows rồi thử lại.':error.message,true);}
 }
 async function loop(run){
+ let measuredAt=performance.now(),frames=0;
  while(running&&run===generation){
   const before=performance.now(),scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
   const width=Math.round(video.videoWidth*scale),height=Math.round(video.videoHeight*scale);
@@ -95,12 +99,23 @@ async function loop(run){
    let data;for(let attempt=0;attempt<2;attempt++){try{data=await request(endpoint+'/frames?frame_index='+index,{method:'POST',headers:{'Content-Type':'image/jpeg','X-CV-Session':session},body:blob});break;}catch(error){if(attempt||![502,503,504].includes(error.status))throw error;await new Promise(resolve=>setTimeout(resolve,800));}}
    if(!running||run!==generation)return;
    clearOverlay();
-   if(performance.now()-before<500){
-    canvas.width=width;canvas.height=height;ctx.strokeStyle='#32dbb3';ctx.lineWidth=2;
-    for(const item of data.detections){const [x1,y1,x2,y2]=item.bbox_xyxy;ctx.strokeRect(x1,y1,x2-x1,y2-y1);}
-    overlayTimer=setTimeout(clearOverlay,500);
+   const w=data.frame_width||width,h=data.frame_height||height;
+   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+   ctx.strokeStyle='#22ff77';ctx.lineWidth=3;
+   for(const item of data.detections){
+    const [x1,y1,x2,y2]=item.bbox_xyxy;
+    ctx.strokeRect(x1,y1,x2-x1,y2-y1);
    }
-   el('visible').textContent=data.visible_people;el('in').textContent=data.in_count;el('out').textContent=data.out_count;el('occupancy').textContent=data.estimated_occupancy;el('frame').textContent=data.frame_index;
+   // Keep the latest detections until the next result, with a stale-frame cutoff.
+   overlayTimer=setTimeout(clearOverlay,Math.min(3000,Math.max(1000,2*(performance.now()-before))));
+   const now=performance.now();
+   frames++;
+   if(now-measuredAt>=1000){
+    el('frame').textContent=(frames*1000/(now-measuredAt)).toFixed(1);
+    frames=0;measuredAt=now;
+   }
+   el('visible').textContent=data.visible_people;el('in').textContent=data.in_count;el('out').textContent=data.out_count;el('occupancy').textContent=data.estimated_occupancy;
+   el('audit').textContent='OUT phát hiện: '+(data.raw_out_count??data.out_count)+' · Chờ đối soát: '+(data.pending_out_count??0)+' · Đã loại: '+(data.rejected_out_count??0);
    status(code+' · Đã lưu vào backend · '+new Date().toLocaleTimeString('vi-VN'));index++;
   }catch(error){if(run===generation){await stop();status(error.message+' Phiên đã dừng; kiểm tra số ban đầu trước khi bắt đầu lại.',true);}return;}
   await new Promise(resolve=>setTimeout(resolve,Math.max(0,200-(performance.now()-before))));

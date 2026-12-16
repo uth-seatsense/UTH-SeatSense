@@ -94,6 +94,8 @@ class ToolFunction(BaseModel):
 
 
 class ToolCall(BaseModel):
+    # Gemini returns a thought signature for subsequent tool turns.
+    extra_content: dict | None = None
     id: str = Field(min_length=1, max_length=200, pattern=r"^[a-zA-Z0-9_-]+$")
     type: Literal["function"]
     function: ToolFunction
@@ -238,7 +240,15 @@ class ChatLLMClient:
         }
         shopai = self.config.llm_provider == "shopaipro"
         url = "https://api.openai.com/v1/chat/completions"
-        if shopai:
+        if self.config.llm_provider == "gemini":
+            url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+            payload.pop("store")
+            payload.pop("parallel_tool_calls")
+            payload["max_tokens"] = payload.pop("max_completion_tokens")
+            if not tools:
+                payload.pop("tools")
+                payload.pop("tool_choice")
+        elif shopai:
             url = "https://api.shopaipro.tech/v1/responses"
             payload = _responses_payload(self.config.llm_model, messages, tools)
         try:
@@ -300,8 +310,8 @@ class ChatService:
         if (answer := self._direct_room_answer(db, request.message)) is not None:
             return answer
         now = datetime.now(timezone.utc)
-        sources = library_sources(self.config)
-        if (answer := retrieve_library_answer(request.message, sources, now)) is not None:
+        sources = library_sources(self.config) if self.config.chat_rag_enabled else {}
+        if sources and (answer := retrieve_library_answer(request.message, sources, now)) is not None:
             return ChatResponse(answer=answer)
         budget = self.config.chat_timeout_seconds
         deadline = monotonic() + budget if budget else None
@@ -366,7 +376,7 @@ class ChatService:
         text = unicodedata.normalize("NFD", message.lower().replace("đ", "d"))
         text = "".join(char for char in text if not unicodedata.combining(char))
         text = " ".join(re.findall(r"[a-z0-9]+", text))
-        if re.fullmatch(r"(?:(?:huong dan (?:cach )?|cach ))?dat phong(?: chuyen de)?", text):
+        if self.config.chat_rag_enabled and re.fullmatch(r"(?:(?:huong dan (?:cach )?|cach ))?dat phong(?: chuyen de)?", text):
             source = library_sources(self.config)["book_room"]
             return ChatResponse(answer=source.text, suggested_actions=[
                 SuggestedAction(type="view_booking", label="Mở trang Đặt phòng", url="/booking"),
