@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  loadBookingReport, reportCsv, reportPreset,
+  loadBookingReport, reportPreset, reportXlsx,
   reportRangeError, summarizeBookings,
 } from "../services/reports.js";
 import AuditLogsPanel from "../components/AuditLogsPanel.jsx";
@@ -51,20 +51,20 @@ export default function ReportsPage() {
     if (value !== "custom") setFilters((current) => ({ ...current, ...reportPreset(value) }));
   }
 
-  function exportCsv() {
+  function exportXlsx() {
     setExportError("");
     let url;
     try {
-      const blob = new Blob([reportCsv(summary, applied)], { type: "text/csv;charset=utf-8;" });
+      const blob = reportXlsx(summary, applied);
       url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `bao-cao-${applied.campusCode || "tat-ca"}-${applied.start}-${applied.end}.csv`;
+      link.download = `bao-cao-${applied.campusCode || "tat-ca"}-${applied.start}-${applied.end}.xlsx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
     } catch {
-      setExportError("Không thể xuất CSV. Vui lòng thử lại.");
+      setExportError("Không thể xuất XLSX. Vui lòng thử lại.");
     } finally {
       if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
@@ -77,10 +77,10 @@ export default function ReportsPage() {
   return (
     <main className="feature-page reports-page">
       <header className="feature-heading reports-heading">
-        <div><p className="eyebrow">THƯ VIỆN UTH / PHÂN TÍCH DỮ LIỆU</p><h1>Thống kê & báo cáo</h1><p>Theo dõi lượt đặt, tình hình nhận phòng và mức khai thác phòng chuyên đề.</p></div>
+        <div><h1>Thống kê & báo cáo</h1></div>
         <div className="reports-actions">
           <button className="button button--quiet" disabled={!canExport} type="button" onClick={() => window.print()}>{icon("print")}In / lưu PDF</button>
-          <button className="button button--primary" disabled={!canExport} type="button" onClick={exportCsv}>{icon("download")}Xuất CSV</button>
+          <button className="button button--primary" disabled={!canExport} type="button" onClick={exportXlsx}>{icon("download")}Xuất XLSX</button>
         </div>
       </header>
 
