@@ -92,6 +92,35 @@ private enum class BookingFilter(
     NoShow("Không đến", "no_show"),
 }
 
+internal object MyBookingsTicketHelper {
+    fun isQrTokenActive(token: CheckInToken?, nowInstant: Instant): Boolean {
+        if (token == null) return false
+        val expiresAt = SeatSenseFormatters.parseInstantOrNull(token.expiresAt) ?: return false
+        return expiresAt.isAfter(nowInstant)
+    }
+
+    fun isFallbackCodeValid(token: CheckInToken?, nowInstant: Instant): Boolean {
+        if (token == null || token.fallbackCode.isNullOrBlank()) return false
+        val expiresAt = SeatSenseFormatters.parseInstantOrNull(token.fallbackCodeExpiresAt) ?: return false
+        return expiresAt.isAfter(nowInstant)
+    }
+
+    fun isFallbackCodeWindowOpen(
+        booking: Booking,
+        token: CheckInToken?,
+        nowInstant: Instant,
+    ): Boolean {
+        if (booking.status != "booked" || token == null) return false
+        val validFrom = SeatSenseFormatters.parseInstantOrNull(token.validFrom)
+            ?: SeatSenseFormatters.effectiveCheckInOpenInstant(booking)
+            ?: return false
+        val expiresAt = SeatSenseFormatters.parseInstantOrNull(token.expiresAt)
+            ?: SeatSenseFormatters.effectiveCheckInDeadlineInstant(booking)
+            ?: validFrom.plusSeconds(15 * 60L)
+        return !nowInstant.isBefore(validFrom) && nowInstant.isBefore(expiresAt)
+    }
+}
+
 @Composable
 internal fun MyBookingsTopBar(
     busy: Boolean,
@@ -204,6 +233,8 @@ internal fun MyBookingsScreen(
     user: UserProfile,
     bookings: List<Booking>,
     checkInTokens: Map<Int, CheckInToken>,
+    fallbackCodeBusyIds: Set<Int> = emptySet(),
+    fallbackCodeErrors: Map<Int, String> = emptyMap(),
     busy: Boolean,
     error: String?,
     notice: String?,
@@ -211,7 +242,9 @@ internal fun MyBookingsScreen(
     onFeedbackNotice: (String) -> Unit,
     onFeedbackError: (String) -> Unit,
     onGenerateQr: (Int) -> Unit,
+    onCreateFallbackCode: (Int) -> Unit = {},
     onCancelBooking: (Int) -> Unit,
+    onReturnBookingEarly: (Int) -> Unit = {},
     onScanQr: () -> Unit,
     onGoToBooking: () -> Unit,
 ) {
@@ -235,6 +268,7 @@ internal fun MyBookingsScreen(
         )
     }
     var cancelTarget by remember { mutableStateOf<Booking?>(null) }
+    var earlyReturnTarget by remember { mutableStateOf<Booking?>(null) }
 
     var nowInstant by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(Unit) {
@@ -337,16 +371,19 @@ internal fun MyBookingsScreen(
                         booking = booking,
                         user = user,
                         token = checkInTokens[booking.id],
+                        creatingFallbackCode = booking.id in fallbackCodeBusyIds,
+                        fallbackCodeError = fallbackCodeErrors[booking.id],
                         nowInstant = nowInstant,
                         busy = busy,
                         onGenerateQr = { onGenerateQr(booking.id) },
-                        onCopyToken = { code ->
+                        onCreateFallbackCode = { onCreateFallbackCode(booking.id) },
+                        onCopyFallbackCode = { code ->
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             if (clipboard != null) {
-                                clipboard.setPrimaryClip(ClipData.newPlainText("UTH SeatSense Check-in Code", code))
-                                onFeedbackNotice("Đã sao chép mã check-in.")
+                                clipboard.setPrimaryClip(ClipData.newPlainText("UTH SeatSense Fallback Code", code))
+                                onFeedbackNotice("Đã sao chép mã dự phòng.")
                             } else {
-                                onFeedbackError("Không thể sao chép tự động. Hãy chạm giữ mã để sao chép.")
+                                onFeedbackError("Không thể sao chép tự động. Hãy đọc mã này cho thủ thư.")
                             }
                         },
                         onSaveQr = { bitmap ->
@@ -367,7 +404,13 @@ internal fun MyBookingsScreen(
 
             items(nonBookedList, key = { "card-${it.id}" }) { booking ->
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    BookingHistoryCard(booking = booking)
+                    BookingHistoryCard(
+                        booking = booking,
+                        canCancel = SeatSenseFormatters.canCancelBooking(booking, nowInstant),
+                        busy = busy,
+                        onRequestCancel = { cancelTarget = booking },
+                        onRequestEarlyReturn = { earlyReturnTarget = booking },
+                    )
                 }
             }
         }
@@ -379,7 +422,7 @@ internal fun MyBookingsScreen(
             title = { Text("Xác nhận hủy đặt phòng", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Bạn có chắc muốn hủy lượt đặt ${target.roomName} (${SeatSenseFormatters.formatTimeRange(target.startsAt, target.endsAt)})?\n\nLưu ý: Hệ thống chỉ cho phép hủy trước giờ bắt đầu ít nhất 30 phút.",
+                    "Bạn có chắc muốn hủy lượt đặt ${target.roomName} (${SeatSenseFormatters.formatTimeRange(target.startsAt, target.endsAt)})?\n\nLưu ý: Hệ thống cho phép hủy trước hạn check-in (kể cả khi đã check-in sớm trước giờ ca bắt đầu).",
                     fontSize = 12.5.sp,
                     color = SeatSenseColors.TextSecondary,
                 )
@@ -403,6 +446,37 @@ internal fun MyBookingsScreen(
             },
         )
     }
+
+    earlyReturnTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { earlyReturnTarget = null },
+            title = { Text("Xác nhận trả phòng sớm", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Bạn xác nhận nhóm đã kết thúc sử dụng ${target.roomName} và trả lại phòng sớm ngay bây giờ?\n\nPhòng sẽ được giải phóng ngay để sinh viên khác có thể đặt.",
+                    fontSize = 12.5.sp,
+                    color = SeatSenseColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = target.id
+                        earlyReturnTarget = null
+                        onReturnBookingEarly(id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
+                ) {
+                    Text("Xác nhận trả phòng")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { earlyReturnTarget = null }) {
+                    Text("Tiếp tục sử dụng")
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -410,31 +484,59 @@ private fun BoardingPassTicketCard(
     booking: Booking,
     user: UserProfile,
     token: CheckInToken?,
+    creatingFallbackCode: Boolean,
+    fallbackCodeError: String?,
     nowInstant: Instant,
     busy: Boolean,
     onGenerateQr: () -> Unit,
-    onCopyToken: (String) -> Unit,
+    onCreateFallbackCode: () -> Unit,
+    onCopyFallbackCode: (String) -> Unit,
     onSaveQr: (Bitmap) -> Unit,
     onScanQr: () -> Unit,
     onRequestCancel: () -> Unit,
 ) {
-    val qrPayload = remember(token) {
-        token?.let {
-            JSONObject()
-                .put("booking_id", it.bookingId)
-                .put("qr_token", it.token)
-                .toString()
+    val qrActive = remember(token, nowInstant) {
+        MyBookingsTicketHelper.isQrTokenActive(token, nowInstant)
+    }
+    val fallbackCodeValid = remember(token, nowInstant) {
+        MyBookingsTicketHelper.isFallbackCodeValid(token, nowInstant)
+    }
+    val fallbackCodeWindowOpen = remember(booking, token, nowInstant) {
+        MyBookingsTicketHelper.isFallbackCodeWindowOpen(booking, token, nowInstant)
+    }
+    val qrPayload = remember(token, qrActive) {
+        if (!qrActive) {
+            null
+        } else {
+            token?.let {
+                JSONObject()
+                    .put("booking_id", it.bookingId)
+                    .put("qr_token", it.token)
+                    .toString()
+            }
         }
     }
     val qrBitmap = remember(qrPayload) {
         qrPayload?.let { generateQrBitmap(it) }
     }
     val (countdownText, insideOrPastWindow) = SeatSenseFormatters.checkInCountdownText(
-        startsAtIso = booking.startsAt,
+        booking = booking,
         nowInstant = nowInstant,
     )
-    val (winStart, winEndDefault) = remember(booking.startsAt) {
-        SeatSenseFormatters.checkInWindowRange(booking.startsAt)
+    val (winStartDefault, winEndDefault) = remember(
+        booking.startsAt,
+        booking.bookingKind,
+        booking.checkinOpenAt,
+        booking.checkinDeadline,
+    ) {
+        SeatSenseFormatters.checkInWindowRangeForBooking(booking)
+    }
+    val winStart = remember(token, winStartDefault) {
+        token?.validFrom
+            ?.takeIf { it.isNotBlank() }
+            ?.let { SeatSenseFormatters.formatLocalTimeHm(it) }
+            ?.takeIf { it != "--:--" }
+            ?: winStartDefault
     }
     val winEnd = remember(token, winEndDefault) {
         token?.expiresAt
@@ -443,8 +545,10 @@ private fun BoardingPassTicketCard(
             ?.takeIf { it != "--:--" }
             ?: winEndDefault
     }
-    val cancelDeadline = remember(booking.startsAt) {
-        SeatSenseFormatters.cancelDeadlineHm(booking.startsAt)
+    val canCancel = SeatSenseFormatters.canCancelBooking(booking, nowInstant)
+    val cancelDeadline = remember(booking.startsAt, booking.checkinDeadline, booking.bookingKind) {
+        val deadlineInstant = SeatSenseFormatters.effectiveCheckInDeadlineInstant(booking)
+        deadlineInstant?.let { SeatSenseFormatters.formatLocalTimeHm(it.toString()) } ?: "--:--"
     }
 
     Surface(
@@ -722,14 +826,18 @@ private fun BoardingPassTicketCard(
                                         modifier = Modifier.size(34.dp),
                                     )
                                     Text(
-                                        text = "Bấm để cấp mã QR dùng một lần",
+                                        text = if (token != null && !qrActive) {
+                                            "Mã QR đã hết khung giờ check-in"
+                                        } else {
+                                            "Bấm để cấp mã QR dùng một lần"
+                                        },
                                         color = SeatSenseColors.TextSecondary,
                                         fontSize = 11.5.sp,
                                         textAlign = TextAlign.Center,
                                     )
                                     Button(
                                         onClick = onGenerateQr,
-                                        enabled = !busy,
+                                        enabled = !busy && !(token != null && !qrActive),
                                         colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
                                         shape = RoundedCornerShape(8.dp),
                                     ) {
@@ -773,58 +881,139 @@ private fun BoardingPassTicketCard(
                         }
 
                         if (booking.status == "booked") {
-                            if (token != null) {
+                            if (token != null && qrActive) {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Text(
-                                        text = "Mã xác nhận nhận phòng",
-                                        color = SeatSenseColors.TextPrimary,
+                                        text = buildAnnotatedString {
+                                            append("Phòng: ")
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = SeatSenseColors.TextPrimary)) {
+                                                append(booking.roomCode.ifBlank { booking.roomName })
+                                            }
+                                            append(" · ID lượt đặt: ")
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = SeatSenseColors.TextPrimary)) {
+                                                append("#${booking.id}")
+                                            }
+                                        },
+                                        color = SeatSenseColors.TextSecondary,
                                         fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
                                     )
+
                                     Surface(
-                                        color = SeatSenseColors.BgSoft,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, SeatSenseColors.BorderCard),
+                                        color = Color(0xFFEAF3EF),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        SelectionContainer {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
                                             Text(
-                                                text = token.token,
-                                                color = SeatSenseColors.TextNavy,
-                                                fontSize = 10.5.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                lineHeight = 14.sp,
-                                                modifier = Modifier.padding(10.dp),
+                                                text = "Mã dự phòng 5 ký tự",
+                                                color = SeatSenseColors.TextMuted,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            if (fallbackCodeValid) {
+                                                SelectionContainer {
+                                                    Text(
+                                                        text = token.fallbackCode.orEmpty(),
+                                                        color = SeatSenseColors.TextNavy,
+                                                        fontSize = 28.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        letterSpacing = 5.sp,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "Có hiệu lực đến ${SeatSenseFormatters.formatLocalTimeHm(token.fallbackCodeExpiresAt)}",
+                                                    color = SeatSenseColors.TextMuted,
+                                                    fontSize = 11.sp,
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = if (fallbackCodeWindowOpen) {
+                                                        "Chưa có mã đang hiệu lực. Tạo mã khi không thể quét QR."
+                                                    } else {
+                                                        "Mã dự phòng khả dụng trong khung giờ check-in."
+                                                    },
+                                                    color = SeatSenseColors.TextMuted,
+                                                    fontSize = 11.sp,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (!fallbackCodeError.isNullOrBlank()) {
+                                        Surface(
+                                            color = SeatSenseColors.ErrorBg,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = fallbackCodeError,
+                                                color = SeatSenseColors.ErrorText,
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                             )
                                         }
                                     }
-                                    Text(
-                                        text = "Đưa ID lượt đặt (${booking.id}) và mã này cho thủ thư. Mã vé #UTH-BK${booking.id} không dùng để check-in.",
-                                        color = SeatSenseColors.TextMuted,
-                                        fontSize = 10.sp,
-                                        lineHeight = 14.sp,
-                                    )
-                                    OutlinedButton(
-                                        onClick = { onCopyToken(token.token) },
-                                        enabled = !busy,
+
+                                    Button(
+                                        onClick = onCreateFallbackCode,
+                                        enabled = fallbackCodeWindowOpen && !creatingFallbackCode && !busy,
                                         shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, SeatSenseColors.BrandTeal),
+                                        colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Text(
-                                            text = "Sao chép mã check-in",
-                                            color = SeatSenseColors.BrandTeal,
+                                            text = when {
+                                                creatingFallbackCode -> "Đang tạo mã…"
+                                                fallbackCodeValid -> "Tạo mã dự phòng mới"
+                                                else -> "Tạo mã dự phòng"
+                                            },
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                     }
+
+                                    if (fallbackCodeValid) {
+                                        OutlinedButton(
+                                            onClick = { onCopyFallbackCode(token.fallbackCode.orEmpty()) },
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, SeatSenseColors.BrandTeal),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = "Sao chép mã dự phòng",
+                                                color = SeatSenseColors.BrandTeal,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = "Nếu camera không quét được, đưa mã phòng và mã dự phòng này cho thủ thư; đọc ID lượt đặt nếu được yêu cầu. Mã hết hạn sau 5 phút và chỉ dùng một lần.",
+                                        color = SeatSenseColors.TextMuted,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.5.sp,
+                                    )
                                 }
                             } else {
                                 Text(
-                                    text = "Bấm \"Cấp mã QR\" ở trên để nhận mã QR và mã xác nhận nhận phòng thật từ máy chủ (dùng khi quét hoặc đưa cho thủ thư).",
+                                    text = if (token != null) {
+                                        "QR chỉ khả dụng trong khung giờ check-in hợp lệ."
+                                    } else {
+                                        "Bấm \"Cấp mã QR\" ở trên để nhận mã QR từ máy chủ; khi vào khung giờ check-in có thể tạo mã dự phòng 5 ký tự."
+                                    },
                                     color = SeatSenseColors.TextMuted,
                                     fontSize = 10.5.sp,
                                     lineHeight = 14.sp,
@@ -868,7 +1057,11 @@ private fun BoardingPassTicketCard(
                                 fontSize = 11.sp,
                             )
                             Text(
-                                text = "(Hệ thống mở check-in từ giờ bắt đầu đến sau 15 phút; mã QR chỉ dùng một lần).",
+                                text = if (booking.bookingKind == "follow_up") {
+                                    "(Lượt nhận thêm: check-in trong 15 phút từ lúc đặt; mã QR chỉ dùng một lần)."
+                                } else {
+                                    "(Ca đặt trước: mở check-in từ 15 phút trước đến đúng giờ ca; mã QR chỉ dùng một lần)."
+                                },
                                 color = SeatSenseColors.TextMuted,
                                 fontSize = 10.sp,
                                 lineHeight = 14.sp,
@@ -934,28 +1127,35 @@ private fun BoardingPassTicketCard(
 
                     OutlinedButton(
                         onClick = onRequestCancel,
-                        enabled = !busy,
+                        enabled = !busy && canCancel,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, SeatSenseColors.ErrorRed.copy(alpha = 0.35f)),
+                        border = BorderStroke(
+                            1.dp,
+                            if (canCancel) SeatSenseColors.ErrorRed.copy(alpha = 0.35f) else SeatSenseColors.BorderSubtle,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         DrawableIcon(
                             resId = R.drawable.ic_cancel,
                             contentDescription = null,
-                            tint = SeatSenseColors.ErrorRed,
+                            tint = if (canCancel) SeatSenseColors.ErrorRed else SeatSenseColors.TextMuted,
                             modifier = Modifier.size(12.dp),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Hủy đặt phòng",
-                            color = SeatSenseColors.ErrorRed,
+                            text = if (canCancel) "Hủy đặt phòng" else "Đã qua hạn hủy trực tuyến",
+                            color = if (canCancel) SeatSenseColors.ErrorRed else SeatSenseColors.TextMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }
 
                     Text(
-                        text = "* Được phép hủy trước $cancelDeadline không tính vi phạm nội quy thư viện.",
+                        text = if (canCancel) {
+                            "* Được phép hủy trước hạn check-in $cancelDeadline (kể cả đã check-in sớm khi ca chưa bắt đầu)."
+                        } else {
+                            "* Đã qua hạn hủy trực tuyến; nếu cần hỗ trợ vui lòng liên hệ quầy thủ thư."
+                        },
                         color = SeatSenseColors.TextMuted,
                         fontSize = 10.sp,
                         textAlign = TextAlign.Center,
@@ -968,7 +1168,13 @@ private fun BoardingPassTicketCard(
 }
 
 @Composable
-private fun BookingHistoryCard(booking: Booking) {
+private fun BookingHistoryCard(
+    booking: Booking,
+    canCancel: Boolean = false,
+    busy: Boolean = false,
+    onRequestCancel: () -> Unit = {},
+    onRequestEarlyReturn: () -> Unit = {},
+) {
     val statusColor = when (booking.status) {
         "checked_in", "completed" -> SeatSenseColors.SuccessGreen
         "cancelled" -> SeatSenseColors.TextMuted
@@ -1058,6 +1264,42 @@ private fun BookingHistoryCard(booking: Booking) {
                         fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
+                }
+            }
+            if (booking.status == "checked_in") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onRequestEarlyReturn,
+                        enabled = !busy,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "Trả phòng sớm",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (canCancel) {
+                        OutlinedButton(
+                            onClick = onRequestCancel,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, SeatSenseColors.ErrorRed.copy(alpha = 0.4f)),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = "Hủy đặt phòng",
+                                color = SeatSenseColors.ErrorRed,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
             }
         }
