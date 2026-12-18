@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  loadBookingReport, loadPeopleFlowReport, reportPreset, reportXlsx,
+  loadBookingReport, reportPreset, reportXlsx,
   reportRangeError, summarizeBookings,
 } from "../services/reports.js";
 import AuditLogsPanel from "../components/AuditLogsPanel.jsx";
@@ -16,7 +16,7 @@ export default function ReportsPage() {
   const [applied, setApplied] = useState(filters);
   const [preset, setPreset] = useState("week");
   const [retry, setRetry] = useState(0);
-  const [state, setState] = useState({ status: "loading", bookings: [], peopleFlow: null, error: "", updatedAt: null });
+  const [state, setState] = useState({ status: "loading", bookings: [], error: "", updatedAt: null });
   const [exportError, setExportError] = useState("");
   const validation = reportRangeError(filters);
   const pending = JSON.stringify(filters) !== JSON.stringify(applied);
@@ -28,16 +28,13 @@ export default function ReportsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
-      loadBookingReport({ ...applied, signal: controller.signal }),
-      loadPeopleFlowReport({ ...applied, signal: controller.signal }).catch((error) => ({ error: error.message })),
-    ])
-      .then(([bookings, peopleFlow]) => {
-        if (!controller.signal.aborted) setState({ status: "ready", bookings, peopleFlow, error: "", updatedAt: new Date() });
+    loadBookingReport({ ...applied, signal: controller.signal })
+      .then((bookings) => {
+        if (!controller.signal.aborted) setState({ status: "ready", bookings, error: "", updatedAt: new Date() });
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
-        setState({ status: "error", bookings: [], peopleFlow: null, error: error.message || "Không thể tải báo cáo.", updatedAt: null });
+        setState({ status: "error", bookings: [], error: error.message || "Không thể tải báo cáo.", updatedAt: null });
         controller.abort();
       });
     return () => controller.abort();
@@ -47,7 +44,7 @@ export default function ReportsPage() {
     event?.preventDefault();
     if (validation) return;
     setExportError("");
-    setState({ status: "loading", bookings: [], peopleFlow: null, error: "", updatedAt: null });
+    setState({ status: "loading", bookings: [], error: "", updatedAt: null });
     setApplied({ ...filters });
     setRetry((value) => value + 1);
   }
@@ -66,7 +63,7 @@ export default function ReportsPage() {
     const nextFilters = { ...filters, ...reportPreset(value) };
     setFilters(nextFilters);
     setExportError("");
-    setState({ status: "loading", bookings: [], peopleFlow: null, error: "", updatedAt: null });
+    setState({ status: "loading", bookings: [], error: "", updatedAt: null });
     setApplied(nextFilters);
     setRetry((current) => current + 1);
   }
@@ -154,29 +151,6 @@ export default function ReportsPage() {
             <section className="feature-panel"><div><span>Tỷ lệ vắng mặt</span>{icon("event_busy")}</div><strong>{summary.noShowRate === null ? "—" : NUMBER.format(summary.noShowRate) + "%"}</strong><p>{summary.counts.no_show} vắng / {summary.resolved} lượt có kết quả đến hoặc vắng; không tính đã hủy, đang đặt.</p></section>
             <section className="feature-panel"><div><span>Thời lượng đã đặt</span>{icon("schedule")}</div><strong>{NUMBER.format(summary.bookedHours)}<small> giờ</small></strong><p>Không tính hủy/vắng mặt. Không phải thời gian sử dụng thực tế.</p></section>
           </div>
-
-          <section className="reports-people-flow" aria-labelledby="reports-people-title">
-            <div className="reports-panel-heading"><div><h2 id="reports-people-title">Lưu lượng người vào/ra</h2><p>Số lượt cắt vạch camera ghi nhận trong khoảng đã chọn.</p></div><span className="reports-unit">Đơn vị: lượt người</span></div>
-            {state.peopleFlow?.error ? (
-              <p className="reports-flow-unavailable">Chưa tải được dữ liệu camera. Báo cáo lượt đặt vẫn đầy đủ.</p>
-            ) : state.peopleFlow?.coverage_start_date && state.peopleFlow?.coverage_end_date ? (
-              <>
-                <div className="reports-people-metrics reports-people-metrics--flow">
-                  <div><span>Lượt vào</span><strong>{NUMBER.format(state.peopleFlow.in_count)}</strong></div>
-                  <div><span>Lượt ra</span><strong>{NUMBER.format(state.peopleFlow.out_count)}</strong></div>
-                  <div><span>Chênh lệch vào - ra</span><strong>{NUMBER.format(state.peopleFlow.net_count)}</strong></div>
-                </div>
-                <div className="reports-flow-campus">
-                  {state.peopleFlow.by_campus.map((campus) => (
-                    <span key={campus.campus_code}>
-                      {campus.campus_code === "other" ? "Chưa rõ cơ sở" : `Cơ sở ${campus.campus_code.slice(2)}`}: {NUMBER.format(campus.in_count)} vào · {NUMBER.format(campus.out_count)} ra
-                    </span>
-                  ))}
-                </div>
-                <p className="reports-flow-coverage">Dữ liệu camera được lưu từ {dateLabel(state.peopleFlow.coverage_start_date)} đến {dateLabel(state.peopleFlow.coverage_end_date)}; hệ thống lưu sự kiện camera tối đa 30 ngày.</p>
-              </>
-            ) : <p className="reports-flow-unavailable">Không có log camera còn lưu trong khoảng ngày này. Camera chỉ lưu sự kiện tối đa 30 ngày.</p>}
-          </section>
 
           <section className="reports-people-flow reports-booking-people" aria-labelledby="reports-booking-people-title">
             <div className="reports-panel-heading"><div><h2 id="reports-booking-people-title">Người theo lượt đặt</h2><p>Tổng hợp số người đăng ký trên vé trong khoảng đã chọn.</p></div><span className="reports-unit">Đơn vị: người</span></div>

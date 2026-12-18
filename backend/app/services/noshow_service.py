@@ -11,8 +11,8 @@ from app.core.config import Settings
 from app.db.session import get_session_factory
 from app.models.booking import Booking
 from app.models.audit_log import AuditLog
-from app.models.notification import Notification
 from app.services.booking_service import CHECKIN_GRACE_MINUTES, _checkin_deadline, _utc, mark_booking_no_show
+from app.services.notification_service import add_booking_notification
 
 logger = logging.getLogger(__name__)
 
@@ -70,16 +70,21 @@ def sweep_no_shows(config: NoShowConfig, *, now: datetime | None = None) -> list
                     entity_id=booking.booking_id,
                     changes={"status": {"old": "checked_in", "new": "completed"}},
                     created_at=current_time))
-                db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id,
-                    notification_type="auto_complete", title="Ca đặt đã kết thúc",
-                    message="Ca sử dụng phòng của bạn đã tự động kết thúc.", created_at=current_time))
+                add_booking_notification(db, booking, notification_type="auto_complete",
+                    title="Ca đặt đã kết thúc", message="Ca sử dụng phòng đã tự động kết thúc.",
+                    created_at=current_time, notify_staff=True,
+                    staff_title=f"Ca kết thúc · Booking #{booking.booking_id}",
+                    staff_message="Ca tự kết thúc theo giờ đóng cửa.")
             reminders = db.scalars(select(Booking).where(Booking.status == "booked", Booking.reminder_sent.is_(False),
                 Booking.checkin_deadline.is_not(None), Booking.checkin_deadline <= current_time + timedelta(minutes=5),
                 Booking.checkin_deadline > current_time).with_for_update()).all()
             for booking in reminders:
                 booking.reminder_sent = True
-                db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id, notification_type="checkin_reminder",
-                    title="Sắp hết hạn check-in", message="Vui lòng check-in trước hạn để không mất lượt đặt.", created_at=current_time))
+                add_booking_notification(db, booking, notification_type="checkin_reminder",
+                    title="Sắp hết hạn check-in", message="Lượt đặt sắp hết hạn check-in; vui lòng xử lý theo quy trình.",
+                    created_at=current_time, notify_staff=True,
+                    staff_title=f"Sắp đến hạn check-in · Booking #{booking.booking_id}",
+                    staff_message="Theo dõi check-in; hệ thống tự chuyển no-show khi hết hạn.")
     for booking_id in booking_ids:
         logger.info(
             "booking_no_show booking_id=%s processed_at=%s",
