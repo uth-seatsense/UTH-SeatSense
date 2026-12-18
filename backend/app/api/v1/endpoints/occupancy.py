@@ -2,12 +2,13 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Path, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import LIBRARY_ROLES, require_roles
 from app.api.errors import api_error
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.auth_session import AuthSession
 from app.models.user import User
@@ -31,6 +32,7 @@ class CountingSessionStart(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     initial_count: StrictInt = Field(ge=0, le=MAX_CURRENT_COUNT)
+    manual_override: StrictBool = False
 
 
 class CountingSessionRead(BaseModel):
@@ -108,7 +110,7 @@ class RoomOccupancyDetail(OccupancyStatusFields):
     room_id: int
     room_code: str
     camera_id: str | None
-    source_type: Literal["webcam"]
+    source_type: Literal["video", "webcam"]
     people_count: int | None
     tracked_count: int | None
     estimated_occupancy: int | None = Field(deprecated=True)
@@ -134,12 +136,13 @@ class CurrentSessionOccupancy(CurrentOccupancyResponse):
 def start_counting_session(
     payload: CountingSessionStart,
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> CountingSessionRead:
     try:
         session = OccupancyService.start_counting_session(
-            db, room_id, payload.initial_count, user.user_id
+            db, room_id, payload.initial_count, user.user_id,
+            manual_override=payload.manual_override,
         )
     except RoomNotFoundError:
         raise api_error(404, "room_not_found", "Active room does not exist") from None
@@ -159,7 +162,7 @@ def _room_data_status(updated_at: datetime | None) -> RoomDataStatus:
 def end_counting_session(
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
     session_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> CountingSessionRead:
     try:
@@ -173,7 +176,7 @@ def end_counting_session(
 def calibrate_room(
     payload: CalibrationCreate,
     room_id: int = Path(gt=0, le=MAX_ROOM_ID),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> CalibrationRead:
     try:
@@ -213,11 +216,11 @@ def read_latest_occupancy(
         room_id=room_id,
         room_code=room["room_code"],
         camera_id=snapshot.camera_id if snapshot else None,
-        source_type="webcam",
+        source_type=settings.cv_occupancy_source,
         people_count=snapshot.people_count if snapshot else None,
         tracked_count=snapshot.tracked_count if snapshot else None,
-        estimated_occupancy=room["current_count"],
-        available_seats=room["available_seats"],
+        estimated_occupancy=room["current_count"] if data_status != "insufficient" else None,
+        available_seats=room["available_seats"] if data_status != "insufficient" else None,
         over_capacity=room["over_capacity"],
         occupancy_underflow=room["underflow"],
         recorded_at=room["observed_at"],

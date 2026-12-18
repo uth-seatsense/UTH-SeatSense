@@ -28,6 +28,7 @@ private data class TestHttpRequest(
     val path: String,
     val headers: Map<String, String>,
     val body: String,
+    val query: String = "",
 ) {
     fun header(name: String): String? = headers[name.lowercase()]
 }
@@ -35,6 +36,7 @@ private data class TestHttpRequest(
 private data class TestHttpResponse(
     val statusCode: Int,
     val body: ByteArray,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 private class LocalHttpTestServer {
@@ -76,7 +78,9 @@ private class LocalHttpTestServer {
             val headerLines = rawHeader.toString(Charsets.US_ASCII).split("\r\n")
             val requestLineParts = headerLines.firstOrNull().orEmpty().split(" ")
             val method = requestLineParts.getOrElse(0) { "GET" }
-            val path = requestLineParts.getOrElse(1) { "/" }.substringBefore('?')
+            val fullTarget = requestLineParts.getOrElse(1) { "/" }
+            val path = fullTarget.substringBefore('?')
+            val query = fullTarget.substringAfter('?', "")
 
             val headers = mutableMapOf<String, String>()
             for (line in headerLines.drop(1)) {
@@ -95,6 +99,7 @@ private class LocalHttpTestServer {
                 path = path,
                 headers = headers,
                 body = bodyBytes.toString(Charsets.UTF_8),
+                query = query,
             )
 
             val response = routes[path]?.invoke(request)
@@ -102,15 +107,26 @@ private class LocalHttpTestServer {
 
             val statusText = when (response.statusCode) {
                 200 -> "OK"
+                201 -> "Created"
                 202 -> "Accepted"
+                204 -> "No Content"
                 401 -> "Unauthorized"
                 404 -> "Not Found"
+                409 -> "Conflict"
+                413 -> "Payload Too Large"
+                422 -> "Unprocessable Entity"
+                429 -> "Too Many Requests"
+                503 -> "Service Unavailable"
+                504 -> "Gateway Timeout"
                 else -> "OK"
             }
             val headerBlock = buildString {
                 append("HTTP/1.1 ").append(response.statusCode).append(' ').append(statusText).append("\r\n")
                 append("Content-Type: application/json; charset=utf-8\r\n")
                 append("Content-Length: ").append(response.body.size).append("\r\n")
+                for ((name, value) in response.headers) {
+                    append(name).append(": ").append(value).append("\r\n")
+                }
                 append("Connection: close\r\n\r\n")
             }
             val output = client.getOutputStream()
@@ -446,6 +462,8 @@ class ApiClientTest {
         val qr = client.createCheckInToken(15)
         assertEquals("tok_qr_abc", qr.token)
         assertEquals("2026-12-01T06:30:00Z", qr.validFrom)
+        assertNull(qr.fallbackCode)
+        assertNull(qr.fallbackCodeExpiresAt)
 
         val windows = client.bookingAvailability(roomId = 2, date = "2026-12-01")
         assertEquals(1, windows.size)
@@ -944,5 +962,519 @@ class ApiClientTest {
             assertEquals("invalid_qr_token", failure.code)
             assertFalse(failure.requiresRelogin)
         }
+    }
+
+    @Test
+    fun sendChat_postsTrimmedMessageAndCappedHistory_andParsesActions() = runBlocking {
+        var capturedRequest: TestHttpRequest? = null
+        server.route("/api/v1/chat") { req ->
+            capturedRequest = req
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "answer": "Lịch phòng PCD1 ngày 10/12/2026 còn trống 08:00–11:00.",
+                  "suggested_actions": [
+                    {
+                      "type": "view_availability",
+                      "label": "Mở lịch đặt phòng",
+                      "url": "/booking?roomId=5&date=2026-12-10",
+                      "room_id": 5,
+                      "date": "2026-12-10"
+                    }
+                  ],
+                  "room_links": [
+                    {
+                      "room_id": 5,
+                      "label": "PCD1",
+                      "url": "/booking?roomId=5",
+                      "data_status": "fresh",
+                      "available_seats": 12,
+                      "recorded_at": "2026-12-09T10:30:00Z"
+                    }
+                  ],
+                  "warnings": ["Dữ liệu mang tính tham khảo."],
+                  "tools_used": ["get_room_availability"]
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("chat_token_123"), baseUrl)
+        val rawHistory = buildList {
+            add(ChatHistoryItem("system", "should-be-filtered"))
+            add(ChatHistoryItem("user", "   "))
+            for (i in 1..12) {
+                val role = if (i % 2 == 1) "user" else "assistant"
+                val content = if (i == 12) "x".repeat(4500) else "msg-$i"
+                add(ChatHistoryItem(role, content))
+            }
+        }
+
+        val result = client.sendChat("  Ngày mai PCD1 trống giờ nào?  ", rawHistory)
+
+        val request = capturedRequest ?: fail("Expected POST /api/v1/chat") as Nothing
+        assertEquals("POST", request.method)
+        assertEquals("Bearer chat_token_123", request.header("authorization"))
+        val sentJson = JSONObject(request.body)
+        assertEquals("Ngày mai PCD1 trống giờ nào?", sentJson.getString("message"))
+        val sentHistory = sentJson.getJSONArray("history")
+        assertEquals(10, sentHistory.length())
+        assertEquals("msg-3", sentHistory.getJSONObject(0).getString("content"))
+        assertEquals(4000, sentHistory.getJSONObject(9).getString("content").length)
+
+        assertEquals("Lịch phòng PCD1 ngày 10/12/2026 còn trống 08:00–11:00.", result.answer)
+        assertEquals(1, result.suggestedActions.size)
+        assertEquals("view_availability", result.suggestedActions[0].type)
+        assertEquals(5, result.suggestedActions[0].roomId)
+        assertEquals("2026-12-10", result.suggestedActions[0].date)
+        assertEquals(1, result.roomLinks.size)
+        assertEquals(12, result.roomLinks[0].availableSeats)
+        assertEquals(listOf("Dữ liệu mang tính tham khảo."), result.warnings)
+        assertEquals(listOf("get_room_availability"), result.toolsUsed)
+    }
+
+    @Test
+    fun sendChat_handles401_429WithRetryAfter_503Disabled_andValidation() = runBlocking {
+        var nextResponse = TestHttpResponse(
+            429,
+            """{"detail":{"code":"chat_rate_limit_exceeded","message":"Too many chat requests"}}""".toByteArray(Charsets.UTF_8),
+            mapOf("Retry-After" to "45"),
+        )
+        server.route("/api/v1/chat") { nextResponse }
+
+        val client = ApiClient(InMemoryTokenStore("chat_token_123"), baseUrl)
+
+        try {
+            client.sendChat("Xem mật độ phòng CS1")
+            fail("Expected 429")
+        } catch (failure: ApiFailure) {
+            assertEquals(429, failure.statusCode)
+            assertEquals("chat_rate_limit_exceeded", failure.code)
+            assertEquals(45, failure.retryAfterSeconds)
+            assertFalse(failure.requiresRelogin)
+        }
+
+        nextResponse = TestHttpResponse(
+            401,
+            """{"error":{"code":"unauthorized","message":"Expired"}}""".toByteArray(Charsets.UTF_8),
+        )
+        try {
+            client.sendChat("Xem mật độ phòng CS1")
+            fail("Expected 401")
+        } catch (failure: ApiFailure) {
+            assertEquals(401, failure.statusCode)
+            assertTrue(failure.requiresRelogin)
+        }
+
+        nextResponse = TestHttpResponse(
+            503,
+            """{"error":{"code":"chat_disabled","message":"Disabled"}}""".toByteArray(Charsets.UTF_8),
+        )
+        try {
+            client.sendChat("Xem mật độ phòng CS1")
+            fail("Expected 503")
+        } catch (failure: ApiFailure) {
+            assertEquals(503, failure.statusCode)
+            assertEquals("Trợ lý AI hiện chưa được bật trên máy chủ.", failure.message)
+            assertFalse(failure.requiresRelogin)
+        }
+
+        nextResponse = TestHttpResponse(
+            200,
+            """{"answer":"   "}""".toByteArray(Charsets.UTF_8),
+        )
+        try {
+            client.sendChat("Xem mật độ phòng CS1")
+            fail("Expected 502 blank answer")
+        } catch (failure: ApiFailure) {
+            assertEquals(502, failure.statusCode)
+            assertEquals("chat_llm_invalid_response", failure.code)
+        }
+
+        try {
+            client.sendChat("   ")
+            fail("Expected 422 blank message")
+        } catch (failure: ApiFailure) {
+            assertEquals(422, failure.statusCode)
+            assertEquals("Vui lòng nhập câu hỏi trước khi gửi.", failure.message)
+        }
+    }
+
+    @Test
+    fun occupancy_parsesWebcamTelemetryFields_andServerPresetsContainCloudAndEmulator() = runBlocking {
+        server.route("/api/v1/occupancy/rooms/1/latest") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 1,
+                  "room_code": "B301A-L1",
+                  "camera_id": "web-B301A-L1-2-3bfe2c0a",
+                  "source_type": "webcam",
+                  "people_count": 4,
+                  "tracked_count": 4,
+                  "estimated_occupancy": 1,
+                  "available_seats": 59,
+                  "over_capacity": false,
+                  "occupancy_underflow": true,
+                  "recorded_at": "2026-12-09T03:52:36.858475Z",
+                  "received_at": "2026-12-09T03:52:37.155525Z",
+                  "is_stale": false,
+                  "occupancy_status": "fresh",
+                  "data_status": "fresh",
+                  "crowd_level": "low"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+        val detail = client.occupancy(1)
+        assertEquals("web-B301A-L1-2-3bfe2c0a", detail.cameraId)
+        assertEquals("webcam", detail.sourceType)
+        assertEquals(4, detail.peopleCount)
+        assertEquals(4, detail.trackedCount)
+        assertEquals(1, detail.currentCount)
+        assertEquals(59, detail.availableSeats)
+        assertEquals(true, detail.occupancyUnderflow)
+        assertEquals("fresh", detail.dataStatus)
+
+        assertEquals(2, ApiConfig.SERVER_PRESETS.size)
+        assertEquals(ApiConfig.CLOUD_BASE_URL, ApiConfig.SERVER_PRESETS[0].url)
+        assertEquals(ApiConfig.EMULATOR_LOCAL_BASE_URL, ApiConfig.SERVER_PRESETS[1].url)
+    }
+
+    @Test
+    fun checkInToken_andCreateFallbackCode_parseShortCodeAndErrors() = runBlocking {
+        server.route("/api/v1/bookings/41/check-in-token") {
+            TestHttpResponse(
+                201,
+                """
+                {
+                  "booking_id": 41,
+                  "qr_token": "v1.41.signed",
+                  "valid_from": "2026-12-09T07:00:00Z",
+                  "expires_at": "2026-12-09T07:15:00Z",
+                  "fallback_code": "A7K9M",
+                  "fallback_code_expires_at": "2026-12-09T07:05:00Z"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/bookings/41/check-in-code") {
+            TestHttpResponse(
+                201,
+                """
+                {
+                  "booking_id": 41,
+                  "fallback_code": "B3P8X",
+                  "expires_at": "2026-12-09T07:09:00Z"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/bookings/42/check-in-code") {
+            TestHttpResponse(
+                409,
+                """{"error":{"code":"checkin_token_not_available","message":"Refresh QR first"}}""".toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+        val token = client.createCheckInToken(41)
+        assertEquals(41, token.bookingId)
+        assertEquals("A7K9M", token.fallbackCode)
+        assertEquals("2026-12-09T07:05:00Z", token.fallbackCodeExpiresAt)
+
+        val fallback = client.createCheckInFallbackCode(41)
+        assertEquals(41, fallback.bookingId)
+        assertEquals("B3P8X", fallback.fallbackCode)
+        assertEquals("2026-12-09T07:09:00Z", fallback.expiresAt)
+
+        try {
+            client.createCheckInFallbackCode(42)
+            fail("Expected checkin_token_not_available failure")
+        } catch (failure: ApiFailure) {
+            assertEquals(409, failure.statusCode)
+            assertEquals("checkin_token_not_available", failure.code)
+            assertTrue(failure.message.contains("Cấp mã QR"))
+        }
+    }
+
+    @Test
+    fun roomOccupancyStatus_historyAndChatErrors_parseLatestBackendFields() = runBlocking {
+        server.route("/api/v1/occupancy/rooms/status") { req ->
+            assertEquals("campus=CS1", req.query)
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "rooms": [
+                    {
+                      "room_id": 1,
+                      "room_code": "B301A-L1",
+                      "room_name": "Khu tự học tầng dưới",
+                      "room_type": "free_area",
+                      "campus_code": "CS1",
+                      "campus_name": "Cơ sở 1",
+                      "capacity": 60,
+                      "capacity_confirmed": true,
+                      "current_count": 0,
+                      "available_seats": 60,
+                      "over_capacity": false,
+                      "updated_at": null,
+                      "recorded_at": null,
+                      "is_stale": false,
+                      "occupancy_status": "insufficient",
+                      "data_status": "insufficient",
+                      "count_source": "cv"
+                    },
+                    {
+                      "room_id": 5,
+                      "room_code": "PCD1",
+                      "room_name": "Phòng chuyên đề 1",
+                      "room_type": "topic_room",
+                      "campus_code": "CS1",
+                      "campus_name": "Cơ sở 1",
+                      "capacity": 12,
+                      "capacity_confirmed": true,
+                      "current_count": 8,
+                      "available_seats": 0,
+                      "over_capacity": false,
+                      "updated_at": "2026-12-10T08:00:00Z",
+                      "recorded_at": "2026-12-10T08:00:00Z",
+                      "is_stale": false,
+                      "occupancy_status": "fresh",
+                      "data_status": "fresh",
+                      "count_source": "booking",
+                      "booking_status": "in_use",
+                      "active_booking_ends_at": "2026-12-10T09:30:00Z"
+                    }
+                  ],
+                  "total_rooms": 2,
+                  "web_logged_in_count": 3,
+                  "total_people_in_rooms": 8,
+                  "updated_at": "2026-12-10T08:00:00Z"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/rooms/1/occupancy-history") { req ->
+            assertTrue(req.query.contains("interval=15"))
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "room_id": 1,
+                  "room_code": "B301A-L1",
+                  "start_time": "2026-12-09T08:00:00Z",
+                  "end_time": "2026-12-10T08:00:00Z",
+                  "records": [
+                    {
+                      "id": 99,
+                      "current_count": 24,
+                      "available_seats": 36,
+                      "recorded_at": "2026-12-10T07:45:00Z",
+                      "source": "cv",
+                      "device_status": "online",
+                      "occupancy_level": "vua",
+                      "density_ratio": 0.4
+                    }
+                  ],
+                  "limit": 100,
+                  "offset": 0,
+                  "total": 1,
+                  "average_count": 24.5,
+                  "average_density_ratio": 0.4083
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/chat") {
+            TestHttpResponse(
+                503,
+                """{"error":{"code":"chat_data_unavailable","message":"DB unavailable"}}""".toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+        val statusOverview = client.roomOccupancyStatuses("CS1")
+        assertEquals(8, statusOverview.totalPeopleInRooms)
+        assertEquals("cv", statusOverview.rooms[0].countSource)
+        assertEquals("free_area", statusOverview.rooms[0].roomType)
+        assertEquals("booking", statusOverview.rooms[1].countSource)
+        assertEquals("in_use", statusOverview.rooms[1].bookingStatus)
+        assertEquals("2026-12-10T09:30:00Z", statusOverview.rooms[1].activeBookingEndsAt)
+
+        val history = client.roomOccupancyHistory(1, "2026-12-09T08:00:00Z", "2026-12-10T08:00:00Z")
+        assertEquals(24.5, history.averageCount ?: 0.0, 0.001)
+        assertEquals(0.4083, history.averageDensityRatio ?: 0.0, 0.0001)
+        assertEquals("vua", history.records.single().occupancyLevel)
+        assertEquals(0.4, history.records.single().densityRatio ?: 0.0, 0.001)
+
+        try {
+            client.sendChat("CS1 còn chỗ không?")
+            fail("Expected chat_data_unavailable failure")
+        } catch (failure: ApiFailure) {
+            assertEquals("chat_data_unavailable", failure.code)
+            assertTrue(failure.message.contains("thủ thư"))
+        }
+    }
+
+    @Test
+    fun sendChat_parsesOptionalBookingSlotPrefillFields() = runBlocking {
+        server.route("/api/v1/chat") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "answer": "PCD1 còn trống khung 09:30–11:00.",
+                  "suggested_actions": [
+                    {
+                      "type": "view_availability",
+                      "label": "Đặt phòng ngay",
+                      "url": "/booking?roomId=5&date=2030-01-02",
+                      "room_id": 5,
+                      "date": "2030-01-02",
+                      "start_time": "09:30",
+                      "duration_minutes": 90
+                    }
+                  ],
+                  "room_links": [],
+                  "warnings": [],
+                  "tools_used": ["get_room_free_slots"]
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+        val response = client.sendChat("Ngày mai PCD1 trống giờ nào?")
+        val action = response.suggestedActions.single()
+        assertEquals(5, action.roomId)
+        assertEquals("2030-01-02", action.date)
+        assertEquals("09:30", action.startTime)
+        assertEquals(90, action.durationMinutes)
+    }
+
+    @Test
+    fun syncApis_parseReturnBookingEarly_notifications_andBookRoomChatAction() = runBlocking {
+        server.route("/api/v1/bookings/55/return") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "id": 55,
+                  "room_id": 1,
+                  "user_id": 7,
+                  "participant_count": 6,
+                  "status": "completed",
+                  "starts_at": "2026-12-14T02:30:00Z",
+                  "ends_at": "2026-12-14T03:45:00Z",
+                  "booking_kind": "first",
+                  "checkin_open_at": "2026-12-14T02:15:00Z",
+                  "checkin_at": "2026-12-14T02:20:00Z",
+                  "checkin_deadline": "2026-12-14T02:30:00Z",
+                  "no_show_at": null,
+                  "room": {
+                    "id": 1,
+                    "code": "PCD1",
+                    "name": "Phòng chuyên đề 1",
+                    "room_type": "topic_room",
+                    "capacity": 12,
+                    "campus_code": "CS1",
+                    "building": "A",
+                    "location": "Tầng 2",
+                    "is_active": true
+                  }
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/notifications") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "items": [
+                    {
+                      "id": 12,
+                      "booking_id": 55,
+                      "type": "early_release",
+                      "title": "Phòng đã được trả",
+                      "message": "Phòng hiện có thể được đặt lại.",
+                      "created_at": "2026-12-14T03:45:00Z",
+                      "read_at": null
+                    }
+                  ],
+                  "unread_count": 1
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/notifications/12/read") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "id": 12,
+                  "booking_id": 55,
+                  "type": "early_release",
+                  "title": "Phòng đã được trả",
+                  "message": "Phòng hiện có thể được đặt lại.",
+                  "created_at": "2026-12-14T03:45:00Z",
+                  "read_at": "2026-12-14T03:46:00Z"
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+        server.route("/api/v1/chat") {
+            TestHttpResponse(
+                200,
+                """
+                {
+                  "answer": "Có, bạn có thể đặt ngay ca 13:30–15:30.",
+                  "suggested_actions": [
+                    {
+                      "type": "book_room",
+                      "label": "Xác nhận đặt PCD1 (13:30–15:30)",
+                      "url": "/booking?roomId=1&date=2026-12-14&startTime=13:30",
+                      "room_id": 1,
+                      "date": "2026-12-14",
+                      "start_time": "13:30",
+                      "duration_minutes": 120,
+                      "participant_count": 6,
+                      "purpose": "group",
+                      "available_shifts": ["13:30", "15:30", "17:30"]
+                    }
+                  ],
+                  "room_links": [],
+                  "warnings": [],
+                  "tools_used": ["prepare_booking"]
+                }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+        }
+
+        val client = ApiClient(InMemoryTokenStore("secret_token"), baseUrl)
+        val returned = client.returnBookingEarly(55)
+        assertEquals("completed", returned.status)
+        assertEquals("first", returned.bookingKind)
+        assertEquals("2026-12-14T02:30:00Z", returned.checkinDeadline)
+
+        val notices = client.notifications()
+        assertEquals(1, notices.unreadCount)
+        assertNull(notices.items.single().readAt)
+
+        val marked = client.markNotificationRead(12)
+        assertEquals("2026-12-14T03:46:00Z", marked.readAt)
+
+        val chat = client.sendChat("bạn có thể đặt phòng học cho tôi ngay bây giờ không ?")
+        val bookAction = chat.suggestedActions.single()
+        assertEquals("book_room", bookAction.type)
+        assertEquals(6, bookAction.participantCount)
+        assertEquals("group", bookAction.purpose)
+        assertEquals(listOf("13:30", "15:30", "17:30"), bookAction.availableShifts)
     }
 }

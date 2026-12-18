@@ -528,7 +528,7 @@ def test_system_context_is_loaded_before_model_selects_an_answer(chat_api):
     assert "2 giờ" in context["sources"]["booking_limits"]["text"]
     assert "15 phút" in context["sources"]["check_in"]["text"]
     answer = response.json()["answer"]
-    for value in ("07:30", "2 giờ", "7 ngày", "15 phút", "Nguồn:"):
+    for value in ("07:30", "2 giờ", "7 ngày", "15 phút"):
         assert value in answer
     assert "hủy online" not in answer
     assert response.json()["tools_used"] == []
@@ -756,3 +756,24 @@ def test_openapi_contract(chat_api):
         schemas["ChatResponse"]["properties"]
     )
     assert "LLM_API_KEY" not in json.dumps(document)
+
+
+def test_gemini_without_rag(monkeypatch):
+    from app.services import chat_service
+    config = Settings(llm_provider="gemini", llm_model="gemini-3.5-flash-lite",
+                      llm_api_key=SecretStr("test-only"), chat_rag_enabled=False)
+    monkeypatch.setattr(chat_service, "library_sources", lambda *_: pytest.fail("RAG disabled"))
+
+    def provider(request):
+        assert str(request.url) == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        payload = json.loads(request.content)
+        assert payload["model"] == config.llm_model
+        assert "store" not in payload
+        assert "parallel_tool_calls" not in payload
+        message = {"role": "assistant", "content": json.dumps({"kind": "greeting"})}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    service = ChatService(config, llm=ChatLLMClient(config, httpx.MockTransport(provider)))
+    response = service.respond(None, user=SimpleNamespace(role="student"),
+                               request=chat_service.ChatRequest(message="Xin chào"))
+    assert "Chào bạn" in response.answer

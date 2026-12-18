@@ -369,12 +369,11 @@ export default function MyBookingsPage() {
                       </p>
                       <div className="mb-session">
                         <div>
-                          <small>Thời gian phiên học</small>
+                          <small>Ca đặt</small>
                           <strong>
-                            {qr ? time(qr.validFrom) : time(selected.starts_at)} –{" "}
+                            {time(selected.starts_at)} –{" "}
                             {time(selected.ends_at)}
                           </strong>
-                          <span>{date(selected.starts_at)}</span>
                         </div>
                         <div>
                           <small>Nhóm của bạn</small>
@@ -702,16 +701,11 @@ export default function MyBookingsPage() {
                     </article>
                   </div>
                 </section>
-                <div className="mb-bottom-note">
-                  <Icon>school</Icon>
-                  <span>Một chỗ ngồi tốt. Một buổi học hiệu quả.</span>
-                </div>
               </div>
             </div>
           )}
         </main>
         <footer className="mb-site-footer">
-          <span>UTH-SeatSense · Không gian học tập, kết nối tri thức</span>
           <Link to="/checkin">
             Hướng dẫn Check-in QR <Icon>arrow_outward</Icon>
           </Link>

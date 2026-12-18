@@ -16,7 +16,15 @@ from webcam_counter import LineConfig, LineCounter
 ROOMS = {"B301A-L1", "B301A-L2", "CS3-TK1"}
 
 
+class Resume(BaseModel):
+    next_frame: int = Field(ge=0)
+    timestamp_ms: float = Field(ge=0)
+    in_count: int = Field(ge=0)
+    out_count: int = Field(ge=0)
+
+
 class Start(BaseModel):
+    resume: Resume | None = None
     session_id: UUID
     room_code: str
     room_id: int = Field(gt=0)
@@ -40,6 +48,15 @@ def install(web, model, person_classes, lock):
             raise HTTPException(422, "Invalid room or direction")
         with lock:
             identity = str(payload.session_id)
+            resume = payload.resume
+            if resume:
+                if resume.out_count > (payload.initial_count or 0) + resume.in_count:
+                    raise HTTPException(422, "Invalid occupancy")
+                if identity in sessions:
+                    return {"session_id": identity}
+                if any(s["options"].room_code == payload.room_code and time.monotonic()-s["seen"] <= 600
+                       for s in sessions.values()):
+                    raise HTTPException(409, "Another camera is active")
             for key in list(sessions):
                 if sessions[key]["options"].room_code == payload.room_code or time.monotonic()-sessions[key]["seen"] > 600:
                     del sessions[key]
@@ -48,6 +65,15 @@ def install(web, model, person_classes, lock):
                 tracker=BYTETracker(SimpleNamespace(track_high_thresh=0.25, track_low_thresh=0.1,
                     new_track_thresh=0.25, track_buffer=25, match_thresh=0.8, fuse_score=True)),
                 counter=LineCounter(LineConfig((0.5, 0), (0.5, 1), payload.in_direction, max_gap_ms=3000)), last=None)
+            if resume:
+                # Start fresh tracks. A crossing must be observed after reconnection.
+                session = sessions[identity]
+                session["index"] = resume.next_frame - 1
+                session["started"] -= resume.timestamp_ms / 1000
+                counter = session["counter"]
+                counter.initial_count = payload.initial_count or 0
+                counter.in_count = resume.in_count
+                counter.out_count = counter.raw_out_count = resume.out_count
         return {"session_id": identity}
 
     @web.post("/webcam/sessions/{identity}/frames")
@@ -65,9 +91,11 @@ def install(web, model, person_classes, lock):
             raise HTTPException(422, "Invalid JPEG")
         with lock:
             session = sessions.get(str(identity))
-            if session is None or time.monotonic()-session["seen"] > 600:
+            if session is None:
+                raise HTTPException(410, "Tracking state lost")
+            if time.monotonic()-session["seen"] > 600:
                 raise HTTPException(409, "Camera session expired; restart with a verified headcount")
-            if frame_index == session["index"]:
+            if frame_index == session["index"] and session["last"] is not None:
                 return session["last"]
             if frame_index != session["index"]+1:
                 raise HTTPException(409, "Unexpected frame index")
@@ -80,10 +108,12 @@ def install(web, model, person_classes, lock):
             now = datetime.now(timezone.utc).isoformat()
             elapsed = (time.monotonic()-session["started"])*1000
             counter, options = session["counter"], session["options"]
-            crossings = counter.update(detections, image.shape[1], image.shape[0], elapsed)
             if session["baseline_count"] is None:
                 session["baseline_count"] = len(detections)
             baseline = session["baseline_count"]
+            if frame_index == 0:
+                counter.initial_count = baseline
+            crossings = counter.update(detections, image.shape[1], image.shape[0], elapsed)
             raw = baseline+counter.in_count-counter.out_count
             record = dict(schema_version="1.0", session_id=str(identity), camera_id=options.camera_id,
                 room_id=options.room_code, source_type="webcam", frame_index=frame_index,
@@ -95,6 +125,7 @@ def install(web, model, person_classes, lock):
                 device_id=options.camera_id, direction=e["direction"].lower(), event_time=now,
                 device_status="online") for e in crossings]
             result = dict(record=record, events=events, detections=detections,
+                **counter.out_stats(),
                 frame_width=image.shape[1], frame_height=image.shape[0])
             session.update(index=frame_index, last=result, seen=time.monotonic())
             return result

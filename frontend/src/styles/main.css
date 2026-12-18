@@ -2811,8 +2811,9 @@ button:disabled {
 
 .lp-footer {
   display: flex;
+  flex-direction: column;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   gap: 12px;
   padding: 12px 24px;
@@ -2821,10 +2822,13 @@ button:disabled {
   font-size: 11px;
   color: #666;
   z-index: 10;
+  text-align: center;
 }
 
 .lp-footer-links {
   display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 20px;
 }
 
@@ -3180,6 +3184,18 @@ button:disabled {
 .dash-notice-popover{position:fixed;z-index:25;top:88px;right:clamp(16px,3vw,52px);width:min(370px,calc(100vw - 24px));padding:14px;border:1px solid var(--outline);border-radius:13px;background:var(--surface-card);box-shadow:0 12px 36px #12294a24}.dash-notice-popover>header{display:flex;align-items:center;justify-content:space-between;color:var(--text)}.dash-notice-popover>header button{width:30px;height:30px;border:0;border-radius:50%;background:#f0f3f9;color:var(--text);font-size:20px;cursor:pointer}
 @media(max-width:700px){.dash-notice-popover{top:138px;right:12px}}
 .dash-update{white-space:normal;line-height:1.35}.dash-alert.dash-warning{border-color:#ecd391;background:#fff9e7;color:#76500b}
+
+/* Keep room details, occupancy bars, and status badges aligned across rows. */
+.dashboard-v2 .dash-room-row { grid-template-columns: minmax(0, 1fr) 280px 152px; gap: 15px; }
+.dashboard-v2 .dash-room-count { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.dashboard-v2 .dash-room-count .dash-progress { width: 100%; }
+.dashboard-v2 .dash-room-status { width: 152px; justify-self: end; text-align: center; white-space: normal; }
+@media (max-width: 700px) {
+  .dashboard-v2 .dash-room-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .dashboard-v2 .dash-room-count { grid-column: 2; grid-row: 1; width: auto; }
+  .dashboard-v2 .dash-room-count .dash-progress { width: 95px; }
+  .dashboard-v2 .dash-room-status { grid-column: 2; grid-row: 2; width: auto; justify-self: end; }
+}
 
 /* Quiet login backdrop that scales cleanly without stretching the campus photo. */
 .lp-bg {

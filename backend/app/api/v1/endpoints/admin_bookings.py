@@ -1,10 +1,11 @@
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import LIBRARY_ROLES, require_roles
 from app.api.errors import api_error
 from app.core.config import settings
 from app.db.session import get_db
@@ -23,6 +24,7 @@ from app.services.booking_service import (
 )
 
 router = APIRouter()
+LIBRARY_TIME_ZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 @router.get(
@@ -35,20 +37,32 @@ def list_all_bookings(
     booking_id: int | None = Query(default=None, gt=0),
     room_id: int | None = Query(default=None, gt=0),
     booking_date: date | None = Query(default=None, alias="date"),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     booking_status: Literal[
         "booked", "checked_in", "completed", "cancelled", "no_show"
     ] | None = Query(default=None, alias="status"),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    _user: User = Depends(require_roles("librarian")),
+    _user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> AdminBookingListResponse:
+    if (start_date is None) != (end_date is None):
+        raise api_error(422, "invalid_time_range", "start_date and end_date must be supplied together")
+    range_start = range_end = None
+    if start_date is not None and end_date is not None:
+        if start_date > end_date or end_date - start_date >= timedelta(days=366):
+            raise api_error(422, "invalid_time_range", "The booking range must be positive and at most one year")
+        range_start = datetime.combine(start_date, time.min, tzinfo=LIBRARY_TIME_ZONE).astimezone(timezone.utc)
+        range_end = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=LIBRARY_TIME_ZONE).astimezone(timezone.utc)
     rows, total = BookingService(settings).list_for_admin(
         db,
         campus_code=campus_code,
         booking_id=booking_id,
         room_id=room_id,
         booking_date=booking_date,
+        start_time=range_start,
+        end_time=range_end,
         status=booking_status,
         limit=limit,
         offset=offset,
@@ -108,7 +122,7 @@ def list_all_bookings(
 def cancel_booking_as_staff(
     payload: AdminBookingCancelRequest,
     booking_id: int = Path(gt=0),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> AdminBookingCancelRead:
     try:
@@ -136,7 +150,7 @@ def cancel_booking_as_staff(
 )
 def complete_booking_as_staff(
     booking_id: int = Path(gt=0),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> AdminBookingCompleteRead:
     try:

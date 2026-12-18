@@ -26,9 +26,19 @@ function constrainPosition(position: Position, width: number, height: number) {
   };
 }
 
+function normalizeSuggestedQuestion(value: string) {
+  return value
+    .normalize("NFC")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase()
+    .replace(/[.!?？。、]+$/g, "");
+}
+
 function actionPath(action: Action) {
+  if (action.type === "view_booking") return "/booking";
   if (
-    ["view_room", "view_availability"].includes(action.type) &&
+    action.type === "view_availability" &&
     Number.isSafeInteger(action.room_id) &&
     action.room_id! > 0
   ) {
@@ -77,6 +87,14 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
   const prompts = staff
     ? ["Phòng nào đang mất tín hiệu?"]
     : ["Ngày mai trống giờ nào để đặt phòng?", "Quy định check-in QR", "Đặt phòng"];
+  const askedPrompts = new Set(
+    messages
+      .filter((message) => message.role === "user")
+      .map((message) => normalizeSuggestedQuestion(message.content)),
+  );
+  const visiblePrompts = prompts.filter(
+    (prompt) => !askedPrompts.has(normalizeSuggestedQuestion(prompt)),
+  );
   const drawerRight = Math.max(
     12,
     Math.min(position.right, viewport.width - 422),
@@ -403,11 +421,7 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
                         className="chat-action"
                         onClick={close}
                       >
-                        {path.startsWith("/booking?")
-                          ? staff
-                            ? "Xem phòng"
-                            : "Đặt phòng ngay"
-                          : action.label || "Xem lịch đặt"}
+                        {action.label || "Xem lịch đặt"}
                       </Link>
                     ) : null;
                   })}
@@ -415,18 +429,20 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
               ))}
               {busy && <p role="status">Trợ lý đang trả lời…</p>}
             </div>
-            <div className="chat-prompts" aria-label="Câu hỏi gợi ý">
-              {prompts.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  disabled={busy || cooldown}
-                  onClick={() => void send(prompt)}
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
+            {visiblePrompts.length > 0 && (
+              <div className="chat-prompts" aria-label="Câu hỏi gợi ý">
+                {visiblePrompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    disabled={busy || cooldown}
+                    onClick={() => void send(prompt)}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
             {error && (
               <p className="chat-error" role="alert">
                 {error}

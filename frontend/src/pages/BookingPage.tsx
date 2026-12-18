@@ -6,6 +6,8 @@ import { useAuth } from "../auth/AuthContext.jsx";
 import { getRoomById } from "../services/api.js";
 import "../styles/booking-figma.css";
 import {
+  BOOKING_SLOT_DURATION_MINUTES,
+  BOOKING_SLOT_STARTS,
   createBooking,
   getBookableRooms,
   getBookingAvailability,
@@ -15,9 +17,6 @@ import {
 
 const CLOSING_TIME = "19:30";
 const MIN_PARTICIPANTS = 6;
-const CANDIDATE_STARTS = [450, 570, 690, 810, 930, 1050].map((minute) => {
-  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-});
 
 function toDateInputValue(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -101,12 +100,12 @@ export default function BookingPage() {
     Record<number, AvailabilitySlot[]>
   >({});
   const [startTime, setStartTime] = useState("");
-  const durationMinutes = 120;
+  const durationMinutes = BOOKING_SLOT_DURATION_MINUTES;
   const [participantInput, setParticipantInput] = useState(String(MIN_PARTICIPANTS));
   const participants = Number(participantInput);
   const [studentId, setStudentId] = useState(() => {
     const candidate = user?.student_code || user?.email?.split("@")[0] || "";
-    return /^[0-9]+$/.test(candidate) ? candidate : "";
+    return /^[0-9]{12}$/.test(candidate) ? candidate : "";
   });
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [loadingAvailability, setLoadingAvailability] = useState(false);
@@ -226,7 +225,7 @@ export default function BookingPage() {
       Object.fromEntries(
         rooms.map((room) => [
           room.id,
-          CANDIDATE_STARTS.map((start) => {
+          BOOKING_SLOT_STARTS.map((start) => {
             const startsAt = localDateTime(date, start);
             const endsAt = new Date(
               startsAt.getTime() + durationMinutes * 60_000,
@@ -339,8 +338,8 @@ export default function BookingPage() {
       setBookingNoticeOpen(true);
       return;
     }
-    if (!/^[0-9]+$/.test(studentId)) {
-      setSubmitError("Vui lòng nhập MSSV (chỉ gồm chữ số).");
+    if (!/^[0-9]{12}$/.test(studentId)) {
+      setSubmitError("MSSV phải gồm đúng 12 chữ số.");
       setBookingNoticeOpen(true);
       return;
     }
@@ -605,20 +604,16 @@ export default function BookingPage() {
                               : `Trống ${openCount}/${slots.length} khung giờ`}
                           </span>
                         </button>
-                        <div className="fp-equipment">
-                          {room.equipment?.length ? (
-                            room.equipment.map((item) => (
+                        {room.equipment?.length > 0 && (
+                          <div className="fp-equipment">
+                            {room.equipment.map((item) => (
                               <span key={item.label}>
                                 <Icon>{item.icon}</Icon>
                                 {item.label}
                               </span>
-                            ))
-                          ) : (
-                            <span>
-                              <Icon>info</Icon>Thông tin thiết bị đang cập nhật
-                            </span>
-                          )}
-                        </div>
+                            ))}
+                          </div>
+                        )}
                         <div className="fp-slot-heading">
                           <strong>
                             Lịch trống chi tiết các khung giờ (
@@ -832,19 +827,24 @@ export default function BookingPage() {
                     </label>
                     <label className="fp-field">
                       <span>
-                        MSSV người đặt <small>Bắt buộc · Chỉ nhập chữ số</small>
+                        <span>
+                          MSSV người đặt
+                          <span className="fp-required" aria-hidden="true">*</span>
+                        </span>
+                        <small>Đúng 12 chữ số</small>
                       </span>
                       <input
                         aria-label="MSSV người đặt"
                         type="text"
                         inputMode="numeric"
-                        pattern="[0-9]+"
+                        pattern="[0-9]{12}"
+                        maxLength={12}
                         required
                         value={studentId}
                         disabled={submitting}
                         onChange={(event) =>
                           setStudentId(
-                            event.target.value.replace(/[^0-9]/g, ""),
+                            event.target.value.replace(/[^0-9]/g, "").slice(0, 12),
                           )
                         }
                         placeholder="Nhập MSSV..."
@@ -900,9 +900,7 @@ export default function BookingPage() {
           )}
         </main>
         <footer className="fp-footer">
-          Hệ thống Quản lý Không gian Thư viện Thông minh UTH-SeatSense ©{" "}
-          {new Date().getFullYear()} Trường Đại học Giao thông Vận tải Thành phố
-          Hồ Chí Minh
+          UTH-SeatSense · Thư viện UTH
         </footer>
       </div>
       {bookingNoticeOpen && (success || submitError || shortSlotWarning) && (

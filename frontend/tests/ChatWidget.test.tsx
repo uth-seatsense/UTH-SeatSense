@@ -179,8 +179,10 @@ describe("ChatWidget", () => {
     vi.mocked(sendChatMessage).mockResolvedValue({
       answer: "Còn phòng <script>alert(1)</script>",
       suggested_actions: [
-        { type: "view_room", room_id: 4, url: "https://untrusted.invalid" },
-        { type: "view_room", room_id: -1 },
+        { type: "view_availability", room_id: 4, url: "https://untrusted.invalid" },
+        { type: "view_availability", room_id: -1 },
+        { type: "view_room", room_id: 4, label: "Xem phòng" },
+        { type: "book_room", room_id: 4, label: "Đặt phòng ngay" },
       ],
     });
     const { container } = mount();
@@ -191,7 +193,8 @@ describe("ChatWidget", () => {
     expect(sendChatMessage).toHaveBeenCalledWith("Tìm phòng CS1", [], {
       signal: expect.any(AbortSignal),
     });
-    const link = screen.getByRole("link", { name: "Đặt phòng ngay" });
+    const link = screen.getByRole("link", { name: "Xem lịch đặt" });
+    expect(screen.getAllByRole("link")).toEqual([link]);
     expect(link.getAttribute("href")).toBe("/booking?roomId=4");
     fireEvent.click(link);
     expect(screen.getByLabelText("Đường dẫn").textContent).toBe(
@@ -211,7 +214,7 @@ describe("ChatWidget", () => {
     open();
     ask("Ngày mai PCD1 trống giờ nào?");
     await screen.findByText("PCD1 có lịch trống ngày mai.");
-    const link = screen.getByRole("link", { name: "Đặt phòng ngay" });
+    const link = screen.getByRole("link", { name: "Xem lịch đặt" });
     expect(link.getAttribute("href")).toBe("/booking?roomId=4&date=2030-01-02");
   });
 
@@ -227,6 +230,7 @@ describe("ChatWidget", () => {
       expect(screen.queryByRole("button", { name: absent })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: prompt }));
       await screen.findByText("Thông tin thư viện");
+      expect(screen.queryByRole("button", { name: prompt })).toBeNull();
       expect(sendChatMessage).toHaveBeenCalledWith(
         prompt,
         [],
@@ -234,6 +238,21 @@ describe("ChatWidget", () => {
       );
     },
   );
+
+  it("hides a suggested question after the user asks it with different punctuation", async () => {
+    mount();
+    open();
+    ask("Quy định check-in QR?");
+    await screen.findByText("Thông tin thư viện");
+    expect(
+      screen.queryByRole("button", { name: "Quy định check-in QR" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: "Ngày mai trống giờ nào để đặt phòng?",
+      }),
+    ).toBeTruthy();
+  });
 
   it("prevents empty input and duplicate requests while loading", async () => {
     let resolve!: (value: unknown) => void;

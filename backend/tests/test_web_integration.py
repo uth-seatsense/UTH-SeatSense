@@ -41,7 +41,7 @@ def web(monkeypatch):
         with factory() as db:
             yield db
 
-    def mailer(_settings, email, otp):
+    def mailer(_settings, email, otp, display_name):
         inbox[email] = otp
 
     app.dependency_overrides[get_db] = database

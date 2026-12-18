@@ -91,7 +91,9 @@
   position: absolute;
   top: 52px;
   right: 0;
-  width: 300px;
+  width: 360px;
+  max-height: 75vh;
+  overflow-y: auto;
   padding: 20px;
   background: var(--surface-card);
   border: 1px solid var(--outline);
@@ -100,13 +102,38 @@
 }
 .uth-topbar-popover h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 20px;
 }
 .uth-topbar-popover p {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 17px;
   line-height: 1.7;
 }
+.uth-topbar-popover article { padding: 10px 0; border-bottom: 1px solid var(--outline); cursor: pointer; }
+.uth-topbar-popover article strong { font-size: 18px; }
+.uth-topbar-popover article small { display: block; margin-top: 5px; color: var(--action); font-size: 14px; }
+.uth-topbar-popover article p { margin: 6px 0 0; }
+.uth-topbar-popover[data-audience="student"] {
+  width: 250px;
+  padding: 12px;
+  max-height: 55vh;
+}
+.uth-topbar-popover[data-audience="student"] h2 { font-size: 16px; }
+.uth-topbar-popover[data-audience="student"] p { font-size: 12px; line-height: 1.45; }
+.uth-topbar-popover[data-audience="student"] article { padding: 4px 0; }
+.uth-topbar-popover[data-audience="student"] article strong { font-size: 13px; }
+.uth-topbar-popover[data-audience="student"] article small { font-size: 10px; }
+.uth-topbar-popover[data-audience="staff"] {
+  width: 250px;
+  padding: 12px;
+  max-height: 55vh;
+}
+.uth-topbar-popover[data-audience="staff"] h2 { font-size: 16px; }
+.uth-topbar-popover[data-audience="staff"] p { font-size: 12px; line-height: 1.45; }
+.uth-topbar-popover[data-audience="staff"] article { padding: 4px 0; }
+.uth-topbar-popover[data-audience="staff"] article strong { font-size: 13px; }
+.uth-topbar-popover[data-audience="staff"] article small { font-size: 10px; }
+.uth-topbar-recent-note { font-size: 11px !important; }
 .uth-topbar-popover a {
   display: block;
   margin-top: 12px;
@@ -165,4 +192,5 @@
     right: 12px;
     width: auto;
   }
+  .uth-topbar-popover[data-audience="student"] { width: auto; }
 }

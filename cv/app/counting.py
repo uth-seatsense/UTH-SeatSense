@@ -19,7 +19,7 @@ def count_source(source, config, model, device, event_client=None):
     fps = float(config["target_fps"])
     if not 3 <= fps <= 5:
         raise ValueError("target_fps must be between 3 and 5")
-    counter = LineCounter(LineConfig(**config["line"]))
+    counter = LineCounter(LineConfig(**config["line"]), initial_count=config.get("initial_occupancy") or 0)
     detector = PersonDetector(model, device, config["confidence"], config["image_size"])
     live = isinstance(source, int) or source.startswith(("rtsp://", "rtsps://"))
     capture = cv2.VideoCapture(source)

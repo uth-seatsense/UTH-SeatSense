@@ -35,7 +35,7 @@ describe("shared application toolbar", () => {
     const staff = renderToStaticMarkup(<StaticRouter location="/admin/rooms"><LibrarianLayout /></StaticRouter>);
     const student = renderToStaticMarkup(<StaticRouter location="/admin/rooms"><AppTopbar /></StaticRouter>);
     expect(staff.match(/<header class="uth-topbar"[\s\S]*?<\/header>/)?.[0]).toBe(student);
-    expect(staff).toContain("Phòng &amp; sức chứa");
+    expect(staff).toContain("Lượt đặt phòng");
     expect(staff).not.toContain("Đặt phòng học");
     expect(staff).not.toContain("display-preferences-theme");
   });
@@ -69,7 +69,7 @@ describe("shared application toolbar", () => {
       (html) => html.match(/<aside class="uth-sidebar"[\s\S]*?<\/aside>/)?.[0],
     );
     expect(sidebars[0]).toBeTruthy();
-    expect(sidebars[0]).toContain("Trường Đại học Giao thông Vận tải TP.HCM");
+    expect(sidebars[0]).toContain("· Thư viện UTH");
     expect(sidebars[0]).toContain(">school</span>");
     sidebars.forEach((sidebar) => expect(sidebar).toBe(sidebars[0]));
     expect(markup[3].match(/<aside[\s\S]*?<\/aside>/)?.[0]).not.toContain(
@@ -83,7 +83,7 @@ describe("shared application toolbar", () => {
       <StaticRouter location="/login"><LoginPage /></StaticRouter>,
     );
     expect(markup).toContain("Đăng nhập UTH-SeatSense");
-    expect(markup).toContain("Trường Đại học Giao thông Vận tải TP.HCM");
+    expect(markup).toContain("· Thư viện UTH");
     expect(markup).toContain(">school</span>");
     expect(markup).not.toContain("display-preferences-theme");
   });
@@ -115,9 +115,7 @@ describe("shared application toolbar", () => {
     const button = screen.getByRole("button", { name: "Thông báo thư viện" });
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      screen.getByRole("link", { name: /Mở trang check-in/ }),
-    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Mở trang check-in/ })).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(button);

@@ -1,14 +1,18 @@
 import logging
+import hashlib
 from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_auth_context, get_current_user
 from app.api.errors import api_error
 from app.core.config import Settings, settings
 from app.db.session import get_db
+from app.models.audit_log import AuditLog
+from app.models.auth_session import AuthSession
 from app.models.user import User
 from app.schemas.auth import (
     AuthUser,
@@ -86,7 +90,34 @@ def verify_login_otp(
             "Email OTP authentication is not configured",
         ) from None
     except InvalidOtp:
+        attempted_email = str(payload.email).strip().lower()
+        attempted_user = db.scalar(
+            select(User).where(func.lower(User.email) == attempted_email)
+        )
+        db.add(AuditLog(
+            actor_id=attempted_user.user_id if attempted_user else None,
+            action="login_failed",
+            entity_type="user",
+            entity_id=attempted_user.user_id if attempted_user else None,
+            changes={"email": attempted_email},
+        ))
+        db.commit()
         raise api_error(401, "invalid_otp", "The verification code is invalid or expired") from None
+    auth_session = db.scalar(
+        select(AuthSession).where(
+            AuthSession.token_hash == hashlib.sha256(token.encode("utf-8")).hexdigest()
+        )
+    )
+    db.add(AuditLog(
+        actor_id=user.user_id,
+        action="login",
+        entity_type="auth_session",
+        entity_id=auth_session.session_id if auth_session else None,
+        changes={
+            "email": user.email,
+        },
+    ))
+    db.commit()
     return TokenResponse(
         access_token=token,
         expires_at=expires_at,
@@ -106,6 +137,15 @@ def logout(
     db: Session = Depends(get_db),
 ) -> Response:
     context.session.revoked_at = datetime.now(timezone.utc)
+    db.add(AuditLog(
+        actor_id=context.user.user_id,
+        action="logout",
+        entity_type="auth_session",
+        entity_id=context.session.session_id,
+        changes={
+            "email": context.user.email,
+        },
+    ))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -127,9 +167,19 @@ def update_me(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AuthUser:
+    before = {"display_name": user.display_name, "student_code": user.student_code}
     user.display_name = payload.display_name
     user.student_code = payload.student_code
     user.updated_at = datetime.now(timezone.utc)
+    after = {"display_name": user.display_name, "student_code": user.student_code}
+    if before != after:
+        db.add(AuditLog(
+            actor_id=user.user_id,
+            action="profile_update",
+            entity_type="user",
+            entity_id=user.user_id,
+            changes={"before": before, "after": after},
+        ))
     db.commit()
     db.refresh(user)
     return get_me(user)
@@ -146,8 +196,18 @@ def update_preferences(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> NotificationPreferences:
+    before = {"notify_reminder": user.notify_reminder, "notify_release": user.notify_release}
     user.notify_reminder = payload.reminder
     user.notify_release = payload.release
     user.updated_at = datetime.now(timezone.utc)
+    after = {"notify_reminder": user.notify_reminder, "notify_release": user.notify_release}
+    if before != after:
+        db.add(AuditLog(
+            actor_id=user.user_id,
+            action="notification_preferences_update",
+            entity_type="user",
+            entity_id=user.user_id,
+            changes={"before": before, "after": after},
+        ))
     db.commit()
     return get_preferences(user)

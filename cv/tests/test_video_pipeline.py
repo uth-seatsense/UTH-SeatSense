@@ -22,7 +22,7 @@ class InputTests(unittest.TestCase):
         class Detector:
             confidence = 0.32
             def __init__(self):
-                self.positions = iter([60, 40, 40, 60])
+                self.positions = iter([60, 60, 60, 40, 40, 40, 60, 60, 60])
             def detect(self, frame):
                 x = next(self.positions)
                 return SimpleNamespace(xyxy=np.array([[x-2, 30, x+2, 50]]), conf=np.array([0.9]))
@@ -30,7 +30,7 @@ class InputTests(unittest.TestCase):
             video = Path(folder) / "crossing.mp4"
             writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 2, (100, 100))
             self.assertTrue(writer.isOpened())
-            for _ in range(4):
+            for _ in range(9):
                 writer.write(np.zeros((100, 100, 3), dtype=np.uint8))
             writer.release()
             with patch("app.services.video_service.PersonTracker") as tracker:
@@ -39,7 +39,7 @@ class InputTests(unittest.TestCase):
             output = Path(run["output_dir"])
             events = [CrossingEvent.model_validate_json(line) for line in (output / "events.jsonl").read_text().splitlines()]
             self.assertEqual([e.direction for e in events], ["IN", "OUT"])
-            self.assertEqual([e.timestamp_ms for e in events], [500, 1500])
+            self.assertEqual([e.timestamp_ms for e in events], [2500, 4000])
             self.assertEqual(len({e.event_id for e in events}), 2)
             self.assertEqual((run["in_count"], run["out_count"], run["estimated_occupancy"]), (1, 1, 2))
 

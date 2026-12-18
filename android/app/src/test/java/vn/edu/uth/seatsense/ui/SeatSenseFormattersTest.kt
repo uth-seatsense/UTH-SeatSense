@@ -82,8 +82,10 @@ class SeatSenseFormattersTest {
 
         assertEquals(6, slots.size)
         assertEquals(SlotState.Past, slots[0].state) // 07:30-09:30
-        assertEquals(SlotState.Past, slots[1].state) // 09:30-11:30
+        assertEquals(SlotState.Available, slots[1].state) // 09:30-11:30 ongoing follow-up >= 5m remaining
+        assertTrue(slots[1].isFollowUp)
         assertEquals(SlotState.Available, slots[2].state) // 11:30-13:30
+        assertFalse(slots[2].isFollowUp)
         assertEquals(SlotState.BookedByUser, slots[3].state) // 13:30-15:30
         assertEquals(SlotState.Available, slots[4].state) // 15:30-17:30
 
@@ -132,11 +134,22 @@ class SeatSenseFormattersTest {
             busySlots = busy,
         )
 
-        assertEquals(SlotState.Past, slots[0].state) // 07:30-09:30
+        assertEquals(SlotState.Available, slots[0].state) // 07:30-09:30 still open at 09:00 (30m left)
+        assertTrue(slots[0].isFollowUp)
         assertEquals(SlotState.Available, slots[1].state) // 09:30-11:30
         assertEquals(SlotState.Busy, slots[2].state) // 11:30-13:30 overlaps 11:45-13:15
         assertEquals(SlotState.Busy, slots[3].state) // 13:30-15:30 overlaps 13:30-15:30
         assertEquals(SlotState.Available, slots[4].state) // 15:30-17:30 boundary touch allowed
+
+        val closingCutoff = SeatSenseFormatters.generatePresetSlots(
+            date = date,
+            now = OffsetDateTime.of(2026, 12, 5, 9, 26, 0, 0, zone),
+            existingBookings = emptyList(),
+            roomId = 1,
+            zoneId = zone,
+            busySlots = busy,
+        )
+        assertEquals(SlotState.Past, closingCutoff[0].state) // < 5m left before 09:30
 
         val utcToday = LocalDate.of(2026, 12, 5)
         assertEquals(
@@ -175,5 +188,93 @@ class SeatSenseFormattersTest {
         assertEquals(2, metrics.totalBookings)
         assertEquals(1, metrics.noShowCount)
         assertEquals(85, metrics.trustScore)
+    }
+
+    @Test
+    fun densityAppearance_handlesBookingStatusesConfirmedBaselineAndUnconfirmed() {
+        val unconfirmed = SeatSenseFormatters.densityAppearance(
+            currentCount = null,
+            capacity = 30,
+            occupancyStatus = "insufficient",
+            capacityConfirmed = false,
+        )
+        assertEquals("Chưa xác nhận", unconfirmed.pillLabel)
+        assertEquals(DensityTone.Unavailable, unconfirmed.tone)
+
+        val baseline = SeatSenseFormatters.densityAppearance(
+            currentCount = 0,
+            capacity = 60,
+            occupancyStatus = "insufficient",
+            serverAvailableSeats = 60,
+            capacityConfirmed = true,
+        )
+        assertEquals(0, baseline.percent)
+        assertEquals(60, baseline.availableSeats)
+        assertEquals("Chờ camera", baseline.pillLabel)
+        assertEquals(DensityTone.Low, baseline.tone)
+
+        val available = SeatSenseFormatters.densityAppearance(
+            currentCount = 0,
+            capacity = 12,
+            occupancyStatus = "fresh",
+            serverAvailableSeats = 12,
+            bookingStatus = "available",
+        )
+        assertEquals("Phòng trống", available.pillLabel)
+        assertEquals(12, available.availableSeats)
+        assertEquals(DensityTone.Low, available.tone)
+
+        val awaiting = SeatSenseFormatters.densityAppearance(
+            currentCount = 0,
+            capacity = 12,
+            occupancyStatus = "fresh",
+            serverAvailableSeats = 0,
+            bookingStatus = "awaiting_checkin",
+        )
+        assertEquals("Chờ check-in", awaiting.pillLabel)
+        assertEquals(0, awaiting.availableSeats)
+        assertEquals(DensityTone.Medium, awaiting.tone)
+
+        val inUse = SeatSenseFormatters.densityAppearance(
+            currentCount = 8,
+            capacity = 12,
+            occupancyStatus = "fresh",
+            serverAvailableSeats = 0,
+            bookingStatus = "in_use",
+        )
+        assertEquals("Đang sử dụng", inUse.pillLabel)
+        assertEquals(0, inUse.availableSeats)
+        assertEquals(DensityTone.Full, inUse.tone)
+    }
+
+    @Test
+    fun bookingLifecycleHelpers_matchFixedShiftAndCheckInRules() {
+        val firstBooking = Booking(
+            id = 10,
+            roomId = 1,
+            roomName = "PCD1",
+            participantCount = 6,
+            status = "booked",
+            startsAt = "2026-12-15T02:30:00Z", // 09:30 +07
+            endsAt = "2026-12-15T04:30:00Z", // 11:30 +07
+            bookingKind = "first",
+            checkinOpenAt = "2026-12-15T02:15:00Z",
+            checkinDeadline = "2026-12-15T02:30:00Z",
+        )
+        assertTrue(SeatSenseFormatters.canCancelBooking(firstBooking, Instant.parse("2026-12-15T02:29:00Z")))
+        assertFalse(SeatSenseFormatters.canCancelBooking(firstBooking, Instant.parse("2026-12-15T02:30:00Z")))
+        val earlyCheckedIn = firstBooking.copy(status = "checked_in")
+        assertTrue(SeatSenseFormatters.canCancelBooking(earlyCheckedIn, Instant.parse("2026-12-15T02:20:00Z")))
+        assertFalse(SeatSenseFormatters.canCancelBooking(earlyCheckedIn, Instant.parse("2026-12-15T02:35:00Z")))
+
+        val zone = ZoneOffset.ofHours(7)
+        assertEquals("09:15" to "09:30", SeatSenseFormatters.checkInWindowRangeForBooking(firstBooking, zone))
+
+        val followUp = firstBooking.copy(
+            bookingKind = "follow_up",
+            checkinOpenAt = "2026-12-15T03:00:00Z",
+            checkinDeadline = "2026-12-15T03:15:00Z",
+        )
+        assertEquals("10:00" to "10:15", SeatSenseFormatters.checkInWindowRangeForBooking(followUp, zone))
     }
 }

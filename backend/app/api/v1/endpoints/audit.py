@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import LIBRARY_ROLES, require_roles
 from app.db.session import get_db
 from app.models.audit_log import AuditLog
 from app.models.booking import Booking
@@ -28,10 +28,11 @@ def list_audit_logs(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     room_id: int | None = Query(default=None, gt=0),
-    user: User = Depends(require_roles("librarian")),
+    user_id: int | None = Query(default=None, gt=0),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> AuditLogListResponse:
-    filters = []
+    filters = [AuditLog.action != "login_otp_requested"]
     if room_id is not None:
         room_booking_ids = select(Booking.booking_id).where(Booking.room_id == room_id)
         filters = [
@@ -43,6 +44,8 @@ def list_audit_logs(
                 ),
             )
         ]
+    if user_id is not None:
+        filters.append(AuditLog.actor_id == user_id)
     total = db.scalar(select(func.count()).select_from(AuditLog).where(*filters)) or 0
     logs = db.execute(
         select(AuditLog, User.display_name)
