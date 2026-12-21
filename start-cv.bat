@@ -33,13 +33,6 @@ function Get-Directories($roots) {
     }
 }
 
-function Get-ModelPath($cv) {
-    $model = $env:CV_MODEL_PATH
-    if (-not $model) { return (Join-Path $cv 'models\best.pt') }
-    if ([IO.Path]::IsPathRooted($model)) { return $model }
-    return (Join-Path $cv $model)
-}
-
 function Save-VerifiedDownload($url, $destination, $sha256) {
     $ProgressPreference = 'SilentlyContinue'
     Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 120 -OutFile $destination
@@ -57,38 +50,35 @@ function Save-VerifiedDownload($url, $destination, $sha256) {
     }
 }
 
-function Initialize-Model($cv) {
-    $model = Get-ModelPath $cv
-    if (Test-Path -LiteralPath $model -PathType Leaf) { return $model }
-
-    $defaultModel = Join-Path $cv 'models\best.pt'
-    if ([IO.Path]::GetFullPath($model) -ne $defaultModel) {
-        throw "Khong tim thay model da cau hinh trong CV_MODEL_PATH: $model"
+function Initialize-Model($cv, $name, $fileId, $sha256, $configured) {
+    if ($configured) {
+        if (-not [IO.Path]::IsPathRooted($configured)) { $configured = Join-Path $cv $configured }
+        if (-not [IO.File]::Exists($configured)) { throw "Khong tim thay model: $configured" }
+        return $configured
     }
-
-    # This is the best.pt file in the Google Drive folder linked from cv/README.md.
-    $url = 'https://drive.usercontent.google.com/download?id=1CAVi9DbYnYBLFFCp83MnazlnCl3nSMH8&export=download'
-    $sha256 = 'B17ADC0D31269DAB0F10A192947FFC683F143DF7BD15CC9F166EC3AB54D43CD3'
-    $directory = Split-Path -Parent $defaultModel
+    $directory = Join-Path $cv 'models'
     [void][IO.Directory]::CreateDirectory($directory)
-    $download = Join-Path $directory ('best.pt.' + [guid]::NewGuid().ToString('N') + '.tmp')
-    Add-Content -LiteralPath $logFile -Value "Downloading model: $defaultModel"
+    $model = Join-Path $directory $name
+    if ([IO.File]::Exists($model) -and (Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash -eq $sha256) {
+        return $model
+    }
+    $url = "https://drive.usercontent.google.com/download?export=download&confirm=t&id=$fileId"
+    $download = $model + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     try {
         Save-VerifiedDownload $url $download $sha256
-        [IO.File]::Move($download, $defaultModel)
-        Add-Content -LiteralPath $logFile -Value "Model ready: $defaultModel"
-    } catch {
-        throw "Khong the cai dat model best.pt: $($_.Exception.Message)"
-    } finally {
-        if (Test-Path -LiteralPath $download -PathType Leaf) {
-            Remove-Item -LiteralPath $download -ErrorAction SilentlyContinue
+        if ([IO.File]::Exists($model)) {
+            [IO.File]::Replace($download, $model, ($download + '.bak'))
+        } else {
+            [IO.File]::Move($download, $model)
         }
+    } finally {
+        [IO.File]::Delete($download)
     }
-    return $defaultModel
+    return $model
 }
 
 function Test-Project($root) {
-    if (-not $root -or (Split-Path -Leaf $root) -ne 'UTH-SeatSense') { return $false }
+    if (-not $root) { return $false }
     $cv = Join-Path $root 'cv'
     return ((Test-Path -LiteralPath (Join-Path $cv 'main.py') -PathType Leaf) -and
             (Test-Path -LiteralPath (Join-Path $cv 'requirements.txt') -PathType Leaf) -and
@@ -109,7 +99,7 @@ function Find-Project($launcherDirectory, $previousProject) {
     $ready = Get-Directories $drives | ForEach-Object {
         if (Test-Project $_) {
             $cv = Join-Path $_ 'cv'
-            $hasModel = Test-Path -LiteralPath (Get-ModelPath $cv) -PathType Leaf
+            $hasModel = Test-Path -LiteralPath (Join-Path $cv 'models\yolo26n-p2-fullbody.pt') -PathType Leaf
             $supportsLauncher = Select-String -LiteralPath (Join-Path $cv 'static\lab.js') -Pattern 'X-CV-Launch-Token' -SimpleMatch -Quiet -ErrorAction SilentlyContinue
             if ($hasModel -or $supportsLauncher) { $_ }
             elseif (-not $fallback) { $fallback = $_ }
@@ -269,7 +259,8 @@ try {
     $cv = Join-Path $project 'cv'
     Set-Location -LiteralPath $cv
     Add-Content -LiteralPath $logFile -Value "CV: $cv"
-    $model = Initialize-Model $cv
+    $model = Initialize-Model $cv 'yolo26n-p2-fullbody.pt' '1mlQyjTcuNxUUb5Am8en3Ht_wp0pT_V5H' 'c28e56721cc7a4b9ebcf44920a5f3ecc0a401b5f4100ea1091b9e9ae114b74fa' $env:CV_MODEL_PATH
+    $env:CV_HEAD_MODEL_PATH = Initialize-Model $cv 'head-local.pt' '1bDTGQj0Wwd0fGynMLDF_aWlZ1VSUWIhR' '4a2782ac9d4e9d1b5dec2145221a76d70ed61a4926a9a565654db5a8dff7dc4e' $env:CV_HEAD_MODEL_PATH
 
     if ($state.project -eq $project -and $state.port -in (8001..8010) -and $state.token -match '^[a-f0-9]{32}$') {
         $url = "http://127.0.0.1:$($state.port)/"
@@ -287,6 +278,9 @@ try {
     $token = [guid]::NewGuid().ToString('N')
     $env:CV_LAUNCH_TOKEN = $token
     $env:CV_MODEL_PATH = $model
+    if (-not $env:CV_DEVICE -and (Invoke-Python $python @('-c', 'import torch,sys;sys.exit(0 if torch.cuda.is_available() else 1)'))) {
+        $env:CV_DEVICE = 'cuda:0'
+    }
     $stdout = Join-Path $logDirectory "server-$port.log"
     $stderr = Join-Path $logDirectory "server-$port-error.log"
     $server = Start-Process -FilePath $python -WorkingDirectory $cv -ArgumentList @(

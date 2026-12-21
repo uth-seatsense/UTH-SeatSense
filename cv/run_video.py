@@ -12,8 +12,8 @@ from app.counting.line_counter import LineConfig
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Offline YOLOv8 + ByteTrack person counting")
-    parser.add_argument("--model", default=os.environ.get("CV_MODEL_PATH", "models/best.pt"))
+    parser = argparse.ArgumentParser(description="Offline YOLO26n-P2 FullBody + ByteTrack person counting")
+    parser.add_argument("--model", default=os.environ.get("CV_MODEL_PATH", "models/yolo26n-p2-fullbody.pt"))
     parser.add_argument("--video", required=True)
     parser.add_argument("--output", default="outputs")
     parser.add_argument("--device", default=os.environ.get("CV_DEVICE", "cpu"))

@@ -77,7 +77,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("config/line_config.example.yaml"))
     parser.add_argument("--source", default="sample")
-    parser.add_argument("--model", default=os.getenv("CV_MODEL_PATH", "models/best.pt"))
+    parser.add_argument("--model", default=os.getenv("CV_MODEL_PATH", "models/yolo26n-p2-fullbody.pt"))
     parser.add_argument("--room-id", type=int, default=None)
     parser.add_argument("--device-id", default=None)
     args = parser.parse_args()

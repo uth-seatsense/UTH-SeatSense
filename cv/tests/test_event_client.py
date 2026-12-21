@@ -10,7 +10,7 @@ from app.event_queue import EventQueue
 
 def client(tmp_path, **kwargs):
     return EventClient(
-        backend_url="http://backend", api_key="local-test-key", room_id=14,
+        backend_url="http://backend", api_key="local-test-key", room_id=kwargs.pop("room_id", 14),
         queue_path=tmp_path / "queue.json", **kwargs,
     )
 
@@ -47,7 +47,7 @@ def test_flush_retries_same_event_and_acknowledges(tmp_path):
         attempts.append(json.loads(request.content))
         if len(attempts) == 1:
             raise httpx.ConnectError("offline", request=request)
-        return httpx.Response(201, json={"duplicate": False})
+        return httpx.Response(201, json={"duplicate": False, "event_id": attempts[-1]["event_id"]})
 
     transport = httpx.MockTransport(respond)
     with httpx.Client(transport=transport) as http:
