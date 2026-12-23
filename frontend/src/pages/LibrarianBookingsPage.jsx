@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import RoomAvailability from "../components/RoomAvailability.tsx";
 import { cancelAdminBooking, completeAdminBooking, getAdminBookings, getRooms } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
@@ -26,9 +26,11 @@ function formatSlotTime(value) {
 
 export default function LibrarianBookingsPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const requestedRoomCode = searchParams.get("roomCode")?.trim().toUpperCase() ?? "";
   const [campusCode, setCampusCode] = useState("");
   const [bookingId, setBookingId] = useState("");
-  const [roomId, setRoomId] = useState("");
+  const [roomId, setRoomId] = useState(() => searchParams.get("roomId") ?? "");
   const [date, setDate] = useState("");
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
@@ -116,6 +118,12 @@ export default function LibrarianBookingsPage() {
         if (!Array.isArray(rooms)) {
           throw new Error("Danh sách phòng trả về không hợp lệ.");
         }
+        if (!searchParams.get("roomId") && requestedRoomCode) {
+          const requestedRoom = rooms.find((room) =>
+            String(room.code ?? room.room_code ?? "").trim().toUpperCase() === requestedRoomCode,
+          );
+          if (requestedRoom?.id != null) setRoomId(String(requestedRoom.id));
+        }
         const activeRooms = rooms
           .filter((room) => room.is_active && room.room_type === "topic_room")
           .sort((left, right) =>
@@ -140,7 +148,7 @@ export default function LibrarianBookingsPage() {
         if (!controller.signal.aborted) setScheduleRoomsLoading(false);
       });
     return () => controller.abort();
-  }, [user?.role]);
+  }, [user?.role, requestedRoomCode, searchParams]);
 
   if (!isStaffRole(user?.role)) {
     return (
