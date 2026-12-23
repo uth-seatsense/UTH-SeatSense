@@ -110,7 +110,7 @@ export function RoomRow({ room, onSelect }) {
     const ratio = count != null && capacity ? count / capacity : null;
     tone = ratio == null ? "unknown" : ratio >= 1 ? "full" : ratio >= 0.7 ? "busy" : "free";
     status = ratio == null
-      ? "Chưa có dữ liệu"
+      ? room.data_status === "offline" ? "Mất tín hiệu" : room.data_status === "stale" ? "Dữ liệu đã cũ" : "Chưa có dữ liệu"
       : count > capacity
         ? "Vượt sức chứa"
         : count === capacity
@@ -258,11 +258,11 @@ export default function DashboardPage() {
   );
   const present = completeCounts
     ? countedRooms.reduce((sum, room) => sum + room.current_count, 0)
-    : hasExcludedRooms ? null : occupancy?.count ?? null;
+    : hasExcludedRooms || roomData?.some(room => room.count_source === "cv" && room.data_status !== "fresh") ? null : occupancy?.count ?? null;
   const available = completeCounts ? countedRooms.reduce((sum, room) => sum + (room.available_seats ?? Math.max((room.capacity ?? 0) - room.current_count, 0)), 0) : null;
   const density = capacity && present != null ? Math.round(present / capacity * 100) : null;
   const updatedAt = occupancy?.updatedAt ?? roomStatus?.updated_at ?? roomStatus?.last_updated;
-  const cameraDisconnected = occupancy?.dataStatus === "disconnected";
+  const cameraDisconnected = occupancy?.dataStatus === "disconnected" || roomData?.some(room => room.data_status === "offline");
   const { className: connectionTone, text: connectionText } = getOccupancyConnectionStatus({
     error,
     isLoading: loading,
@@ -282,7 +282,7 @@ export default function DashboardPage() {
         <button type="button" className="dash-room-edit" aria-haspopup="dialog" onClick={() => setRoomManagerOpen(true)}><Icon>edit</Icon>Chỉnh sửa phòng &amp; sức chứa</button>
       </div>}
       {error && <div className="dash-alert" role="alert"><Icon>error</Icon><span>{error}</span><button type="button" onClick={() => setRefreshKey((value) => value + 1)}>Thử lại</button></div>}{detailError && !error && <div className="dash-alert dash-warning" role="status"><Icon>info</Icon><span>{detailError} {"Số người từ API vẫn hiển thị riêng."}</span></div>}
-      <section className="dash-metrics" aria-label="Thống kê thư viện"><Metric label="Sức chứa" value={capacity ? capacity.toLocaleString("vi-VN") : "—"} unit="chỗ" icon="chair_alt" tone="navy" note={campus === "cs1" ? "B301A Lầu 1, Lầu 2 & Chuyên đề" : "Không gian tự học Tòa K"} /><Metric label="Đang có mặt" value={present == null ? "—" : present.toLocaleString("vi-VN")} unit="sinh viên" icon="groups" tone="blue" note={usingDemo ? "AI đếm trực tiếp • dữ liệu mẫu" : cameraDisconnected ? "Camera ngắt kết nối • số cuối cùng từ API" : occupancy?.dataStatus === "stale" ? "Dữ liệu API đã cũ" : `Dữ liệu API cập nhật mỗi ${Math.round(REFRESH_INTERVAL / 1000)} giây`} /><Metric label="Còn trống" value={available != null ? available.toLocaleString("vi-VN") : "—"} unit="chỗ trống" icon="event_seat" tone="green" note="Sẵn sàng đón tiếp" /><Metric label="Mật độ trung bình" value={density == null ? "—" : `${density}%`} unit="" icon="speed" tone="navy" progress={density} /></section>
+      <section className="dash-metrics" aria-label="Thống kê thư viện"><Metric label="Sức chứa" value={capacity ? capacity.toLocaleString("vi-VN") : "—"} unit="chỗ" icon="chair_alt" tone="navy" note={campus === "cs1" ? "B301A Lầu 1, Lầu 2 & Chuyên đề" : "Không gian tự học Tòa K"} /><Metric label="Đang có mặt" value={present == null ? "—" : present.toLocaleString("vi-VN")} unit="sinh viên" icon="groups" tone="blue" note={usingDemo ? "AI đếm trực tiếp • dữ liệu mẫu" : cameraDisconnected ? "Camera mất tín hiệu · chưa thể tính tổng" : occupancy?.dataStatus === "stale" ? "Dữ liệu API đã cũ" : `Dữ liệu API cập nhật mỗi ${Math.round(REFRESH_INTERVAL / 1000)} giây`} /><Metric label="Còn trống" value={available != null ? available.toLocaleString("vi-VN") : "—"} unit="chỗ trống" icon="event_seat" tone="green" note={available == null ? "Chưa đủ dữ liệu" : "Sẵn sàng đón tiếp"} /><Metric label="Mật độ trung bình" value={density == null ? "—" : `${density}%`} unit="" icon="speed" tone="navy" progress={density} /></section>
       {isStaff && <section className="dash-metrics" aria-label="Operational statistics" data-testid="dashboard-operations">
         <Metric label="Bookings" value={dashboardSummary?.booking_count?.toLocaleString("vi-VN") ?? "—"} unit="" icon="event" tone="navy" note="Last 7 days" />
         <Metric label="Check-ins" value={dashboardSummary?.checkin_count?.toLocaleString("vi-VN") ?? "—"} unit="" icon="how_to_reg" tone="blue" note="Checked in or completed" />

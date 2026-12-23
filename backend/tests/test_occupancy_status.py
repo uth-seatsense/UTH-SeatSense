@@ -87,7 +87,7 @@ def test_stop_and_restart_clock(api, monkeypatch):
             return cls.value
 
     monkeypatch.setattr(occupancy_service, "datetime", Clock)
-    for age, expected in [(0, "fresh"), (30, "stale"), (90, "offline")]:
+    for age, expected in [(0, "fresh"), (occupancy_service.settings.occupancy_stale_seconds, "stale"), (occupancy_service.settings.device_offline_seconds, "offline")]:
         Clock.value = recorded + timedelta(seconds=age)
         result = client.get("/api/v1/occupancy/rooms/14/latest").json()
         assert result["data_status"] == expected

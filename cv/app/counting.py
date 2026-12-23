@@ -19,7 +19,7 @@ def count_source(source, config, model, device, event_client=None):
     fps = float(config["target_fps"])
     if not 3 <= fps <= 5:
         raise ValueError("target_fps must be between 3 and 5")
-    counter = LineCounter(LineConfig(**config["line"]), initial_count=config.get("initial_occupancy") or 0)
+    counter = LineCounter(LineConfig(**config["line"]))
     detector = PersonDetector(model, device, config["confidence"], config["image_size"])
     live = isinstance(source, int) or source.startswith(("rtsp://", "rtsps://"))
     capture = cv2.VideoCapture(source)
@@ -77,7 +77,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("config/line_config.example.yaml"))
     parser.add_argument("--source", default="sample")
-    parser.add_argument("--model", default=os.getenv("CV_MODEL_PATH", "models/best.pt"))
+    parser.add_argument("--model", default=os.getenv("CV_MODEL_PATH", "models/yolo26n-p2-fullbody.pt"))
     parser.add_argument("--room-id", type=int, default=None)
     parser.add_argument("--device-id", default=None)
     args = parser.parse_args()

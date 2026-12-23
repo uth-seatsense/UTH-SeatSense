@@ -35,12 +35,18 @@ class ChatRequest(BaseModel):
 
 class SuggestedAction(BaseModel):
     type: Literal[
-        "view_room", "view_availability", "view_booking", "view_my_bookings", "view_librarian_bookings"
+        "book_room", "view_room", "view_availability", "view_booking", "view_my_bookings", "view_librarian_bookings"
     ]
     label: str
     url: str
     room_id: int | None = None
     date: CalendarDate | None = None
+    available_shifts: list[str] = Field(default_factory=list)
+    start_time: str | None = None
+    duration_minutes: int | None = None
+    participant_count: int | None = None
+    capacity: int | None = None
+    purpose: str | None = None
 
 
 class ChatRoomLink(BaseModel):
@@ -50,10 +56,15 @@ class ChatRoomLink(BaseModel):
     data_status: DataStatus | None = None
     available_seats: int | None = Field(default=None, ge=0)
     recorded_at: datetime | None = None
+    current_count: int | None = None
+    capacity: int | None = None
+    campus_code: str | None = None
+    room_type: str | None = None
 
 
 class ChatResponse(BaseModel):
     answer: str
+    citations: list[str] = Field(default_factory=list)
     suggested_actions: list[SuggestedAction] = Field(default_factory=list)
     room_links: list[ChatRoomLink] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)

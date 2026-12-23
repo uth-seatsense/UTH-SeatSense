@@ -204,11 +204,9 @@ export async function requestApi(
     const fieldErrors = Array.isArray(details)
       ? details.map((item) => `${item.field}: ${item.issue}`).join("; ")
       : null;
-    throw new ApiError(
-      response.status,
-      code,
-      fieldErrors ? `${message} ${fieldErrors}` : message,
-    );
+    const failure = new ApiError(response.status, code, fieldErrors ? `${message} ${fieldErrors}` : message);
+    if (response.status === 429) failure.retryAfterSeconds = Number(response.headers?.get?.("Retry-After")) || 60;
+    throw failure;
   }
   return payload;
 }

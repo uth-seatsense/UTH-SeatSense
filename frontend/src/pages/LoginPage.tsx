@@ -8,6 +8,7 @@ const EMAIL_HINT = "ten@ut.edu.vn";
 
 function getAuthErrorMessage(error: unknown, fallback: string) {
   const authError = error as { code?: string; message?: string };
+  if (isGatewayError(error)) return "Máy chủ chưa phản hồi. Kiểm tra email trước khi yêu cầu mã mới.";
   if (authError?.code === "otp_expired") return "Mã OTP đã hết hạn. Hãy gửi lại mã mới.";
   if (authError?.code === "invalid_otp") return "Mã OTP không đúng. Vui lòng kiểm tra lại.";
   if (authError?.code === "otp_resend_too_soon") return "Vui lòng đợi trước khi gửi lại mã.";
@@ -15,6 +16,13 @@ function getAuthErrorMessage(error: unknown, fallback: string) {
   if (authError?.code === "email_auth_unavailable") return "OTP chưa được cấu hình. Hãy kiểm tra SMTP trên máy chủ.";
   if (authError?.code === "otp_delivery_failed") return "Không gửi được email OTP. Hãy kiểm tra cấu hình SMTP.";
   return authError?.message || fallback;
+}
+
+function isGatewayError(error: unknown) {
+  const e = error as { status?: number; name?: string; code?: string };
+  return [502, 504].includes(e?.status ?? 0) ||
+    (e?.status === 503 && e?.code === "request_failed") ||
+    e?.name === "TimeoutError" || e?.name === "TypeError";
 }
 
 const OTP_TTL_SECONDS = 300; // 5 phút
@@ -52,6 +60,14 @@ export default function LoginPage() {
   const [otpTtl, setOtpTtl] = useState(OTP_TTL_SECONDS);
   /* resend cooldown */
   const [resendCooldown, setResendCooldown] = useState(0);
+  const submitting = useRef(false);
+  useEffect(() => {
+    // Wake Render with a read-only request. Never replay an OTP POST.
+    if (!import.meta.env.PROD || user) return;
+    const controller = new AbortController();
+    fetch("/api/auth-ready", { signal: controller.signal, cache: "no-store" }).catch(() => {});
+    return () => controller.abort();
+  }, [user]);
   const otpTimerRef = useRef<number | null>(null);
 
   /* start / clear timers on step change */
@@ -77,6 +93,8 @@ export default function LoginPage() {
       setError("Vui lòng nhập địa chỉ email hợp lệ của trường.");
       return;
     }
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -88,14 +106,24 @@ export default function LoginPage() {
       setMockInbox(result.mockInbox ?? null);
       setStep("otp");
     } catch (err: unknown) {
+      if (isGatewayError(err) || (err as {code?: string})?.code === "otp_resend_too_soon") {
+        setEmail(normalizedEmail);
+        setOtp("");
+        setOtpTtl(OTP_TTL_SECONDS);
+        setResendCooldown(RESEND_COOLDOWN);
+        setStep("otp");
+      }
       setError(getAuthErrorMessage(err, "Không gửi được mã OTP. Hãy kiểm tra cấu hình email."));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   async function handleVerifyOtp(event: React.FormEvent) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -118,12 +146,15 @@ export default function LoginPage() {
         setError(getAuthErrorMessage(err, "Không xác thực được OTP. Vui lòng thử lại."));
       }
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   async function handleResend() {
     if (resendCooldown > 0 || busy) return;
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -135,6 +166,7 @@ export default function LoginPage() {
     } catch (err: unknown) {
       setError(getAuthErrorMessage(err, "Không gửi lại được mã OTP. Vui lòng thử lại sau."));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }

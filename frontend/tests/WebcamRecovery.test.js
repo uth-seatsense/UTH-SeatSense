@@ -1,54 +1,62 @@
-import { readFileSync } from 'node:fs'
-import { afterEach, expect, it, vi } from 'vitest'
-
-const html = readFileSync('public/cv-webcam.html', 'utf8')
-const script = html.split('<script>')[1].split('</script>')[0]
-
-afterEach(() => {
-  vi.useRealTimers()
-  vi.restoreAllMocks()
-  document.body.replaceChildren()
-})
-
-function setup() {
-  vi.useFakeTimers()
-  document.body.innerHTML = html.split('<body>')[1].split('<script>')[0]
-  const ctx = { drawImage: vi.fn(), clearRect: vi.fn(), strokeRect: vi.fn() }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
-  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb => cb(new Blob()))
-  const video = document.querySelector('video')
-  Object.defineProperties(video, { videoWidth: { value: 640 }, videoHeight: { value: 480 } })
-  const fetch = vi.fn().mockResolvedValueOnce({ok:false, status:503})
-  const init = new Function('fetch', 'location', 'window', script.replace('access();', '') +
-    ';running=true;session="s";return {loop,stop,capture}')
-  return {ctx, fetch, ...init(fetch, {pathname:'/cv/B301A-L1'}, {addEventListener(){}})}
+import {readFileSync} from 'node:fs'
+import {afterEach, expect, it, vi} from 'vitest'
+const html=readFileSync('public/cv-webcam.html','utf8')
+const js=readFileSync('public/cv-lab.js','utf8')
+afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();document.body.replaceChildren()})
+function setup(room='B301A-L1'){
+  document.body.innerHTML=new DOMParser().parseFromString(html,'text/html').body.innerHTML
+  const fetch=vi.fn()
+  const init=new Function('fetch','location','window',js+';return {sendFrame,selectSource,options,stop,loop,video,run(){running=true;job="signed"}}')
+  return {fetch,...init(fetch,{pathname:'/cv/'+room},{addEventListener(){}})}
 }
-
-it('retries the same JPEG and draws boxes on the matching capture', async () => {
-  const {ctx, fetch, loop, stop, capture} = setup()
-  fetch.mockResolvedValueOnce({ok:true, json:async () => ({
-    frame_index:0, recovered:true, detections:[{bbox_xyxy:[4,5,14,25]}],
-    visible_people:1, in_count:2, out_count:1, estimated_occupancy:3
-  })})
-  const task = loop(0)
-  await vi.advanceTimersByTimeAsync(799)
-  expect(document.querySelector('#status').textContent).toContain('1/3')
-  await vi.advanceTimersByTimeAsync(1)
-  expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body)
-  expect(ctx.drawImage).toHaveBeenCalledWith(capture,0,0,640,480)
-  expect(ctx.strokeRect).toHaveBeenCalledWith(4,5,10,20)
-  expect(document.querySelector('#occupancy').textContent).toBe('3')
-  await stop()
-  await vi.advanceTimersByTimeAsync(201)
-  await task
+it.each(['B301A-L1','B301A-L2','CS3-TK1'])('locks both sources to %s',room=>{
+  const app=setup(room)
+  for(const source of ['webcam','video']){
+    app.selectSource(source)
+    expect(app.options().room_id).toBe(room)
+    expect(document.querySelector('#lab-room').disabled).toBe(true)
+    document.querySelector('#lab-placement').value='floor'
+    expect(app.options().d01_floor).toBe(true)
+  }
+})
+it.each([false,true])('retries identical JPEG unless stopped (%s)',async stopped=>{
+  vi.useFakeTimers()
+  const app=setup()
+  app.run()
+  app.fetch.mockResolvedValueOnce({status:503,json:async()=>({})}).mockResolvedValueOnce({ok:true,json:async()=>({frame_index:4})})
+  const blob=new Blob()
+  const result=app.sendFrame('signed',4,blob)
+  await vi.advanceTimersByTimeAsync(100)
+  if(stopped){app.video.pause=vi.fn();app.stop()}
+  await vi.advanceTimersByTimeAsync(900)
+  await result
+  expect(app.fetch).toHaveBeenCalledTimes(stopped?1:2)
+  for(const [url,options] of app.fetch.mock.calls){
+    expect(url).toBe('/api/v1/webcam/B301A-L1/frames?frame_index=4')
+    expect(options.body).toBe(blob)
+    expect(options.headers['X-CV-Session']).toBe('signed')
+  }
 })
 
-it('does not retry a stopped camera', async () => {
-  const {fetch,loop,stop} = setup()
-  const task = loop(0)
-  await vi.advanceTimersByTimeAsync(100)
-  await stop()
-  await vi.advanceTimersByTimeAsync(900)
-  await task
-  expect(fetch.mock.calls.filter(([url]) => url.includes('/frames'))).toHaveLength(1)
+it.each(['video','webcam'])('streams a %s frame to the dashboard and draws the response',async source=>{
+  const app=setup('CS3-TK1')
+  const {video,fetch}=app
+  app.selectSource(source)
+  const ctx = {drawImage:vi.fn(),strokeRect:vi.fn(),measureText:()=>({width:5})}
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(new Proxy(ctx,{get:(o,k)=>o[k]??(()=>{})}))
+  vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(cb=>cb(new Blob()))
+  let ended=false
+  Object.defineProperties(video,{videoWidth:{value:640},videoHeight:{value:480},readyState:{value:3},ended:{get:()=>ended}})
+  fetch.mockResolvedValueOnce({ok:true,json:async()=>{
+    ended=true
+    return {record:{people_count:2,frame_index:0},frame_index:0,frame_width:640,frame_height:480,
+      crossings:[],detections:[{track_id:1,confidence:.99,bbox_xyxy:[4,5,14,25]}]}
+  }})
+  app.options()
+  app.run()
+  await app.loop()
+  expect(fetch.mock.calls[0][0]).toBe('/api/v1/webcam/CS3-TK1/frames?frame_index=0')
+  expect(ctx.drawImage.mock.calls[0][0]).toBe(video)
+  expect(ctx.drawImage.mock.calls[1][0]).toBeInstanceOf(HTMLCanvasElement)
+  expect(document.body.textContent).toContain('Đã gửi về dashboard: 2 người')
 })

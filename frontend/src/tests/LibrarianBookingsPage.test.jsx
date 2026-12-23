@@ -121,9 +121,9 @@ describe("staff booking integration", () => {
     await screen.findByText("Phòng chuyên đề 1");
     fireEvent.click(screen.getByRole("button", { name: "Sau" }));
     await waitFor(() => expect(getAdminBookings).toHaveBeenLastCalledWith(
-      expect.objectContaining({ limit: 10, offset: 10 }),
+      expect.objectContaining({ limit: 20, offset: 20 }),
     ));
-    await screen.findByText("Trang 2 / 3");
+    await screen.findByText("Trang 2 / 2");
     fireEvent.change(screen.getByRole("combobox", { name: "Cơ sở" }), { target: { value: "CS1" } });
     await waitFor(() => expect(getAdminBookings).toHaveBeenLastCalledWith(
       expect.objectContaining({ campusCode: "CS1", offset: 0 }),

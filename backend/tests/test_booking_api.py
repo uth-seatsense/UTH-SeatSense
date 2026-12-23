@@ -55,8 +55,8 @@ def test_booking_rules_availability_and_campus_separation():
         assert [r["id"] for r in rooms_cs3.json()["items"]] == [2]
         assert [r["campus_code"] for r in rooms_cs3.json()["items"]] == ["CS3"]
         day = (datetime.now(timezone.utc) + timedelta(days=2)).date()
-        start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=8)
-        payload = {"room_id": 1, "starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=60)).isoformat(), "participant_count": 7}
+        start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=6, minutes=30)
+        payload = {"room_id": 1, "starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=120)).isoformat(), "participant_count": 7}
         created = client.post("/api/v1/bookings", json=payload, headers=headers)
         assert created.status_code == 201
         assert client.get(f"/api/v1/bookings/availability?room_id=1&date={day}", headers=headers).status_code == 200
@@ -65,28 +65,28 @@ def test_booking_rules_availability_and_campus_separation():
             ({**payload, "participant_count": 5}, None, "greater than or equal to 6"),
             ({**payload, "participant_count": 13}, "participant_limit_exceeded", "room capacity"),
             (
-                {**payload, "starts_at": (start + timedelta(days=8)).isoformat(), "ends_at": (start + timedelta(days=8, minutes=60)).isoformat()},
+                {**payload, "starts_at": (start + timedelta(days=8)).isoformat(), "ends_at": (start + timedelta(days=8, minutes=120)).isoformat()},
                 "booking_advance_limit",
                 "within 7 days",
             ),
             (
                 {**payload, "starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=20)).isoformat()},
-                "invalid_booking_duration",
-                "between 30 and 120 minutes",
+                "invalid_booking_time",
+                "fixed two-hour shifts",
             ),
             (
                 {**payload, "starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=130)).isoformat()},
-                "invalid_booking_duration",
-                "between 30 and 120 minutes",
+                "invalid_booking_time",
+                "fixed two-hour shifts",
             ),
             (
                 {
                     **payload,
-                    "starts_at": (datetime.now(timezone.utc) - timedelta(minutes=60)).isoformat(),
-                    "ends_at": datetime.now(timezone.utc).isoformat(),
+                    "starts_at": (start - timedelta(days=4)).isoformat(),
+                    "ends_at": (start - timedelta(days=4) + timedelta(hours=2)).isoformat(),
                 },
                 "invalid_booking_time",
-                "future",
+                "ended",
             ),
         )
         for invalid, error_code, message_fragment in invalid_requests:
@@ -104,13 +104,13 @@ def test_booking_rules_availability_and_campus_separation():
         assert rebooked.json()["room"]["campus_code"] == "CS3"
         daily_limit_payload = {
             **payload,
-            "starts_at": (start + timedelta(hours=3)).isoformat(),
+            "starts_at": (start + timedelta(hours=2)).isoformat(),
             "ends_at": (start + timedelta(hours=4)).isoformat(),
         }
         daily_limit = client.post("/api/v1/bookings", json=daily_limit_payload, headers=headers)
         assert daily_limit.status_code == 422
         assert daily_limit.json()["error"]["code"] == "daily_limit_exceeded"
-        assert "one booking per person per day" in daily_limit.json()["error"]["message"]
+        assert "only once per day" in daily_limit.json()["error"]["message"]
         listed = client.get("/api/v1/bookings?limit=20", headers=headers).json()
         assert listed["total"] == 2
         assert {item["status"] for item in listed["items"]} == {"cancelled", "booked"}

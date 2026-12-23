@@ -1,0 +1,42 @@
+import threading, base64, requests
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+from typing import Literal
+from pydantic import BaseModel, Field, model_validator
+class HTTPException(Exception):
+    pass
+model, person_classes, device, lock = body, classes, str(body_device), threading.Lock()
+# INSERT_STREAM
+client = requests.Session()
+client.headers.update({"Authorization":"Bearer "+LEASE})
+url = "https://uth-seatsense-api.onrender.com/api/v1/cv-batch/live/exchange"
+answer = {}
+deadline = time.monotonic()+6900
+idle = time.monotonic()+300
+print("SeatSense ready",flush=True)
+while time.monotonic()<min(idle,deadline):
+    response = client.post(url,json=answer,timeout=(8,32),allow_redirects=False)
+    response.raise_for_status()
+    command = response.json()
+    answer = {}
+    op = command["op"]
+    if op == "exit": break
+    if op == "wait": continue
+    idle = time.monotonic()+300
+    try:
+        identity = command["session"]
+        if op=="open":
+            result = start(Start(**command["options"]))
+        elif op=="frame":
+            result = analyze(identity,command["index"],base64.b64decode(command["image"]))
+        elif op=="close":
+            sessions.pop(identity,None)
+            result = {}
+        else:
+            raise ValueError()
+        answer = dict(id=command["id"],result=result)
+        json.dumps(answer,allow_nan=False)
+    except Exception as exc:
+        print("Inference failed",type(exc).__name__,flush=True)
+        answer = dict(id=command["id"],error=True)
+print("SeatSense stopped",flush=True)

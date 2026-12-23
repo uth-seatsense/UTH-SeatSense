@@ -459,9 +459,7 @@ class OccupancyService:
                     if updated_at is None:
                         updated_at = now
             elif row.capacity_confirmed and row.capacity > 0:
-                # A confirmed room always has a numeric baseline for display.
-                # Before a counting session starts, treat the accounted count
-                # as zero and expose the full room capacity as available.
+                # Never infer a vacant room from an absent observation.
                 event_observed_at = max(
                     (_as_utc(value) for value in (row.last_event_at, row.calibrated_at) if value is not None),
                     default=None,
@@ -484,6 +482,7 @@ class OccupancyService:
                         else row.latest_cv_people_count
                     )
                     current_count = max(0, cv_count)
+                    underflow = cv_count < 0
                     observed_at = cv_observed_at
                     updated_at = max(observed_at, _as_utc(row.last_cv_seen_at)) if row.last_cv_seen_at else observed_at
                 else:
@@ -496,8 +495,11 @@ class OccupancyService:
                             _as_utc(row.calibrated_at or row.started_at),
                         )
                         updated_at = observed_at
-                available_seats = max(0, row.capacity - current_count)
-                over_capacity = current_count > row.capacity
+                if observed_at is None:
+                    current_count = underflow = None
+                else:
+                    available_seats = max(0, row.capacity - current_count)
+                    over_capacity = current_count > row.capacity
             status_fields = OccupancyService.room_status(
                 current_count, row.capacity, observed_at,
                 device_status=None if source == "video" or row.room_type in TOPIC_ROOM_TYPES else row.device_status,

@@ -271,6 +271,7 @@ def test_topic_room_occupancy_tracks_active_booking_lifecycle(setup_database):
             user_id=1,
             room_id=topic_id,
             start_time=now - timedelta(minutes=3),
+            checkin_deadline=now + timedelta(minutes=12),
             end_time=now + timedelta(minutes=57),
             participant_count=9,
             status="booked",

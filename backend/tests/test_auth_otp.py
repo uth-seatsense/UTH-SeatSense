@@ -702,7 +702,7 @@ def test_smtp_delivery_uses_configured_server(test_settings, monkeypatch):
     smtp_factory.assert_called_once_with("smtp.fake.test", 1025, timeout=10)
     message = smtp.send_message.call_args.args[0]
     assert message["To"] == "student@uth.edu.vn"
-    assert "123456" in message.get_content()
+    assert "123456" in message.get_body(preferencelist=("plain",)).get_content()
     smtp.starttls.assert_not_called()
     smtp.login.assert_not_called()
 

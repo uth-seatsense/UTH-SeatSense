@@ -9,7 +9,8 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, Header, Request, Response
-from pydantic import BaseModel, Field
+from typing import Literal
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -43,6 +44,19 @@ def get_operator(credentials=Depends(bearer_scheme), db: Session = Depends(get_d
 class Start(BaseModel):
     initial_count: int | None = Field(default=None, ge=0, le=10000)
     in_direction: str = "positive-to-negative"
+    source: Literal["webcam", "video"] = "webcam"
+    confidence: float = Field(default=.32, ge=.1, le=1)
+    line: tuple[float, float, float, float] | None = (.5, 0, .5, 1)
+    d05: bool = False
+    d01_floor: bool = False
+
+    @model_validator(mode="after")
+    def validate_line(self):
+        if self.line and (self.line[:2] == self.line[2:] or not all(0 <= x <= 1 for x in self.line)):
+            raise ValueError("Invalid normalized line")
+        if self.line is None and (self.initial_count is not None or self.d01_floor):
+            raise ValueError("Counting line required")
+        return self
 
 
 def _authorize(room_code, user):
@@ -121,6 +135,10 @@ def configuration(room_code: str, user: User = Depends(get_operator)):
 
 @router.post("/{room_code}/sessions", status_code=201)
 async def start(room_code: str, payload: Start, user: User = Depends(get_operator), db: Session = Depends(get_db)):
+    return await handle_start(room_code, payload, user, db, _model)
+
+
+async def handle_start(room_code, payload, user, db, infer, gpu=None):
     _authorize(room_code, user)
     if payload.in_direction not in {"positive-to-negative", "negative-to-positive"}:
         raise api_error(422, "invalid_direction", "Invalid IN direction")
@@ -130,11 +148,14 @@ async def start(room_code: str, payload: Start, user: User = Depends(get_operato
     identity = str(uuid4())
     room_id, user_id = room.id, user.user_id
     camera_id = f"web-{room_code}-{user_id}-{identity[:8]}"
-    await _model("POST", "/webcam/sessions", json={"session_id": identity, "room_code": room_code,
+    if payload.source == "video":
+        camera_id = "video-" + camera_id
+    db.rollback()  # release the connection before waiting for a cold container
+    await infer("POST", "/webcam/sessions", json={"session_id": identity, "room_code": room_code,
         "room_id": room_id, "camera_id": camera_id, **payload.model_dump()})
     counting = OccupancyService.start_counting_session(db, room_id, payload.initial_count or 0, user_id)
-    token = _sign(dict(identity=identity, room_code=room_code, room_id=room_id, user_id=user_id,
-        camera_id=camera_id, initial_count=payload.initial_count, in_direction=payload.in_direction,
+    token = _sign(dict(gpu=gpu, identity=identity, room_code=room_code, room_id=room_id, user_id=user_id,
+        options=payload.model_dump(exclude={"initial_count","in_direction"}), camera_id=camera_id, initial_count=payload.initial_count, in_direction=payload.in_direction,
         counting_session_id=counting.id, expires=int(time.time())+4*3600))
     return {"session": token, "room_code": room_code, "camera_id": camera_id}
 
@@ -165,10 +186,10 @@ def _checkpoint(claims, index):
         if index != next_frame and not (row and index == row.frame_index):
             raise api_error(409, "cv_frame_invalid", "Unexpected frame index")
         return dict(session_id=claims["identity"], room_code=claims["room_code"], room_id=claims["room_id"],
-            camera_id=claims["camera_id"], in_direction=claims["in_direction"],
+            camera_id=claims["camera_id"], **claims.get("options", {}), in_direction=claims["in_direction"],
             initial_count=row.initial_occupancy if row else claims["initial_count"],
             resume=dict(next_frame=next_frame, timestamp_ms=row.timestamp_ms if row else 0,
-                in_count=row.in_count if row else 0, out_count=row.out_count if row else 0))
+                in_count=(row.in_count or 0) if row else 0, out_count=(row.out_count or 0) if row else 0))
 
 
 def _persist(claims, result):
@@ -183,6 +204,9 @@ def _persist(claims, result):
             OccupancyService().receive_count_event(db, CountEventCreate.model_validate(event))
     CVCountService().save_many([record])
     return {"room_code": claims["room_code"], "frame_index": record.frame_index,
+        "source": claims.get("options", {}).get("source", "webcam"),
+        "record": result["record"], "fusion": result.get("fusion"),
+        "crossings": result.get("crossings", []),
         "raw_out_count": result.get("raw_out_count", record.out_count),
         "pending_out_count": result.get("pending_out_count", 0),
         "rejected_out_count": result.get("rejected_out_count", 0),
@@ -194,8 +218,14 @@ def _persist(claims, result):
 @router.post("/{room_code}/frames")
 async def frame(room_code: str, request: Request, frame_index: int,
     x_cv_session: str | None = Header(default=None), user: User = Depends(get_operator)):
+    return await handle_frame(room_code, request, frame_index, x_cv_session, user, _model)
+
+
+async def handle_frame(room_code, request, frame_index, x_cv_session, user, infer, gpu=None):
     _authorize(room_code, user)
     claims = _claims(x_cv_session, room_code, user)
+    if claims.get("gpu") != gpu:
+        raise api_error(409,"cv_gpu_changed","Phiên GPU đã thay đổi.")
     if frame_index < 0 or request.headers.get("Content-Type", "").split(";")[0] != "image/jpeg":
         raise api_error(422, "invalid_frame", "A JPEG frame with a nonnegative index is required")
     content = bytearray()
@@ -203,20 +233,23 @@ async def frame(room_code: str, request: Request, frame_index: int,
         content.extend(chunk)
         if len(content) > 2*1024*1024:
             raise api_error(413, "frame_too_large", "Frame exceeds 2 MiB")
+    from sqlalchemy.orm import object_session
+    if isinstance(user, User) and (db := object_session(user)) is not None:
+        db.rollback()
     path = f"/webcam/sessions/{claims['identity']}/frames"
     options = dict(params={"frame_index": frame_index}, content=bytes(content),
                    headers={"Content-Type": "image/jpeg"})
     recovered = False
     try:
-        result = await _model("POST", path, **options)
+        result = await infer("POST", path, **options)
     except _TrackingLost:
         checkpoint = await run_in_threadpool(_checkpoint, claims, frame_index)
-        await _model("POST", "/webcam/sessions", json=checkpoint)
+        await infer("POST", "/webcam/sessions", json=checkpoint)
         if checkpoint["resume"]["next_frame"] > frame_index:
             # The previous response was lost after the DB commit.
             return {"frame_index": frame_index, "already_saved": True, "recovered": True}
         try:
-            result = await _model("POST", path, **options)
+            result = await infer("POST", path, **options)
         except _TrackingLost:
             raise api_error(503, "cv_inference_unavailable", "Tracking service restarting") from None
         recovered = True
@@ -226,12 +259,18 @@ async def frame(room_code: str, request: Request, frame_index: int,
 
 @router.post("/{room_code}/stop", status_code=204)
 async def stop(room_code: str, x_cv_session: str | None = Header(default=None), user: User = Depends(get_operator)):
+    return await handle_stop(room_code, x_cv_session, user, _model)
+
+
+async def handle_stop(room_code, x_cv_session, user, infer, gpu=None):
     _authorize(room_code, user)
     claims = _claims(x_cv_session, room_code, user)
+    if claims.get("gpu") != gpu:
+        raise api_error(409,"cv_gpu_changed","Phiên GPU đã thay đổi.")
     def close_session():
         with get_session_factory()() as db:
             OccupancyService.end_counting_session(db, claims["room_id"], claims["counting_session_id"])
 
     await run_in_threadpool(close_session)
-    await _model("DELETE", f"/webcam/sessions/{claims['identity']}")
+    await infer("DELETE", f"/webcam/sessions/{claims['identity']}")
     return Response(status_code=204)

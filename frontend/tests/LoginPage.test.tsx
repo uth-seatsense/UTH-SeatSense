@@ -200,3 +200,17 @@ describe("LoginPage OTP flow", () => {
     expect(resendButton.disabled).toBe(true);
   });
 });
+
+it("keeps the OTP entry available after a lost delivery response without resending", async () => {
+  mocks.requestLoginOtp.mockRejectedValueOnce({status:502});
+  renderLogin();
+  fireEvent.change(screen.getByLabelText(/Email/), {target:{value:testEmail}});
+  await act(async () => {
+    const form = getFormFor(/Email/);
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+  });
+  expect(mocks.requestLoginOtp).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText(/OTP/)).toBeTruthy();
+  expect(screen.getByText(/Kiểm tra email trước/)).toBeTruthy();
+});

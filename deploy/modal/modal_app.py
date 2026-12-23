@@ -1,6 +1,10 @@
 """Private YOLO inference on Modal. Frames are processed in memory, never saved."""
 from pathlib import Path
 import modal
+import os
+
+CV = Path(__file__).resolve().parent.parent.parent / "cv"
+GPU = os.getenv("SEATSENSE_GPU") or None
 
 ROOT = Path(__file__).resolve().parent
 image = (
@@ -8,21 +12,28 @@ image = (
     .apt_install("libgl1", "libglib2.0-0")
     .pip_install("fastapi>=0.115,<1", "ultralytics==8.4.191", "torch==2.11.0", "torchvision==0.26.0", "opencv-python-headless>=4.10,<5")
     .pip_install("lap>=0.5.12,<1")
-    .add_local_file(ROOT / "best.pt", "/models/best.pt")
+    .add_local_file(CV / "models/yolo26n-p2-fullbody.pt", "/models/body.pt")
+    .add_local_file(CV / "models/head-local.pt", "/models/head.pt")
+    .add_local_dir(CV / "app" / "counting", "/opt/seatsense/cv_counting", ignore=["**/__pycache__/**"])
+    .add_local_dir(CV / "app" / "detection", "/opt/seatsense/cv_detection", ignore=["**/__pycache__/**"])
     .add_local_file(ROOT / "webcam_api.py", "/opt/seatsense/webcam_api.py")
-    .add_local_file(ROOT.parent.parent / "cv/app/counting/line_counter.py", "/opt/seatsense/webcam_counter.py")
     .add_local_file(ROOT.parent.parent / "backend/app/assets/uth-logo.png", "/opt/seatsense/uth-logo.png")
 )
 app = modal.App("uth-seatsense-yolo", image=image)
 
-@app.cls(cpu=2, memory=2048, min_containers=0, max_containers=1, scaledown_window=60,
+@app.cls(cpu=int(os.getenv("CV_CPU", "2")), memory=int(os.getenv("CV_RAM_MB", "2048")), gpu=GPU, min_containers=0, max_containers=1, scaledown_window=60,
          timeout=180, secrets=[modal.Secret.from_name("uth-seatsense-yolo")])
-@modal.concurrent(max_inputs=2)
+@modal.concurrent(max_inputs=3)
 class Yolo:
     @modal.enter()
     def load(self):
         from ultralytics import YOLO
-        self.model = YOLO("/models/best.pt")
+        import torch
+        self.device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        self.model = YOLO("/models/body.pt").to(self.device)
+        self.head = YOLO("/models/head.pt").to(self.device)
+        if self.head.names != {0: "head"}:
+            raise RuntimeError("Expected a single head class")
         self.classes = [k for k, v in self.model.names.items() if v == "person"]
         if not self.classes:
             raise RuntimeError("Weights contain no person class")
@@ -40,7 +51,7 @@ class Yolo:
 
         @web.get("/health")
         def health():
-            return {"status": "ok", "service": "yolo", "model_loaded": True}
+            return {"status": "ok", "service": "yolo", "model_loaded": True, "head_loaded": True, "device": self.device}
 
         @web.post("/infer")
         async def infer(request: Request):
@@ -63,7 +74,7 @@ class Yolo:
                 raise HTTPException(429, "Model is busy")
             try:
                 result = self.model.predict(frame, classes=self.classes, conf=0.1,
-                    iou=0.7, imgsz=416, device="cpu", verbose=False, max_det=300)[0].boxes.cpu().numpy()
+                    iou=0.7, imgsz=640, device=self.device, verbose=False, max_det=300)[0].boxes.cpu().numpy()
                 return {"xyxy": result.xyxy.tolist(), "confidence": result.conf.tolist(),
                         "classes": result.cls.tolist(), "frame_width": frame.shape[1],
                         "frame_height": frame.shape[0]}
@@ -72,7 +83,7 @@ class Yolo:
         import sys
         sys.path.insert(0, "/opt/seatsense")
         from webcam_api import install
-        install(web, self.model, self.classes, lock)
+        install(web, self.model, self.classes, lock, self.head, self.device)
         return web
 
 

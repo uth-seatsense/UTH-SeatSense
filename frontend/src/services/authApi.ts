@@ -39,6 +39,7 @@ export async function requestLoginOtp(
       method: "POST",
       body: { email: normalizedEmail },
       authenticated: false,
+      signal: AbortSignal.timeout(65000),
     });
     return {
       status: result.status,
@@ -98,6 +99,7 @@ export async function verifyLoginOtp(
       method: "POST",
       body: { email: normalizedEmail, otp },
       authenticated: false,
+      signal: AbortSignal.timeout(65000),
     });
     saveAccessToken(result.access_token);
     return result.user;

@@ -273,6 +273,8 @@ def get_room_occupancy_status(
     rooms = []
     for row in OccupancyService.current_room_counts(db, campus=campus):
         data_status = row["data_status"]
+        if row.get("count_source") == "cv" and data_status != "fresh":
+            row = dict(row, current_count=None, available_seats=None, crowd_level=None, over_capacity=None)
         rooms.append(
             RoomOccupancyStatus(
                 **row,
@@ -286,9 +288,8 @@ def get_room_occupancy_status(
         rooms=rooms,
         total_rooms=len(rooms),
         web_logged_in_count=_web_logged_in_count(db),
-        # Preserve a numeric campus total when some configured rooms have no
-        # confirmed capacity/camera yet; only include rooms with an observed count.
-        total_people_in_rooms=sum(counts) if rooms else None,
+        # A partial count is not a campus total.
+        total_people_in_rooms=sum(counts) if rooms and len(counts) == len(rooms) else None,
         updated_at=max(
             (room.updated_at for room in rooms if room.updated_at is not None),
             default=None,

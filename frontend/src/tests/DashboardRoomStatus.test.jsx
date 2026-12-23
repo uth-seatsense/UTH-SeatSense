@@ -12,14 +12,14 @@ describe("dashboard room density", () => {
   });
 
   it.each([
-    [0, 60, "Rất thoáng", "free", "0%"],
+    [0, 60, "Phòng trống", "free", "0%"],
     [30, 60, "Thoáng", "free", "50%"],
-    [45, 60, "Đông", "busy", "75%"],
-    [60, 60, "Đã đầy", "full", "100%"],
+    [45, 60, "Khá đông đúc", "busy", "75%"],
+    [60, 60, "Hết chỗ", "full", "100%"],
     [100, 60, "Vượt sức chứa", "full", "100%"],
     [null, 60, "Chưa có dữ liệu", "unknown", "0%"],
     [10, 0, "Chưa có dữ liệu", "unknown", "0%"],
-    [199, 200, "Đông", "busy", "100%"],
+    [199, 200, "Khá kín chỗ", "busy", "100%"],
   ])("classifies %s people / %s seats", (count, capacity, label, tone, width) => {
     const { container } = render(
       <RoomRow room={{ current_count: count, capacity, room_name: "Test room" }} onSelect={() => {}} />,
@@ -33,7 +33,7 @@ describe("dashboard room density", () => {
   it.each([
     [0, 12, "available", "Phòng trống", "free"],
     [0, 12, "awaiting_checkin", "Chờ check-in", "busy"],
-    [8, 12, "in_use", "Đang sử dụng", "full"],
+    [8, 12, "in_use", "Thoáng", "free"],
   ])("renders booking-tracked topic room status %s/%s (%s)", (count, capacity, bookingStatus, label, tone) => {
     render(
       <MemoryRouter>

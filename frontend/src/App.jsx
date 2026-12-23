@@ -152,7 +152,7 @@ function Application() {
           }
         />
       </Routes>
-      {user && <ChatWidget key={user.id} role={user.role} />}
+      {user && <ChatWidget key={user.id} role={user.role} studentCode={user.student_code || ""} />}
     </>
   );
 }

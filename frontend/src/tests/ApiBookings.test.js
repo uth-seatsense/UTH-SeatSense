@@ -78,7 +78,7 @@ describe("shared Backend API", () => {
         currentToken = null;
       }),
     };
-    vi.stubGlobal("sessionStorage", storage);
+    vi.stubGlobal("localStorage", storage);
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(response(202, { status: "otp_sent" }))
@@ -115,7 +115,7 @@ describe("shared Backend API", () => {
       getItem: vi.fn(() => "old-token"),
       setItem: vi.fn(),
     };
-    vi.stubGlobal("sessionStorage", storage);
+    vi.stubGlobal("localStorage", storage);
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(response(202, { status: "otp_sent" }))
@@ -141,7 +141,7 @@ describe("shared Backend API", () => {
 
   it("sends the same bearer token for rooms, occupancy, bookings, and check-in", async () => {
     const storage = { getItem: () => "shared-token" };
-    vi.stubGlobal("sessionStorage", storage);
+    vi.stubGlobal("localStorage", storage);
     const fetchMock = vi.fn().mockResolvedValue(response(200, { items: [] }));
     vi.stubGlobal("fetch", fetchMock);
 

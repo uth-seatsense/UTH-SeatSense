@@ -219,9 +219,9 @@ describe("ChatWidget", () => {
   });
 
   it.each([
-    ["student", "Ngày mai trống giờ nào để đặt phòng?", "Phòng nào đang mất tín hiệu?"],
-    ["librarian", "Phòng nào đang mất tín hiệu?", "Quy định check-in QR"],
-    ["admin", "Phòng nào đang mất tín hiệu?", "Ngày mai trống giờ nào để đặt phòng?"],
+    ["student", "Ngày mai PCD1 trống giờ nào?", "Phòng nào đang mất tín hiệu?"],
+    ["librarian", "Phòng nào đang mất tín hiệu?", "Lịch đặt của tôi"],
+    ["admin", "Phòng nào đang mất tín hiệu?", "Lịch đặt của tôi"],
   ])(
     "shows and sends role-specific prompts for %s",
     async (role, prompt, absent) => {
@@ -249,7 +249,7 @@ describe("ChatWidget", () => {
     ).toBeNull();
     expect(
       screen.getByRole("button", {
-        name: "Ngày mai trống giờ nào để đặt phòng?",
+        name: "Ngày mai PCD1 trống giờ nào?",
       }),
     ).toBeTruthy();
   });
@@ -352,4 +352,11 @@ describe("ChatWidget", () => {
     unmount();
     expect(signal.aborted).toBe(true);
   });
+});
+
+it.each(["admin", "librarian"])("hides document management for %s", role => {
+  const {container} = mount(role);
+  open();
+  expect(screen.queryByText("Tài liệu")).toBeNull();
+  expect(container.querySelector('input[type="file"]')).toBeNull();
 });

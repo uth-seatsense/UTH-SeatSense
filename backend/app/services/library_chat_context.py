@@ -112,7 +112,7 @@ def retrieve_library_answer(message: str, sources: dict[str, Source], now: datet
         return f"Ngày bạn hỏi là {day:%d/%m/%Y} (giờ Việt Nam)."
     matches = [key for key, patterns in _FAQ_QUERIES.items()
                if all(re.search(pattern, text) for pattern in patterns)]
-    if len(matches) == 1:
+    if len(matches) == 1 and not re.search(r"\b(?:va|dong thoi)\b",text):
         source = sources[matches[0]]
         return source.text
     return None

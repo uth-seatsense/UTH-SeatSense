@@ -176,3 +176,17 @@ def test_lost_tracker_retries_same_frame_once(context, monkeypatch):
     model.side_effect = [webcam._TrackingLost(), {}]
     assert client.post(base + "/frames?frame_index=4", headers=headers, content=b"jpeg").json()["already_saved"]
     webcam._persist.assert_called_once()
+
+
+def test_signed_video_source_and_preset(context):
+    client, _, user, model = context
+    for room in webcam.ROOMS:
+        base = f"/api/v1/webcam/{room}/sessions"
+        options = dict(source="video", d01_floor=True, confidence=.31, line=[0, 0, 1, 1])
+        response = client.post(base, json=options)
+        assert response.status_code == 201
+        claims = webcam._claims(response.json()["session"], room, user)
+        assert claims["options"] == dict(options, d05=False)
+        assert claims["camera_id"].startswith("video-web-")
+        assert model.call_args.kwargs["json"]["source"] == "video"
+        assert client.post(base, json=dict(options, line=[0, 0, 0, 0])).status_code == 422

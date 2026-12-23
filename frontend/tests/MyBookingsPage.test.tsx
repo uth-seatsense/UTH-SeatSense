@@ -110,21 +110,21 @@ describe("MyBookingsPage", () => {
     expect(screen.getByText("Không đến")).toBeTruthy();
     expect(screen.getAllByText("Đã hủy").length).toBeGreaterThan(0);
   });
-  it("enforces the exact 30-minute boundary", () => {
+  it("enforces the exact check-in deadline", () => {
     const now = Date.now();
     const item = booking();
-    item.starts_at = new Date(now + 30 * 60_000).toISOString();
+    item.starts_at = new Date(now + 1).toISOString();
     expect(canCancelBooking(item, now)).toBe(true);
     expect(canCancelBooking(item, now + 1)).toBe(false);
     expect(canCancelBooking({ ...item, status: "checked_in" }, now)).toBe(
-      false,
+      true,
     );
   });
-  it("hides cancellation inside 30 minutes", async () => {
-    vi.mocked(getBookings).mockResolvedValue([booking("booked", 29)]);
+  it("hides cancellation after the check-in deadline", async () => {
+    vi.mocked(getBookings).mockResolvedValue([{...booking("booked", 29), checkin_deadline: new Date(Date.now()-1000).toISOString()}]);
     mount();
     await screen.findByText(
-      "Đã qua hạn hủy trực tuyến (30 phút trước giờ bắt đầu). Vui lòng liên hệ thủ thư.",
+      "Đã hết hạn check-in hoặc lượt đang được sử dụng; lượt đang dùng không thể hủy.",
     );
     expect(
       screen.queryByRole("button", { name: /Hủy đặt phòng này/ }),

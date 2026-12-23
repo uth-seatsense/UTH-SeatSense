@@ -35,3 +35,6 @@ api_router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboar
 @api_router.get("/health", tags=["health"])
 def health_check() -> dict[str, str]:
     return {"status": "ok", "service": "backend"}
+
+from app.api.v1.endpoints import kaggle_cv
+api_router.include_router(kaggle_cv.router, prefix="/cv-batch", tags=["cv-batch"])

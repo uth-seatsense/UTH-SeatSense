@@ -300,6 +300,9 @@ def _vietnam_time(value: str) -> str:
     return datetime.fromisoformat(value).astimezone(VIETNAM_TIME).strftime("%H:%M %d/%m/%Y")
 
 
+from app.services.chat_features import interactive
+
+
 class ChatService:
     def __init__(self, config: Settings, llm: ChatLLMClient | None = None):
         self.config = config
@@ -307,12 +310,14 @@ class ChatService:
         self.bookings = BookingService(config)
 
     def respond(self, db: Session, *, user: User, request: ChatRequest) -> ChatResponse:
+        if (answer := interactive(self, db, user, request)) is not None:
+            return answer
         if (answer := self._direct_room_answer(db, request.message)) is not None:
             return answer
         now = datetime.now(timezone.utc)
         sources = library_sources(self.config) if self.config.chat_rag_enabled else {}
         if sources and (answer := retrieve_library_answer(request.message, sources, now)) is not None:
-            return ChatResponse(answer=answer)
+            return ChatResponse(answer=answer, citations=[s.title for s in sources.values() if s.text == answer])
         budget = self.config.chat_timeout_seconds
         deadline = monotonic() + budget if budget else None
         try:
@@ -512,6 +517,7 @@ class ChatService:
                 "campus_code": row["campus_code"], "data_status": state,
                 "available_seats": row["available_seats"] if trusted and not is_topic else None,
                 "current_count": row["current_count"] if trusted and not is_topic else None,
+                "capacity": row.get("capacity"),
                 "booking_status": booking_status if trusted else None,
                 "recorded_at": _utc(recorded).isoformat() if recorded else None,
             })
@@ -579,8 +585,14 @@ class ChatService:
                     links[room["room_id"]] = ChatRoomLink(
                         room_id=room["room_id"], label=label, url=f'/rooms/{room["room_id"]}',
                         data_status=state, available_seats=room["available_seats"],
+                        current_count=room.get("current_count") if state == "fresh" else None,
+                        capacity=room.get("capacity"), campus_code=room.get("campus_code"),
+                        room_type=room.get("room_type"),
                         recorded_at=room["recorded_at"],
                     )
+                    if room["room_type"] == "free_area":
+                        actions[("view_room", room["room_id"], None)] = SuggestedAction(
+                            type="view_room", label=f"Xem {label}", url="/dashboard", room_id=room["room_id"])
                     if room["room_type"] == "topic_room":
                         actions[("view_availability", room["room_id"], None)] = SuggestedAction(
                             type="view_availability", label=f"Đặt phòng: {label}",
@@ -643,6 +655,7 @@ class ChatService:
             lines.append(ASK_LIBRARIAN)
         return ChatResponse(
             answer="\n".join(lines), suggested_actions=list(actions.values()),
+            citations=[s.title for s in (sources or {}).values() if s.text and s.text in answer_text],
             room_links=list(links.values()), warnings=list(dict.fromkeys(warnings)),
             tools_used=names,
         )

@@ -61,3 +61,41 @@ def test_real_tracker_and_counter_crossing_and_idempotent_frame(monkeypatch):
     assert frame(6).json() == restored
     other = dict(resume, session_id=str(uuid4()))
     assert client.post('/webcam/sessions', json=other, headers=auth).status_code == 409
+
+
+def test_two_real_models_live_sources(monkeypatch):
+    from pathlib import Path
+    import pytest
+    from ultralytics import YOLO
+    weights = Path(__file__).resolve().parents[2] / "cv/models"
+    if not all((weights / name).exists() for name in ("yolo26n-p2-fullbody.pt", "head-local.pt")):
+        pytest.skip("Local weights unavailable")
+    monkeypatch.setenv("YOLO_API_KEY", "k"*48)
+    body = YOLO(str(weights / "yolo26n-p2-fullbody.pt"))
+    head = YOLO(str(weights / "head-local.pt"))
+    app = FastAPI()
+    install(app, body, [k for k,v in body.names.items() if v == "person"], threading.Lock(), head)
+    client = TestClient(app)
+    auth = {"Authorization": "Bearer " + "k"*48}
+    jpeg = cv2.imencode(".jpg", np.zeros((360,640,3), np.uint8))[1].tobytes()
+    for source, room, preset in [("video","B301A-L1","d05"),("webcam","B301A-L2","d01_floor"),("video","CS3-TK1","center")]:
+        identity = str(uuid4())
+        options = dict(session_id=identity, room_code=room, room_id=1, camera_id="test", source=source,
+                       d05=preset=="d05", d01_floor=preset=="d01_floor")
+        assert client.post("/webcam/sessions",json=options,headers=auth).status_code == 200
+        route = f"/webcam/sessions/{identity}/frames?frame_index=0"
+        response = client.post(route, content=jpeg, headers={**auth,"Content-Type":"image/jpeg"})
+        assert response.status_code == 200, response.text
+        assert response.json()["fusion"]["sample_frame"] == 0
+        assert response.json()["record"]["room_id"] == room
+        assert response.json()["record"]["estimated_occupancy"] == (None if source=="video" else 0)
+
+
+def test_remote_floor_keeps_tracks_across_network_delays():
+    from webcam_api import make_counter
+    counter = make_counter(SimpleNamespace(line=(0,0,1,1), d01_floor=True, in_direction="positive-to-negative"))
+    events = []
+    for i, y in enumerate([80]*5 + [-60]*8 + [80]*5):
+        detection = dict(track_id=1, bbox_xyxy=[300,680+y,360,880+y], confidence=.9)
+        events.extend(counter.update([detection],1920,1080,i*650))
+    assert [event["direction"] for event in events] == ["IN","OUT"]

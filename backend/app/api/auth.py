@@ -1,5 +1,4 @@
 import logging
-import hashlib
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -12,7 +11,6 @@ from app.api.errors import api_error
 from app.core.config import Settings, settings
 from app.db.session import get_db
 from app.models.audit_log import AuditLog
-from app.models.auth_session import AuthSession
 from app.models.user import User
 from app.schemas.auth import (
     AuthUser,
@@ -103,21 +101,6 @@ def verify_login_otp(
         ))
         db.commit()
         raise api_error(401, "invalid_otp", "The verification code is invalid or expired") from None
-    auth_session = db.scalar(
-        select(AuthSession).where(
-            AuthSession.token_hash == hashlib.sha256(token.encode("utf-8")).hexdigest()
-        )
-    )
-    db.add(AuditLog(
-        actor_id=user.user_id,
-        action="login",
-        entity_type="auth_session",
-        entity_id=auth_session.session_id if auth_session else None,
-        changes={
-            "email": user.email,
-        },
-    ))
-    db.commit()
     return TokenResponse(
         access_token=token,
         expires_at=expires_at,

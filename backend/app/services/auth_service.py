@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.models.auth_session import AuthSession
+from app.models.audit_log import AuditLog
 from app.models.login_code import LoginCode
 from app.models.user import User
 from app.services.email_service import (
@@ -205,13 +206,16 @@ class AuthService:
         expires_at = current_time + timedelta(
             minutes=self.settings.access_token_ttl_minutes
         )
-        db.add(
-            AuthSession(
-                user_id=user.user_id,
-                token_hash=hashlib.sha256(access_token.encode("utf-8")).hexdigest(),
-                created_at=current_time,
-                expires_at=expires_at,
-            )
+        auth_session = AuthSession(
+            user_id=user.user_id,
+            token_hash=hashlib.sha256(access_token.encode("utf-8")).hexdigest(),
+            created_at=current_time,
+            expires_at=expires_at,
         )
+        db.add(auth_session)
+        db.flush()
+        # Consume the OTP, revoke older sessions and audit this login atomically.
+        db.add(AuditLog(actor_id=user.user_id, action="login", entity_type="auth_session",
+                        entity_id=auth_session.session_id, changes={"email": user.email}))
         db.commit()
         return access_token, expires_at, user

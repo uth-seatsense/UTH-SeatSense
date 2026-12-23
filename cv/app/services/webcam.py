@@ -20,7 +20,9 @@ class WebcamSession:
         self.job = job
         self.options = job['options']
         self.detector = PersonDetector(manager.model, manager.device, self.options['confidence'], image_size=416)
-        self.tracker = PersonTracker(5)
+        factory = getattr(manager, "create_fusion", None)
+        self.fusion = factory(self.detector) if factory else None
+        self.tracker = PersonTracker(25 if str(manager.device).startswith("cuda") else 5)
         self.counter = LineCounter(self.options['line_config']) if self.options['line_config'] else None
         self.initial_occupancy = self.options['initial_occupancy']
         self.started = time.monotonic()
@@ -55,16 +57,17 @@ class WebcamSession:
         boxes = self.detector.detect(frame)
         ids = self.tracker.update(boxes,frame)
         detections = [dict(track_id=ids.get(i),confidence=round(float(score),4),bbox_xyxy=[round(float(v),2) for v in xyxy]) for i,(xyxy,score) in enumerate(zip(boxes.xyxy,boxes.conf)) if float(score)>=self.detector.confidence]
-        if self.counter and self.initial_occupancy is None:
+        events = self.counter.update(detections,frame.shape[1],frame.shape[0],timestamp) if self.counter else []
+        detail = None
+        if self.fusion:
+            detections, detail = self.fusion.update(frame, self.index, detections)
+        if self.initial_occupancy is None:
             # Use people visible in the first frame as the session baseline.
             self.initial_occupancy = len(detections)
         initial = self.initial_occupancy
-        if self.counter and self.index == 0:
-            self.counter.initial_count = initial
-        events = self.counter.update(detections,frame.shape[1],frame.shape[0],timestamp) if self.counter else []
         raw = None if initial is None else initial+self.counter.in_count-self.counter.out_count
         payload = CountResult(session_id=self.job['id'],camera_id=self.options['camera_id'],room_id=self.options['room_id'],source_type='webcam',frame_index=self.index,timestamp_ms=timestamp,recorded_at=datetime.now(timezone.utc),people_count=len(detections),tracked_count=sum(d['track_id'] is not None for d in detections),line_enabled=self.counter is not None,in_count=self.counter.in_count if self.counter else None,out_count=self.counter.out_count if self.counter else None,initial_occupancy=initial,estimated_occupancy=None if raw is None else max(0,raw),occupancy_underflow=raw is not None and raw<0).model_dump(mode='json')
-        record = dict(payload,detections=detections,frame_width=frame.shape[1],frame_height=frame.shape[0],processing_ms=round((time.perf_counter()-start)*1000,3))
+        record = dict(payload,fusion=detail,detections=detections,frame_width=frame.shape[1],frame_height=frame.shape[0],processing_ms=round((time.perf_counter()-start)*1000,3))
         if self.event_client:
             try:
                 for event in events:
@@ -98,10 +101,9 @@ class WebcamSession:
         summary.update(camera_id=self.options['camera_id'], room_id=self.options['room_id'],
                        in_count=self.counter.in_count if self.counter else None,
                        out_count=self.counter.out_count if self.counter else None)
-        if self.counter:
-            summary.update(self.counter.out_stats())
         (self.job['directory']/'summary.json').write_text(json.dumps(summary),encoding='utf-8')
         self.detector.close()
         self.detector = None
+        self.fusion = None
         self.tracker = None
         return summary

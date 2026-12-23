@@ -4,12 +4,14 @@ import { sendChatMessage } from "../services/api.js";
 import LibraryOwl from "./LibraryOwl";
 import "../styles/chat-widget.css";
 
-type Action = { type: string; room_id?: number; label?: string; date?: string };
+import { DensityCard, QuickBook, type Action, type RoomCard } from "./ChatCards";
 type Message = {
   role: "user" | "assistant";
   content: string;
   actions?: Action[];
   warnings?: string[];
+  rooms?: RoomCard[];
+  citations?: string[];
 };
 type Position = { right: number; bottom: number };
 
@@ -53,7 +55,14 @@ function actionPath(action: Action) {
   return null;
 }
 
-export default function ChatWidget({ role = "student" }: { role?: string }) {
+export default function ChatWidget({ role = "student", studentCode="" }: { role?: string; studentCode?:string }) {
+  const [booking,setBooking]=useState<Action|null>(null);
+  const [seconds,setSeconds]=useState(0);
+  useEffect(()=>{
+    if(!seconds)return;
+    const tick=setTimeout(()=>setSeconds(seconds-1),1000);
+    return ()=>clearTimeout(tick);
+  },[seconds]);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -85,8 +94,8 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
   const log = useRef<HTMLDivElement>(null);
   const staff = role === "librarian" || role === "admin";
   const prompts = staff
-    ? ["Phòng nào đang mất tín hiệu?"]
-    : ["Ngày mai trống giờ nào để đặt phòng?", "Quy định check-in QR", "Đặt phòng"];
+    ? ["Phòng nào đang mất tín hiệu?", "Xem mật độ phòng CS1", "Ngày mai PCD1 trống giờ nào?", "Quy định check-in QR"]
+    : ["Bạn có thể đặt phòng cho tôi ngay bây giờ không?", "Xem mật độ phòng CS1", "Ngày mai PCD1 trống giờ nào?", "Quy định check-in QR", "Lịch đặt của tôi"];
   const askedPrompts = new Set(
     messages
       .filter((message) => message.role === "user")
@@ -147,7 +156,7 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
   }, [open]);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages, busy, open]);
+  }, [messages, busy, open, booking]);
 
   function close() {
     setOpen(false);
@@ -156,7 +165,7 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
 
   async function send(value: string) {
     const text = value.trim();
-    if (!text || text.length > 500 || pending.current || cooldown) return;
+    if (!text || text.length > 500 || pending.current || booking || cooldown) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -176,6 +185,8 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
         {
           role: "assistant",
           content: response.answer,
+          rooms: response.room_links ?? [],
+          citations: response.citations ?? [],
           actions: Array.isArray(response.suggested_actions)
             ? response.suggested_actions
             : [],
@@ -193,7 +204,7 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
       const { status, code } = (err ?? {}) as { status?: number; code?: string };
       setError(
         status === 429
-          ? "Bạn gửi quá nhiều câu hỏi. Vui lòng đợi một phút rồi thử lại."
+          ? "Bạn gửi quá nhiều câu hỏi. Vui lòng chờ để thử lại."
           : status === 503
             ? code === "chat_disabled"
               ? "Trợ lý đang được tắt trên máy chủ."
@@ -210,8 +221,10 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
       setMessages(history);
       setDraft(text);
       if (status === 429) {
+        const wait=Math.max(1,Number((err as {retryAfterSeconds?:number}).retryAfterSeconds)||60);
+        setSeconds(wait);
         setCooldown(true);
-        timer.current = setTimeout(() => setCooldown(false), 60_000);
+        timer.current = setTimeout(() => setCooldown(false), wait * 1000);
       }
     } finally {
       pending.current = false;
@@ -407,13 +420,22 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
                       : "Cú thủ thư · Trợ lý tự động"}
                   </span>
                   <p>{message.content}</p>
+                  {message.citations?.map(c=><small className="owl-source" key={c}>Nguồn · {c}</small>)}
+                  {message.rooms?.filter(r=>r.room_type==="free_area").map(r=><DensityCard key={r.room_id} room={r}/>)}
+                  {message.rooms?.some(r=>r.room_type==="free_area")&&
+                    <button className="owl-refresh" disabled={busy||cooldown||!!booking}
+                      onClick={()=>void send("So sánh mật độ CS1 và CS3")}>Cập nhật và so sánh hai cơ sở</button>}
                   {message.warnings?.map((warning, i) => (
                     <p className="chat-warning" key={i}>
                       {warning}
                     </p>
                   ))}
                   {message.actions?.filter(Boolean).map((action, i) => {
-                    const path = actionPath(action);
+                    const room=message.rooms?.find(r=>r.room_id===action.room_id);
+                    if(action.type==="book_room"&&!staff&&action.room_id&&action.date&&action.available_shifts?.length)
+                      return <button className="chat-action owl-refresh" disabled={busy||!!booking} key={i}
+                        onClick={()=>setBooking(action)}>{action.label} · {action.available_shifts.length} ca</button>;
+                    const path = action.type==="view_room"&&room?.room_type==="free_area"?"/dashboard":actionPath(action);
                     return path ? (
                       <Link
                         key={i}
@@ -421,15 +443,20 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
                         className="chat-action"
                         onClick={close}
                       >
-                        {action.label || "Xem lịch đặt"}
+                        {room && ["Xem lịch phòng","Đặt phòng ngay","Xem phòng"].includes(action.label||"") ? action.label+" · "+room.label : action.label || "Xem lịch đặt"}
                       </Link>
                     ) : null;
                   })}
                 </div>
               ))}
+              {booking&&<QuickBook action={booking} studentCode={studentCode} onCancel={()=>setBooking(null)}
+                onBooked={content=>{
+                  setBooking(null);
+                  setMessages(items=>[...items,{role:"assistant",content,actions:[{type:"view_my_bookings", label:"Xem vé QR & Lịch đặt"}]}]);
+                }}/>}
               {busy && <p role="status">Trợ lý đang trả lời…</p>}
             </div>
-            {visiblePrompts.length > 0 && (
+            {!booking&&visiblePrompts.length > 0 && (
               <div className="chat-prompts" aria-label="Câu hỏi gợi ý">
                 {visiblePrompts.map((prompt) => (
                   <button
@@ -445,10 +472,10 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
             )}
             {error && (
               <p className="chat-error" role="alert">
-                {error}
+                {error} {seconds>0&&seconds+" giây"}
               </p>
             )}
-            <form
+            <form hidden={!!booking}
               className="chat-form"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -477,7 +504,7 @@ export default function ChatWidget({ role = "student" }: { role?: string }) {
                 }}
               />
               <div>
-                <small>{draft.length}/500 · Chỉ hỗ trợ tra cứu</small>
+                <small>{draft.length}/500 · {staff?"Tra cứu thư viện":"Tra cứu & đặt nhanh trong chat"}</small>
                 <button
                   type="submit"
                   disabled={busy || cooldown || !draft.trim()}

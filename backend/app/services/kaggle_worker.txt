@@ -1,0 +1,89 @@
+# Executed only in the private, offline Kaggle notebook.
+import sys, hashlib, zipfile, subprocess, time, json, os, csv
+from types import SimpleNamespace
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+root = Path('/kaggle/input')
+bundle = next(root.rglob('weights.bin'))
+if hashlib.sha256(bundle.read_bytes()).hexdigest() != '32b32b89e61ebd4e47abfdd2b4bd7bae61ac2db8ed523e167ca983fe9cadc1e9':
+    raise ValueError("Unexpected weights")
+with zipfile.ZipFile(bundle) as f:
+    f.extractall('/tmp/seat')
+subprocess.check_call([sys.executable,'-m','pip','install','--no-index','--no-deps',
+    '--find-links=/tmp/seat','ultralytics==8.4.191','lap==0.5.12','ultralytics-thop'])
+os.environ['YOLO_AUTOINSTALL']='false'
+import cv2, torch, numpy as np
+from ultralytics import YOLO
+# INSERT_SHARED_CODE
+p=SimpleNamespace(**PARAMS)
+devices=[torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
+print("Devices",devices,flush=True)
+if not devices:
+    raise RuntimeError("No GPU allocated")
+body_device=torch.device("cuda:0")
+head_device=torch.device("cuda:1" if len(devices)>1 else "cuda:0")
+body=YOLO('/tmp/seat/yolo26n-p2-fullbody.pt').to(body_device)
+head=YOLO('/tmp/seat/head-local.pt').to(head_device)
+classes=[i for i,n in body.names.items() if n=='person']
+assert classes
+cap=cv2.VideoCapture(str(next(root.rglob('source.*'))))
+fps=cap.get(cv2.CAP_PROP_FPS)
+if not cap.isOpened() or not 0<fps<=240:
+    raise ValueError("Video decoding failed")
+tracker=PersonTracker(fps)
+duplicates=DuplicateFilter()
+counter=make_counter(p)
+fusion=D05Fusion.shared(body,head,head_device,p.d05)
+i=0
+started=time.monotonic()
+def infer(image):
+    return body.predict(image, classes=classes, conf=.1, iou=.55 if p.d05 else .7,
+        imgsz=1280, device=body_device, quantize=16, verbose=False, max_det=300)[0].boxes.cpu().numpy()
+with ThreadPoolExecutor(max_workers=1) as pool, open('counts.csv','w') as f, open('events.jsonl','w') as ev:
+    writer=csv.writer(f)
+    writer.writerow(['frame','timestamp_ms','visible','stable','in','out','occupancy'])
+    while True:
+        ok,image=cap.read()
+        if not ok: break
+        if i>=36000 or time.monotonic()-started>1500:
+            raise RuntimeError("Job too long")
+        h,w=image.shape[:2]
+        if max(h,w)>1920:
+            image=cv2.resize(image,(round(w*1920/max(h,w)),round(h*1920/max(h,w))))
+            h,w=image.shape[:2]
+        # Warm up serially. D05 has a shared body edge pass, so keep that path serial.
+        parallel=i>0 and i%3==0 and not p.d05 and len(devices)>1
+        future=pool.submit(fusion.refresh,image) if parallel else None
+        boxes=infer(image)
+        if p.d05:
+            left,top,right,bottom=boxes.xyxyn.T
+            center_x=(left+right)/2
+            boxes=boxes[~((center_x>=350/1280)&(center_x<=565/1280)&(top<30/720)&(bottom<125/720))]
+        ids=tracker.update(boxes,image)
+        bodies=[dict(track_id=ids.get(k),confidence=round(float(score),4),bbox_xyxy=[round(float(v),2) for v in xy])
+            for k,(xy,score) in enumerate(zip(boxes.xyxy,boxes.conf)) if score>=p.confidence]
+        if p.d05: bodies=duplicates.update(bodies)
+        if future: future.result()
+        visible,meta=fusion.update(image,i,bodies,refreshed=parallel)
+        ms=round(i*1000/fps)
+        for event in counter.update(bodies,w,h,ms) if counter else []:
+            ev.write(json.dumps(dict(event,timestamp_ms=ms))+'\n')
+        entered,exited=(counter.in_count,counter.out_count) if counter else (None,None)
+        count=max(0,p.initial_count+entered-exited) if counter and p.initial_count is not None else meta['stable_count']
+        writer.writerow([i,ms,len(visible),meta['stable_count'],entered,exited,count])
+        i+=1
+        if i==10:
+            warm=time.monotonic()
+        if i%250==0:
+            print("Frames processed",i,flush=True)
+if not i or i+2<cap.get(cv2.CAP_PROP_FRAME_COUNT):
+    raise ValueError("Incomplete video")
+finished=time.monotonic()
+cap.release()
+summary=dict(room=p.room,frames=i,devices=devices,fps=round(i/(finished-started),2),
+    elapsed_seconds=round(finished-started,3),
+    warm_fps=round((i-10)/(finished-warm),2) if i>10 else None,
+    warmup_frames=min(i,10),
+    entered=entered,exited=exited,occupancy=count,source_fps=fps)
+Path('summary.json').write_text(json.dumps(summary))
+print(summary)

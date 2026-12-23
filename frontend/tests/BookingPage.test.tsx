@@ -99,7 +99,7 @@ beforeEach(() => {
   vi.mocked(getBookingAvailability).mockImplementation(
     async (_roomId, date) => availabilityFor(date) as never,
   );
-  vi.mocked(createBooking).mockResolvedValue({ id: 42 } as never);
+  vi.mocked(createBooking).mockImplementation(async req => ({id:42, starts_at:req.startsAt, ends_at:req.endsAt} as never));
 });
 
 describe("BookingPage", () => {
@@ -153,39 +153,39 @@ describe("BookingPage", () => {
     fireEvent.change(input, { target: { value: "0012" } });
     expect(input.value).toBe("12");
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
-    await screen.findByText(/Đặt phòng thành công/);
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("Đặt phòng thành công");
     expect(createBooking).toHaveBeenCalledWith(expect.objectContaining({ participantCount: 12 }));
   });
 
-  it.each([5, 6])("immediately warns for %s students and clears when corrected", async (count) => {
+  it.each([4, 5])("immediately warns for %s students and clears when corrected", async (count) => {
     renderBookingPage();
     await screen.findByRole("button", { name: /PCD1/ });
     const input = screen.getByRole("spinbutton", { name: "Số người tham gia" });
     fireEvent.change(input, { target: { value: String(count) } });
     expect(screen.getByText(
-      "Cần ít nhất 7 sinh viên để mượn phòng.",
+      "Cần ít nhất 6 sinh viên để mượn phòng.",
     )).toBeTruthy();
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.getAttribute("aria-describedby")).toBe("booking-participant-error");
     expect(createBooking).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "7" } });
     expect(screen.queryByText(
-      "Cần ít nhất 7 sinh viên để mượn phòng.",
+      "Cần ít nhất 6 sinh viên để mượn phòng.",
     )).toBeNull();
     expect(input.getAttribute("aria-invalid")).toBe("false");
   });
-  it.each([6, 7.5, 13])("rejects an invalid group size: %s", async (count) => {
+  it.each([5, 7.5, 13])("rejects an invalid group size: %s", async (count) => {
     renderBookingPage();
     await chooseAvailableSlot();
     const input = screen.getByRole("spinbutton", {
       name: "Số người tham gia",
     }) as HTMLInputElement;
-    expect(input.min).toBe("7");
+    expect(input.min).toBe("6");
     expect(input.max).toBe("12");
     fireEvent.change(input, { target: { value: String(count) } });
     expect(input.checkValidity()).toBe(false);
     fireEvent.submit(input.closest("form")!);
-    expect((await screen.findByRole("alert")).textContent).toContain("7 đến 12");
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("6 đến 12");
     expect(createBooking).not.toHaveBeenCalled();
   });
   it("allows a group up to the room capacity", async () => {
@@ -195,7 +195,7 @@ describe("BookingPage", () => {
       target: { value: "12" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
-    await screen.findByText(/Đặt phòng thành công/);
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("Đặt phòng thành công");
     expect(createBooking).toHaveBeenCalledWith(
       expect.objectContaining({ participantCount: 12 }),
     );
@@ -205,13 +205,13 @@ describe("BookingPage", () => {
     await chooseAvailableSlot();
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
 
-    expect((await screen.findByRole("status")).textContent).toContain(
+    expect((await screen.findByRole("alertdialog")).textContent).toContain(
       "Đặt phòng thành công",
     );
     expect(createBooking).toHaveBeenCalledWith(
       expect.objectContaining({
         roomId: 3,
-        participantCount: 7,
+        participantCount: 6,
         studentCode: "221510500089",
         purpose: "group",
       }),
@@ -230,7 +230,7 @@ describe("BookingPage", () => {
     await chooseAvailableSlot();
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
 
-    expect((await screen.findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alertdialog")).textContent).toContain(
       "Phòng đã có lượt đặt trùng thời gian này",
     );
   });
@@ -247,7 +247,7 @@ describe("BookingPage", () => {
     await chooseAvailableSlot();
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
 
-    expect((await screen.findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alertdialog")).textContent).toContain(
       "Số thành viên vượt sức chứa phòng",
     );
     expect(createBooking).toHaveBeenCalled();
@@ -332,7 +332,7 @@ describe("Figma booking layout interactions", () => {
       })[0],
     );
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
-    await screen.findByText(/Đặt phòng thành công/);
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("Đặt phòng thành công");
     expect(createBooking).toHaveBeenCalledWith(
       expect.objectContaining({ roomId: 4 }),
     );
@@ -351,19 +351,19 @@ describe("Figma booking layout interactions", () => {
     const unavailable = screen.getAllByRole("button", {
       name: /Phòng chuyên đề 2.*không khả dụng/,
     });
-    expect(unavailable).toHaveLength(20);
+    expect(unavailable).toHaveLength(6);
     expect(
       unavailable.every((button) => (button as HTMLButtonElement).disabled),
     ).toBe(true);
   });
-  it("preserves half-hour start options in the reservation dropdown", async () => {
+  it("preserves fixed shift start options in the reservation dropdown", async () => {
     renderBookingPage();
     await chooseAvailableSlot();
     const select = screen.getByRole("combobox", { name: "Khung giờ chọn" });
-    fireEvent.change(select, { target: { value: "08:00" } });
-    expect((select as HTMLSelectElement).value).toBe("08:00");
+    fireEvent.change(select, { target: { value: "09:30" } });
+    expect((select as HTMLSelectElement).value).toBe("09:30");
     fireEvent.click(screen.getByRole("button", { name: /Xác nhận đặt phòng/ }));
-    await screen.findByText(/Đặt phòng thành công/);
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("Đặt phòng thành công");
     expect(createBooking).toHaveBeenCalledWith(
       expect.objectContaining({ roomId: 3 }),
     );
@@ -377,32 +377,25 @@ describe("Figma booking layout interactions", () => {
     const select = screen.getByRole("combobox", {
       name: "Khung giờ chọn",
     }) as HTMLSelectElement;
-    expect(available).toHaveLength(20);
+    expect(available).toHaveLength(6);
     expect(available).toHaveLength(select.options.length - 1);
     expect(screen.getByRole("button", {
-      name: "Phòng chuyên đề 1 08:00 đến 10:00 còn trống",
+      name: "Phòng chuyên đề 1 07:30 đến 09:30 còn trống",
     })).toBeTruthy();
     expect(screen.getByRole("button", {
-      name: "Phòng chuyên đề 1 17:00 đến 19:00 còn trống",
+      name: "Phòng chuyên đề 1 17:30 đến 19:30 còn trống",
     })).toBeTruthy();
     expect(screen.queryByRole("button", {
-      name: /Phòng chuyên đề 1 17:30 đến 19:30/,
+      name: /Phòng chuyên đề 1 18:30 đến 20:30/,
     })).toBeNull();
     expect(screen.getByRole("option", { name: "Chọn phòng" })).toBeTruthy();
   });
-  it("keeps the 19:00 closing limit when duration changes", async () => {
+  it("limits shifts to 17:30–19:30 with fixed duration", async () => {
     renderBookingPage();
     await chooseAvailableSlot();
-    fireEvent.change(screen.getByRole("combobox", { name: "Thời lượng" }), {
-      target: { value: "30" },
-    });
-    expect(screen.getByRole("button", {
-      name: "Phòng chuyên đề 1 18:30 đến 19:00 còn trống",
-    })).toBeTruthy();
-    const select = screen.getByRole("combobox", {
-      name: "Khung giờ chọn",
-    }) as HTMLSelectElement;
-    expect(select.options[select.options.length - 1].value).toBe("18:30");
+    expect(screen.queryByRole("combobox", { name: "Thời lượng" })).toBeNull();
+    const select = screen.getByRole("combobox", {name:"Khung giờ chọn"}) as HTMLSelectElement;
+    expect(select.options[select.options.length - 1].value).toBe("17:30");
     expect(document.querySelectorAll(".fp-room-code.blue")).toHaveLength(0);
   });
 });

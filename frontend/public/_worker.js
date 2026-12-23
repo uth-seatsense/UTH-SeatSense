@@ -4,7 +4,8 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
       const target = new URL(BACKEND);
-      target.pathname = url.pathname;
+      target.pathname = url.pathname === "/api/auth-ready" && request.method === "GET"
+        ? "/health" : url.pathname;
       target.search = url.search;
       const headers = new Headers(request.headers);
       headers.delete("host");
@@ -37,7 +38,7 @@ export default {
       response.headers.set("Cache-Control", "no-store");
       response.headers.set("X-Frame-Options", "DENY");
       response.headers.set("Permissions-Policy", "camera=(self), microphone=()");
-      response.headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+      response.headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
       return response;
     }
     const asset = await env.ASSETS.fetch(request);
