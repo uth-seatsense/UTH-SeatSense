@@ -59,6 +59,10 @@ def db_engine():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    with engine.connect() as connection:
+        connection.connection.driver_connection.create_function(
+            "now", 0, lambda: datetime.now(timezone.utc).isoformat()
+        )
     Base.metadata.create_all(engine)
     yield engine
     engine.dispose()
@@ -105,6 +109,40 @@ def client(
 # ============================================================================
 # TEST CASE 1: Valid OTP Flow - Happy Path
 # ============================================================================
+
+
+@pytest.mark.parametrize(
+    ("role", "expected_statuses"),
+    [
+        ("student", [[200], [401, 200], [401, 401, 200]]),
+        ("librarian", [[200], [200, 200], [401, 200, 200]]),
+    ],
+)
+def test_login_keeps_only_latest_allowed_sessions(
+    client, db_session, monkeypatch, role, expected_statuses
+):
+    monkeypatch.setattr(
+        "app.services.auth_service._configuration_ready", lambda _: True
+    )
+    test_client, sent_emails = client
+    email = f"{role}@uth.edu.vn"
+    db_session.add(User(email=email, display_name=role, role=role, is_active=True))
+    db_session.commit()
+
+    tokens = []
+    for statuses in expected_statuses:
+        assert test_client.post("/api/v1/auth/register", json={"email": email}).status_code == 202
+        login = test_client.post(
+            "/api/v1/auth/login", json={"email": email, "otp": sent_emails[-1][1]}
+        )
+        assert login.status_code == 200, login.text
+        tokens.append(login.json()["access_token"])
+        assert [
+            test_client.get(
+                "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
+            ).status_code
+            for token in tokens
+        ] == statuses
 
 
 def test_valid_otp_login_creates_user_and_returns_token(

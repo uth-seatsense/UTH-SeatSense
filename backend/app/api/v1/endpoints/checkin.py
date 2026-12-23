@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import LIBRARY_ROLES, require_roles
 from app.api.errors import api_error
 from app.core.config import settings
 from app.db.session import get_db
@@ -20,9 +20,10 @@ def _raise_checkin_error(error: BookingError) -> None:
 @router.post("", response_model=CheckInRead)
 def check_in(
     payload: CheckInCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("student")),
     db: Session = Depends(get_db),
 ) -> CheckInRead:
+    """Allow QR self-check-in only for a student's own booking."""
     try:
         checked_in_at = CheckInService(settings).check_in(
             db,
@@ -42,7 +43,7 @@ def check_in(
 @router.post("/librarian", response_model=CheckInRead)
 def librarian_check_in(
     payload: LibrarianCheckInCreate,
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> CheckInRead:
     """Verify a student's one-time check-in code at the library desk."""

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import LIBRARY_ROLES, require_roles
 from app.api.errors import api_error
 from app.core.config import settings
 from app.db.session import get_db
@@ -36,7 +36,7 @@ def occupancy_history(
     interval: int = Query(default=15, ge=1, le=1440),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-    _user: User = Depends(require_roles("librarian")),
+    _user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> OccupancyHistory:
     if any(value.tzinfo is None or value.utcoffset() is None for value in (start_time, end_time)):
@@ -98,7 +98,7 @@ def occupancy_history(
 )
 def create_room(
     payload: RoomCreate,
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> RoomAdminRead:
     return RoomService.create(db, payload, actor_id=user.user_id)
@@ -120,7 +120,7 @@ def create_room(
 def update_room(
     payload: RoomUpdate,
     room_id: int = Path(gt=0),
-    user: User = Depends(require_roles("librarian")),
+    user: User = Depends(require_roles(*LIBRARY_ROLES)),
     db: Session = Depends(get_db),
 ) -> RoomAdminRead:
     return RoomService.update(db, room_id, payload, actor_id=user.user_id)

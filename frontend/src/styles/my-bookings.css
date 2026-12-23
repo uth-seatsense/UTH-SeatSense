@@ -1188,6 +1188,9 @@
 }
 @media(max-width:640px){.mb-booking-summary{flex:1 1 calc(100% - 41px)}.mb-booking-summary strong{overflow-wrap:anywhere}.mb-account small{overflow-wrap:anywhere}}
 .mb-manual-checkin {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   margin: 16px 0;
   padding: 16px;
   border: 1px solid var(--border, var(--outline));
@@ -1217,6 +1220,8 @@
   line-height: 1.6;
 }
 .mb-fallback-code {
+  box-sizing: border-box;
+  width: 100%;
   display: grid;
   justify-items: center;
   gap: 5px;
@@ -1240,5 +1245,12 @@
   font-size: 11px;
 }
 .mb-manual-checkin > button + button {
-  margin-left: 8px;
+  margin-left: 0;
+}
+.mb-manual-checkin > .button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  margin: 8px 0 0;
 }

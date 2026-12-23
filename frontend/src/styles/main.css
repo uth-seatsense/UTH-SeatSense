@@ -3185,6 +3185,18 @@ button:disabled {
 @media(max-width:700px){.dash-notice-popover{top:138px;right:12px}}
 .dash-update{white-space:normal;line-height:1.35}.dash-alert.dash-warning{border-color:#ecd391;background:#fff9e7;color:#76500b}
 
+/* Keep room details, occupancy bars, and status badges aligned across rows. */
+.dashboard-v2 .dash-room-row { grid-template-columns: minmax(0, 1fr) 280px 152px; gap: 15px; }
+.dashboard-v2 .dash-room-count { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.dashboard-v2 .dash-room-count .dash-progress { width: 100%; }
+.dashboard-v2 .dash-room-status { width: 152px; justify-self: end; text-align: center; white-space: normal; }
+@media (max-width: 700px) {
+  .dashboard-v2 .dash-room-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .dashboard-v2 .dash-room-count { grid-column: 2; grid-row: 1; width: auto; }
+  .dashboard-v2 .dash-room-count .dash-progress { width: 95px; }
+  .dashboard-v2 .dash-room-status { grid-column: 2; grid-row: 2; width: auto; justify-self: end; }
+}
+
 /* Quiet login backdrop that scales cleanly without stretching the campus photo. */
 .lp-bg {
   background:

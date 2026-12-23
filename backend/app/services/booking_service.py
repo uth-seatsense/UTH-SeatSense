@@ -12,6 +12,7 @@ from app.models.campus import Campus
 from app.models.room import Room
 from app.models.notification import Notification
 from app.models.user import User
+from app.services.notification_service import add_booking_notification
 from app.schemas.booking import AvailabilitySlot, BookingCreate
 
 ACTIVE_STATUSES = ("booked", "checked_in")
@@ -122,9 +123,12 @@ def mark_booking_no_show(
     booking.updated_at = now
     db.add(AuditLog(actor_id=None, action="no_show", entity_type="booking", entity_id=booking.booking_id,
         changes={"status": {"old": "booked", "new": "no_show"}}, created_at=now))
-    db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id,
-        notification_type="no_show", title="Lượt đặt đã hết hạn",
-        message="Bạn chưa check-in đúng hạn; phòng đã được trả để người khác đặt.", created_at=now))
+    add_booking_notification(db, booking, notification_type="no_show",
+        title="Lượt đặt đã hết hạn",
+        message="Bạn chưa check-in đúng hạn; phòng đã được trả để người khác đặt.",
+        created_at=now, notify_staff=True,
+        staff_title=f"No-show · Booking #{booking.booking_id}",
+        staff_message="Quá hạn check-in; phòng đã được giải phóng.")
 
 
 class BookingService:
@@ -301,6 +305,8 @@ class BookingService:
         status: str | None,
         limit: int,
         offset: int,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
     ) -> tuple[list[tuple], int]:
         query = (
             select(
@@ -335,11 +341,15 @@ class BookingService:
         if room_id is not None:
             filters.append(Booking.room_id == room_id)
         if booking_date is not None:
-            day_start = datetime.combine(booking_date, time.min, tzinfo=timezone.utc)
+            day_start = datetime.combine(booking_date, time.min, tzinfo=LIBRARY_TZ).astimezone(timezone.utc)
             day_end = day_start + timedelta(days=1)
             filters.extend(
                 (Booking.start_time >= day_start, Booking.start_time < day_end)
             )
+        if start_time is not None:
+            filters.append(Booking.start_time >= start_time)
+        if end_time is not None:
+            filters.append(Booking.start_time < end_time)
         if status is not None:
             filters.append(Booking.status == status)
         if filters:
@@ -410,9 +420,11 @@ class BookingService:
                 detail=normalized_reason,
             )
         )
-        db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id,
-            notification_type="staff_cancel", title="Lượt đặt đã bị hủy",
-            message=f"Thủ thư đã hủy lượt đặt. Lý do: {normalized_reason}", created_at=current_time))
+        add_booking_notification(db, booking, notification_type="staff_cancel",
+            title="Lượt đặt đã bị hủy", message=f"Thủ thư đã hủy lượt đặt. Lý do: {normalized_reason}",
+            created_at=current_time, notify_staff=True,
+            staff_title=f"Đã hủy · Booking #{booking.booking_id}",
+            staff_message=f"Lý do: {normalized_reason}")
         try:
             db.commit()
         except Exception:
@@ -463,9 +475,12 @@ class BookingService:
                 created_at=current_time,
             )
         )
-        db.add(Notification(user_id=booking.user_id, booking_id=booking.booking_id,
-            notification_type="staff_early_release", title="Thủ thư đã xác nhận trả phòng",
-            message="Lượt sử dụng đã kết thúc; phòng hiện có thể được đặt lại.", created_at=current_time))
+        add_booking_notification(db, booking, notification_type="staff_early_release",
+            title="Thủ thư đã xác nhận trả phòng",
+            message="Lượt sử dụng đã kết thúc; phòng hiện có thể được đặt lại.",
+            created_at=current_time, notify_staff=True,
+            staff_title=f"Đã xác nhận trả · Booking #{booking.booking_id}",
+            staff_message="Phòng đã sẵn sàng cho lượt tiếp theo.")
         try:
             db.commit()
         except Exception:
@@ -518,6 +533,7 @@ class BookingService:
     def availability(
         self, db: Session, *, room_id: int, day: date,
         now: datetime | None = None,
+        refresh_no_shows: bool = True,
     ) -> list[AvailabilitySlot]:
         current_time = _utc(now or datetime.now(timezone.utc))
         current_day = current_time.astimezone(LIBRARY_TZ).date()
@@ -525,8 +541,9 @@ class BookingService:
             raise BookingError("invalid_booking_date", "Date must not be in the past", 422)
         if day > current_day + timedelta(days=MAX_ADVANCE_DAYS):
             raise BookingError("booking_advance_limit", "Date exceeds booking advance limit", 422)
-        mark_due_no_shows(db, self.settings, now=current_time)
-        db.commit()
+        if refresh_no_shows:
+            mark_due_no_shows(db, self.settings, now=current_time)
+            db.commit()
         room = db.scalar(select(Room).where(
             Room.id == room_id, Room.is_active.is_(True), Room.status == "active",
             Room.room_type.in_(("topic_room", "group_study_room")),
@@ -613,8 +630,11 @@ class BookingService:
         booking.released_by = "student"
         db.add(AuditLog(actor_id=user_id, action="cancel_booking" if before_shift else "early_release", entity_type="booking", entity_id=booking_id,
             changes={"status": {"old": "checked_in", "new": booking.status}, "released_by": "student"}, created_at=current_time))
-        db.add(Notification(user_id=user_id, booking_id=booking_id, notification_type="early_release",
-            title="Phòng đã được trả", message="Lượt đặt đã kết thúc và phòng hiện có thể được đặt lại.", created_at=current_time))
+        add_booking_notification(db, booking, notification_type="early_release",
+            title="Phòng đã được trả", message="Lượt đặt đã kết thúc và phòng hiện có thể được đặt lại.",
+            created_at=current_time, notify_staff=True,
+            staff_title=f"Đã trả phòng · Booking #{booking.booking_id}",
+            staff_message="Phòng đã sẵn sàng cho lượt tiếp theo.")
         db.commit()
         db.refresh(booking)
         return booking

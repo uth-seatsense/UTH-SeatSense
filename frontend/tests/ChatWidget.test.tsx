@@ -179,8 +179,10 @@ describe("ChatWidget", () => {
     vi.mocked(sendChatMessage).mockResolvedValue({
       answer: "Còn phòng <script>alert(1)</script>",
       suggested_actions: [
-        { type: "view_room", room_id: 4, url: "https://untrusted.invalid" },
-        { type: "view_room", room_id: -1 },
+        { type: "view_availability", room_id: 4, url: "https://untrusted.invalid" },
+        { type: "view_availability", room_id: -1 },
+        { type: "view_room", room_id: 4, label: "Xem phòng" },
+        { type: "book_room", room_id: 4, label: "Đặt phòng ngay" },
       ],
     });
     const { container } = mount();
@@ -191,7 +193,8 @@ describe("ChatWidget", () => {
     expect(sendChatMessage).toHaveBeenCalledWith("Tìm phòng CS1", [], {
       signal: expect.any(AbortSignal),
     });
-    const link = screen.getByRole("link", { name: "Đặt phòng ngay" });
+    const link = screen.getByRole("link", { name: "Xem lịch đặt" });
+    expect(screen.getAllByRole("link")).toEqual([link]);
     expect(link.getAttribute("href")).toBe("/booking?roomId=4");
     fireEvent.click(link);
     expect(screen.getByLabelText("Đường dẫn").textContent).toBe(
@@ -211,7 +214,7 @@ describe("ChatWidget", () => {
     open();
     ask("Ngày mai PCD1 trống giờ nào?");
     await screen.findByText("PCD1 có lịch trống ngày mai.");
-    const link = screen.getByRole("link", { name: "Đặt phòng ngay" });
+    const link = screen.getByRole("link", { name: "Xem lịch đặt" });
     expect(link.getAttribute("href")).toBe("/booking?roomId=4&date=2030-01-02");
   });
 
@@ -298,6 +301,23 @@ describe("ChatWidget", () => {
       (screen.getByRole("button", { name: "Gửi" }) as HTMLButtonElement)
         .disabled,
     ).toBe(false);
+  });
+
+  it("shows Vietnamese 504 timeout feedback and preserves the question for retry", async () => {
+    vi.mocked(sendChatMessage).mockRejectedValueOnce({
+      status: 504,
+      code: "chat_timeout",
+    });
+    mount();
+    open();
+    ask("Chỗ tự học CS1 còn bao nhiêu chỗ?");
+    await screen.findByRole("alert");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "quá thời gian cho phép",
+    );
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+      "Chỗ tự học CS1 còn bao nhiêu chỗ?",
+    );
   });
 
   it("handles network failures and retries without including the failed turn twice", async () => {

@@ -132,6 +132,8 @@ def test_model_uuid_is_persisted_once_and_old_counting_sessions_are_rejected(mon
         db.add(CountingSession(id=1, room_id=1, initial_count=1, started_at=now, started_by=1))
     identity = str(uuid4())
     claims = dict(identity=identity, room_code="B301A-L1", room_id=1, counting_session_id=1)
+    claims.update(camera_id="camera", initial_count=1, in_direction="negative-to-positive")
+    assert webcam._checkpoint(claims, 0)["initial_count"] == 1
     result = dict(record=dict(session_id=identity, camera_id="camera", room_id="B301A-L1",
         source_type="webcam", frame_index=0, timestamp_ms=0, recorded_at=now.isoformat(),
         people_count=1, tracked_count=1, line_enabled=True, in_count=1, out_count=0,
@@ -140,6 +142,11 @@ def test_model_uuid_is_persisted_once_and_old_counting_sessions_are_rejected(mon
         detections=[], frame_width=640, frame_height=480)
     assert webcam._persist(claims, result)["estimated_occupancy"] == 2
     assert webcam._persist(claims, result)["frame_index"] == 0
+    checkpoint = webcam._checkpoint(claims, 1)
+    assert checkpoint["resume"] == dict(next_frame=1, timestamp_ms=0, in_count=1, out_count=0)
+    assert webcam._checkpoint(claims, 0) == checkpoint
+    with pytest.raises(HTTPException):
+        webcam._checkpoint(claims, 2)
     with factory.begin() as db:
         assert db.scalar(select(func.count()).select_from(CVCountRecord)) == 1
         assert db.scalar(select(func.count()).select_from(CountEvent)) == 1
@@ -147,4 +154,25 @@ def test_model_uuid_is_persisted_once_and_old_counting_sessions_are_rejected(mon
     with pytest.raises(HTTPException) as error:
         webcam._persist(claims, result)
     assert error.value.status_code == 409
+    with pytest.raises(HTTPException):
+        webcam._checkpoint(claims, 1)
     engine.dispose()
+
+
+def test_lost_tracker_retries_same_frame_once(context, monkeypatch):
+    client, _, _, model = context
+    base = "/api/v1/webcam/B301A-L1"
+    token = client.post(base + "/sessions", json={"initial_count": 2}).json()["session"]
+    headers = {"X-CV-Session": token, "Content-Type": "image/jpeg"}
+    checkpoint = {"resume": {"next_frame": 5}}
+    monkeypatch.setattr(webcam, "_checkpoint", Mock(return_value=checkpoint))
+    monkeypatch.setattr(webcam, "_persist", Mock(return_value={"frame_index": 5}))
+    model.side_effect = [webcam._TrackingLost(), {}, {}]
+    response = client.post(base + "/frames?frame_index=5", headers=headers, content=b"jpeg")
+    assert response.json() == {"frame_index": 5, "recovered": True}
+    assert model.call_args_list[-1] == model.call_args_list[-3]
+    assert model.call_args_list[-2].kwargs["json"] == checkpoint
+    assert webcam.OccupancyService.start_counting_session.call_count == 1
+    model.side_effect = [webcam._TrackingLost(), {}]
+    assert client.post(base + "/frames?frame_index=4", headers=headers, content=b"jpeg").json()["already_saved"]
+    webcam._persist.assert_called_once()

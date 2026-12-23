@@ -64,7 +64,7 @@ class AuthService:
     @staticmethod
     def _is_test_librarian(db: Session, email: str) -> bool:
         user = db.scalar(select(User).where(func.lower(User.email) == email))
-        return user is not None and user.is_active and user.role == "librarian"
+        return user is not None and user.is_active and user.role in {"librarian", "admin"}
 
     def request_otp(
         self,
@@ -172,7 +172,7 @@ class AuthService:
 
         challenge.consumed_at = current_time
         user = db.scalar(
-            select(User).where(func.lower(User.email) == normalized_email)
+            select(User).where(func.lower(User.email) == normalized_email).with_for_update()
         )
         if user is None:
             user = User(
@@ -184,6 +184,22 @@ class AuthService:
             )
             db.add(user)
             db.flush()
+
+        session_limit = {"student": 1, "librarian": 2}.get(user.role)
+        if session_limit is not None:
+            # Reserve one slot for this login while holding the user row lock.
+            excess_sessions = db.scalars(
+                select(AuthSession)
+                .where(
+                    AuthSession.user_id == user.user_id,
+                    AuthSession.revoked_at.is_(None),
+                    AuthSession.expires_at > current_time,
+                )
+                .order_by(AuthSession.created_at.desc(), AuthSession.session_id.desc())
+                .offset(session_limit - 1)
+            )
+            for session in excess_sessions:
+                session.revoked_at = current_time
 
         access_token = secrets.token_urlsafe(32)
         expires_at = current_time + timedelta(

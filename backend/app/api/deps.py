@@ -13,6 +13,8 @@ from app.api.errors import api_error
 from app.db.session import get_db
 from app.models.auth_session import AuthSession
 from app.models.user import User
+
+LIBRARY_ROLES = ("librarian", "admin")
 from app.core.config import settings
 
 
@@ -72,4 +74,7 @@ def require_roles(*roles: str) -> Callable[..., User]:
     return check_role
 
 
-__all__ = ["get_db", "get_auth_context", "get_current_user", "require_roles"]
+__all__ = [
+    "LIBRARY_ROLES", "get_db", "get_auth_context", "get_current_user",
+    "require_roles",
+]

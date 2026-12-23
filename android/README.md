@@ -11,7 +11,7 @@
 | `data/TokenStore.kt` | SEAT-78 | Lưu access token mã hóa AES-256-GCM bằng `AndroidKeyStore` |
 | `ui/LoginScreen.kt` | SEAT-78 | Đăng nhập OTP 2 bước theo Figma (đếm ngược OTP 5 phút, gửi lại sau 60s) |
 | `ui/HomeScreen.kt`, `ui/SeatSenseTheme.kt`, `data/MobileMockData.kt` | SEAT-79, SEAT-92 | Theo dõi mật độ chỗ trống CS1/CS3 cập nhật mỗi 3 giây (`fresh`, `stale`, `offline`, `insufficient`), không hiển thị số cũ/mất kết nối như số liệu chính thức, hiển thị `over_capacity` = `0` chỗ kèm nhãn **Quá tải** |
-| `ui/BookingScreen.kt`, `ui/MyBookingsScreen.kt`, `ui/ProfileScreen.kt` | SEAT-80, SEAT-92 | Hiển thị và vô hiệu hóa khung giờ bận (`busy_slots` gồm 15 phút đệm), quy định 7 – sức chứa phòng sinh viên, hủy đặt phòng (luật 30 phút), chỉnh sửa hồ sơ & cài đặt thông báo |
+| `ui/BookingScreen.kt`, `ui/MyBookingsScreen.kt`, `ui/ProfileScreen.kt` | SEAT-80, SEAT-92 | Hiển thị và vô hiệu hóa khung giờ bận (`busy_slots`, không cộng đệm 15 phút), quy định 6 – sức chứa phòng sinh viên, hủy đặt phòng trước hạn check-in, chỉnh sửa hồ sơ & cài đặt thông báo |
 | `ui/SeatSenseApp.kt`, `MainActivity.kt`, `AndroidManifest.xml` | SEAT-81, SEAT-92 | Quét mã QR check-in qua camera (`ScanContract`), tự động xóa token & quay về đăng nhập khi phiên hết hạn (`401 unauthorized`), giữ màn hình để báo lỗi khi mã QR sai/hết hạn (`401 invalid_qr_token`, `checkin_token_expired`) |
 | `app/src/test/...` | SEAT-78..81, SEAT-92 | Unit test `ApiClientTest` (`availability`, `occupancy` 4 trạng thái + tương thích ngược, lỗi `409`/`422`/`401`) và `SeatSenseFormattersTest` |
 
@@ -45,9 +45,9 @@ docker compose up -d --no-deps --build backend
 1. Gradle property `-PseatsenseApiBaseUrl=...` lúc build
 2. Khóa `seatsense.api.base.url=...` trong `android/local.properties`
 3. Biến môi trường `SEATSENSE_API_BASE_URL`
-4. Mặc định cho Android Emulator: `http://10.0.2.2:8000/api/v1/`
+4. Mặc định cho toàn bộ thiết bị (Cloud API dùng chung với Web): `https://uth-seatsense-api.onrender.com/api/v1/`
 
-Ngoài ra, trên màn hình đăng nhập (nút tròn góc trên bên phải) hoặc trong tab **Cá nhân**, người dùng có thể đổi nhanh **API Base URL** mà không cần build lại APK.
+Ngoài ra, trên màn hình đăng nhập (nút tròn góc trên bên phải) hoặc trong tab **Cá nhân**, người dùng có thể bấm nút chọn nhanh giữa **Cloud (Render)** và **Docker máy ảo (`http://10.0.2.2:8000/api/v1/`)**, hoặc nhập IP Wi-Fi LAN cho điện thoại thật mà không cần build lại APK.
 
 > Chỉ bản `debug` bật `usesCleartextTraffic="true"` để gọi HTTP nội bộ; bản phát hành (`release`) yêu cầu HTTPS.
 
@@ -115,12 +115,12 @@ android/app/build/outputs/apk/debug/app-debug.apk
    - Kiểm tra 4 trạng thái `data_status`:
      - `fresh`: hiển thị đúng số người, `available_seats`, mức độ đông (`crowd_level`).
      - `over_capacity = true`: hiển thị chỗ trống `0` kèm nhãn **Quá tải**.
-     - `stale` (> 30s): hiển thị cảnh báo **Dữ liệu cũ**, không hiển thị số liệu cũ như số chính thức (`—`).
-     - `offline` (> 90s hoặc device offline): hiển thị **Camera mất kết nối** (`—`), không hiện số chính thức.
+     - `stale` (> 10s mặc định trong `config.py`/`docker-compose.yml`, có thể ghi đè qua `OCCUPANCY_STALE_SECONDS`): hiển thị cảnh báo **Dữ liệu cũ**, không hiển thị số liệu cũ như số chính thức (`—`).
+     - `offline` (> 30s mặc định trong `config.py`/`docker-compose.yml`, có thể ghi đè qua `DEVICE_OFFLINE_SECONDS`, hoặc device offline): hiển thị **Camera mất kết nối** (`—`), không hiện số chính thức.
      - `insufficient` (chưa mở phiên/chưa chốt sức chứa như `PCD2`): hiển thị **Chưa có dữ liệu** (`—`).
 3. **Đặt phòng & khung giờ bận thật (SEAT-80, SEAT-92):**
-   - Chọn phòng chuyên đề (`PCD1` hoặc `PCD2`), thấy số lượng thành viên tối thiểu **7** (`7 – sức chứa phòng`), kiểm tra khung giờ bận từ `GET /api/v1/rooms/{id}/availability` hiển thị rõ và bị vô hiệu hóa (`Đã bận` / `Bạn đã đặt`).
-   - Đặt phòng thành công (`201`) → mở lại phòng/ngày đó thấy khung giờ vừa đặt (+15 phút đệm trước/sau) chuyển sang **Đã bận** / **Bạn đã đặt**.
+   - Chọn phòng chuyên đề (`PCD1` hoặc `PCD2`), thấy số lượng thành viên tối thiểu **6** (`6 – sức chứa phòng`), kiểm tra khung giờ bận từ `GET /api/v1/rooms/{id}/availability` hiển thị rõ và bị vô hiệu hóa (`Đã bận` / `Bạn đã đặt`).
+   - Đặt phòng thành công (`201`) → mở lại phòng/ngày đó thấy khung giờ vừa đặt chuyển sang **Đã bận** / **Bạn đã đặt** (các ca cố định 2 giờ liền kề nhau không cộng đệm 15 phút).
    - Thử đặt trùng khung giờ bằng tài khoản khác hoặc gửi payload trùng → hiển thị thông báo tiếng Việt từ HTTP `409`/`422`.
 4. **Luồng QR & Mã check-in thủ công (SEAT-81, SEAT-82, SEAT-92):**
    - Tại tab **Lịch đặt**, bấm **Cấp mã QR** (`POST /api/v1/bookings/{id}/check-in-token`) → màn hình hiển thị cả **mã QR** lẫn **ID lượt đặt** + **Mã xác nhận nhận phòng** thật (`v1...`) kèm nút **Sao chép mã check-in** (dùng để gửi thủ thư xác minh tại `/librarian/checkin`, thay thế PIN mẫu cũ).

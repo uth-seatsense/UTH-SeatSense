@@ -64,6 +64,7 @@
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-shopaipro}
       LLM_MODEL: ${LLM_MODEL:-nemotron-super}
+      CHAT_RAG_ENABLED: ${CHAT_RAG_ENABLED:-true}
       CHAT_ENABLED: ${CHAT_ENABLED:-false}
       CHAT_MODE: ${CHAT_MODE:-llm}
       CHAT_RATE_LIMIT_PER_MINUTE: ${CHAT_RATE_LIMIT_PER_MINUTE:-15}

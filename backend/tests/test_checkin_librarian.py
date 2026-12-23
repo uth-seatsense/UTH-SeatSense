@@ -95,6 +95,26 @@ def test_librarian_manual_checkin_records_verifier(api):
         }
 
 
+def test_admin_can_use_librarian_checkin(api):
+    client, sent_codes = api
+    booking_id, code, _, _, _ = _booking(api)
+    with Session(client.app.state.test_engine) as db:
+        booking = db.get(Booking, booking_id)
+        booking.checkin_deadline = datetime.now(timezone.utc) + timedelta(minutes=15)
+        db.add(User(
+            display_name="Admin", email="admin@uth.edu.vn", role="admin",
+            is_active=True,
+        ))
+        db.commit()
+    admin_token = _login(client, sent_codes, "admin@uth.edu.vn")
+    response = client.post(
+        "/api/v1/check-in/librarian",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"booking_id": booking_id, "manual_code": code},
+    )
+    assert response.status_code == 200, response.text
+
+
 def test_librarian_can_check_in_with_the_fallback_code(api):
     client, _ = api
     booking_id, _, headers, student_token, librarian_id = _booking(api)

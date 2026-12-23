@@ -3,7 +3,7 @@ import AppSidebar from "../components/AppSidebar.tsx";
 import AppTopbar from "../components/AppTopbar.tsx";
 import RoomManagementDialog from "../components/RoomManagementDialog.jsx";
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getCurrentOccupancy, getDashboardSummary, getRoomOccupancyStatus, isMockEnabled } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { isStaffRole } from "../auth/roles.ts";
@@ -86,8 +86,18 @@ export function RoomRow({ room, onSelect }) {
   let status;
   if (isBookingTracked) {
     if (bookingStatus === "in_use") {
-      tone = "full";
-      status = count > capacity ? "Vượt sức chứa" : "Đang sử dụng";
+      tone = count >= capacity ? "full" : percent >= 70 ? "busy" : "free";
+      status = count > capacity
+        ? "Vượt sức chứa"
+        : count === capacity
+          ? "Hết chỗ"
+          : percent >= 90
+            ? "Khá kín chỗ"
+            : percent >= 70
+              ? "Khá đông đúc"
+              : percent >= 40
+                ? "Thoáng"
+                : "Đang sử dụng · Rất thoáng";
     } else if (bookingStatus === "awaiting_checkin") {
       tone = "busy";
       status = "Chờ check-in";
@@ -97,8 +107,23 @@ export function RoomRow({ room, onSelect }) {
     }
   } else {
     // Classify using the raw count so rounding cannot turn a nearly full room into a full one.
-    tone = percent == null ? "unknown" : count >= capacity ? "full" : percent >= 70 ? "busy" : "free";
-    status = percent == null ? "Chưa có dữ liệu" : count > capacity ? "Vượt sức chứa" : count === capacity ? "Đã đầy" : percent >= 70 ? "Đông" : percent >= 40 ? "Thoáng" : "Rất thoáng";
+    const ratio = count != null && capacity ? count / capacity : null;
+    tone = ratio == null ? "unknown" : ratio >= 1 ? "full" : ratio >= 0.7 ? "busy" : "free";
+    status = ratio == null
+      ? "Chưa có dữ liệu"
+      : count > capacity
+        ? "Vượt sức chứa"
+        : count === capacity
+          ? "Hết chỗ"
+          : count === 0
+            ? "Phòng trống"
+            : ratio >= 0.9
+              ? "Khá kín chỗ"
+              : ratio >= 0.7
+                ? "Khá đông đúc"
+                : ratio >= 0.4
+                  ? "Thoáng"
+                  : "Rất thoáng";
   }
   const endTimeText =
     isBookingTracked && room.active_booking_ends_at
@@ -108,6 +133,7 @@ export function RoomRow({ room, onSelect }) {
 }
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const isStaff = isStaffRole(user?.role);
   const isLibrarian = isStaff;
@@ -121,13 +147,27 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
   const search = "";
-  const [selectedRoom, setSelectedRoom] = useState(null);
   const [roomManagerOpen, setRoomManagerOpen] = useState(false);
+
+  function openRoom(room) {
+    if (isStaff) {
+      const params = new URLSearchParams();
+      if (room.room_id != null && Number.isInteger(Number(room.room_id))) {
+        params.set("roomId", String(room.room_id));
+      }
+      if (room.room_code) params.set("roomCode", room.room_code);
+      const query = params.toString();
+      navigate(`/librarian/bookings${query ? `?${query}` : ""}`);
+      return;
+    }
+    if (room.room_id != null && Number.isInteger(Number(room.room_id))) {
+      navigate(`/rooms/${room.room_id}`);
+    }
+  }
 
   function switchCampus(next) {
     if (next === campus) return;
     setCampus(next);
-    setSelectedRoom(null);
     setOccupancy(null);
     setRoomStatus(null);
     setDashboardSummary(null);
@@ -250,12 +290,12 @@ export default function DashboardPage() {
         <Metric label="Utilization" value={dashboardSummary?.utilization_rate == null ? "—" : `${dashboardSummary.utilization_rate}%`} unit="" icon="query_stats" tone="navy" note="Booked room-hours" />
         {summaryError && <p role="alert" className="dash-alert">{summaryError}</p>}
       </section>}
-      <div className="dash-content-grid"><section id="dash-areas" className="dash-panel dash-areas-panel"><header className="dash-panel-heading"><div><Icon>analytics</Icon><h2>Mật độ các khu vực — {CAMPUSES[campus].short}</h2></div><span>{rooms.length} khu vực</span></header><p className="dash-panel-intro">Theo dõi tình trạng chỗ ngồi được cập nhật tự động. Chọn một khu vực để xem danh sách phòng phù hợp.</p><div className="dash-room-list">{loading && <p className="dash-no-results">Đang tải dữ liệu khu vực...</p>}{visibleRooms.map((room) => <RoomRow key={room.room_id ?? room.room_code} room={room} onSelect={setSelectedRoom} />)}{!visibleRooms.length && <p className="dash-no-results">{rooms.length ? "Không tìm thấy khu vực phù hợp." : loading ? "Đang tải dữ liệu khu vực..." : "Chưa có dữ liệu khu vực."}</p>}</div>{selectedRoom && <div className="dash-selected-room"><Icon>info</Icon><span><strong>{selectedRoom.room_name}</strong> · {selectedRoom.description ?? selectedRoom.room_code}</span>{Number.isInteger(selectedRoom.room_id) && <Link to={`/rooms/${selectedRoom.room_id}`}>Xem chi tiết và lịch phòng</Link>}<button type="button" onClick={() => setSelectedRoom(null)} aria-label="Đóng chi tiết">×</button></div>}<div className="dash-compare"><Icon>compare_arrows</Icon><div><strong>Đối chiếu nhanh với {campus === "cs1" ? CAMPUSES.cs3.short : CAMPUSES.cs1.short}</strong><p>Dữ liệu chỗ ngồi và mức sử dụng theo từng cơ sở.</p></div><button type="button" onClick={() => switchCampus(campus === "cs1" ? "cs3" : "cs1")}>Xem cơ sở kia <Icon>arrow_forward</Icon></button></div></section>
+      <div className="dash-content-grid"><section id="dash-areas" className="dash-panel dash-areas-panel"><header className="dash-panel-heading"><div><Icon>analytics</Icon><h2>Mật độ các khu vực — {CAMPUSES[campus].short}</h2></div><span>{rooms.length} khu vực</span></header><p className="dash-panel-intro">Theo dõi tình trạng chỗ ngồi được cập nhật tự động. Chọn một khu vực để xem danh sách phòng phù hợp.</p><div className="dash-room-list">{loading && <p className="dash-no-results">Đang tải dữ liệu khu vực...</p>}{visibleRooms.map((room) => <RoomRow key={room.room_id ?? room.room_code} room={room} onSelect={openRoom} />)}{!visibleRooms.length && <p className="dash-no-results">{rooms.length ? "Không tìm thấy khu vực phù hợp." : loading ? "Đang tải dữ liệu khu vực..." : "Chưa có dữ liệu khu vực."}</p>}</div><div className="dash-compare"><Icon>compare_arrows</Icon><div><strong>Đối chiếu nhanh với {campus === "cs1" ? CAMPUSES.cs3.short : CAMPUSES.cs1.short}</strong><p>Dữ liệu chỗ ngồi và mức sử dụng theo từng cơ sở.</p></div><button type="button" onClick={() => switchCampus(campus === "cs1" ? "cs3" : "cs1")}>Xem cơ sở kia <Icon>arrow_forward</Icon></button></div></section>
       <aside className="dash-right-column"><section className="dash-panel dash-upcoming"><header className="dash-panel-heading"><div><Icon>event_available</Icon><h2>{isLibrarian ? "Quản lý phòng được đặt" : "Lịch đặt phòng sắp tới"}</h2></div><span className="dash-confirmed">{user ? "Tài khoản đã kết nối" : "Cần đăng nhập"}</span></header>{isLibrarian ? <div className="dash-booking-empty"><Icon>event_note</Icon><strong>Theo dõi và xử lý lượt đặt</strong><p>Xem danh sách đặt phòng trên toàn cơ sở, lọc theo ngày và trạng thái, hoặc hủy lượt chưa check-in.</p><Link to="/librarian/bookings" className="dash-primary-link">Mở quản lý lượt đặt</Link></div> : user ? <UpcomingBookings key={user.id ?? user.email} /> : <div className="dash-booking-empty"><Icon>account_circle</Icon><strong>Đăng nhập để xem lịch đặt</strong><p>Lịch đặt và mã check-in sẽ hiển thị tại đây.</p><Link to="/login" state={{ from: { pathname: "/dashboard" } }} className="dash-primary-link">Đăng nhập bằng OTP</Link></div>}{!isLibrarian && <Link to="/my-bookings" className="dash-secondary-link">Mở lịch đặt của tôi <Icon>arrow_forward</Icon></Link>}</section>
       <section id="notices" className="dash-panel dash-notices"><header className="dash-panel-heading"><div><Icon>campaign</Icon><h2>Thông báo thư viện</h2></div><span>Hôm nay</span></header>{NOTICES.map((notice) => <article className={`dash-notice ${notice.tone}`} key={notice.title}><strong>{notice.title}</strong><p>{notice.body}</p></article>)}</section></aside></div>
       <footer className="dash-footer">UTH-SeatSense · Thư viện UTH</footer>
     </main></div>
-    {isStaff && roomManagerOpen && <RoomManagementDialog onClose={() => setRoomManagerOpen(false)} onSaved={() => { setSelectedRoom(null); setRefreshKey((value) => value + 1); }} />}
+    {isStaff && roomManagerOpen && <RoomManagementDialog onClose={() => setRoomManagerOpen(false)} onSaved={() => { setRefreshKey((value) => value + 1); }} />}
     </div>;
 }
 

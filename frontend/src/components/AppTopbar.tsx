@@ -119,6 +119,7 @@ export default function AppTopbar() {
           <section
             id="uth-topbar-notices"
             className="uth-topbar-popover"
+            data-audience={isStaffRole(user?.role) ? "staff" : "student"}
             aria-label="Thông tin thư viện"
           >
             <h2>Thông tin & nhắc nhở</h2>
@@ -131,12 +132,16 @@ export default function AppTopbar() {
             ) : !notices.length ? (
               <p>Chưa có thông báo mới.</p>
             ) : (
-              notices.map((notice: any) => (
+              notices.slice(0, 5).map((notice: any) => (
                 <article key={notice.id} onClick={() => { if (!notice.read_at) markNotificationRead(Number(notice.id)).then(() => setUnreadCount((count) => Math.max(0, count - 1))).catch(() => {}); }}>
                   <strong>{notice.title}</strong>
+                  {notice.booking_context && <small>{notice.booking_context}</small>}
                   <p>{notice.message}</p>
                 </article>
               ))
+            )}
+            {(notices?.length ?? 0) > 5 && (
+              <p className="uth-topbar-recent-note">Đang hiển thị 5 thông báo gần nhất.</p>
             )}
             <p>
               Xem lịch đặt, trạng thái phòng và vé check-in trong mục Lịch đặt
@@ -145,9 +150,11 @@ export default function AppTopbar() {
             <Link to={isStaffRole(user?.role) ? "/librarian/bookings" : "/my-bookings"} onClick={() => setOpen(false)}>
               {isStaffRole(user?.role) ? "Quản lý phòng được đặt →" : "Xem lịch đặt của tôi →"}
             </Link>
-            <Link to={isStaffRole(user?.role) ? "/librarian/checkin" : "/checkin"} onClick={() => setOpen(false)}>
-              Mở trang check-in QR →
-            </Link>
+            {isStaffRole(user?.role) && (
+              <Link to="/librarian/checkin" onClick={() => setOpen(false)}>
+                Mở trang check-in QR →
+              </Link>
+            )}
           </section>
         )}
       </div>

@@ -18,6 +18,7 @@ export default function LibrarianCheckinPage() {
   const [bookingId, setBookingId] = useState("");
   const [manualCode, setManualCode] = useState("");
   const [actualParticipantCount, setActualParticipantCount] = useState("");
+  const [checkInMode, setCheckInMode] = useState<"qr" | "manual">("qr");
   const [autoSubmitOnScan, setAutoSubmitOnScan] = useState(true);
   const [busy, setBusy] = useState(false);
   const [resultNotice, setResultNotice] = useState<"success" | "failure" | "used" | null>(null);
@@ -127,6 +128,7 @@ export default function LibrarianCheckinPage() {
       if (autoSubmitOnScan) {
         void verifyCheckIn(scannedId, parsed.qrToken, "qr");
       } else {
+        setCheckInMode("manual");
         setScanNotice(
           `Đã điền ID lượt đặt #${parsed.bookingId} và mã xác nhận từ QR. Kiểm tra lại thông tin rồi bấm "Xác minh check-in".`,
         );
@@ -140,6 +142,7 @@ export default function LibrarianCheckinPage() {
           setResultNotice("failure");
         }
       } else {
+        setCheckInMode("manual");
         setScanNotice("Đã điền nội dung quét vào ô Mã QR hoặc mã dự phòng.");
       }
     }
@@ -148,25 +151,34 @@ export default function LibrarianCheckinPage() {
   return (
     <main className="feature-page librarian-checkin-page librarian-checkin-page--desk">
       <header className="feature-heading">
-        <p className="eyebrow">Dành cho thủ thư</p>
         <h1>Check-in QR &amp; xác minh thủ công</h1>
-        <p>
-          Quét mã QR từ điện thoại sinh viên bằng webcam hoặc nhập ID lượt đặt
-          (không phải mã phòng) và mã dự phòng 5 ký tự khi camera không quét được.
-        </p>
       </header>
       <div className="librarian-checkin-grid">
-        <section className="feature-panel lc-desk-panel">
+        <section className={`feature-panel lc-desk-panel${checkInMode === "qr" ? " lc-desk-panel--qr" : ""}`}>
           <div className="lc-desk-titlebar">
-            <span className="lc-desk-step">01</span>
             <div>
-              <p className="eyebrow">QUẦY TIẾP NHẬN</p>
               <h2>Đọc vé &amp; xác minh</h2>
-              <p>Quét mã trên vé điện tử hoặc nhập thông tin để xác nhận lượt vào.</p>
             </div>
-            <span className="lc-desk-ready"><i /> Sẵn sàng</span>
           </div>
 
+          <div className="lc-checkin-mode-switch" role="group" aria-label="Chọn cách check-in">
+            <button
+              type="button"
+              aria-pressed={checkInMode === "qr"}
+              onClick={() => { setCheckInMode("qr"); setScanNotice(""); setActualParticipantCount(""); }}
+            >
+              Quét QR
+            </button>
+            <button
+              type="button"
+              aria-pressed={checkInMode === "manual"}
+              onClick={() => { setCheckInMode("manual"); setScanNotice(""); }}
+            >
+              Check-in thủ công
+            </button>
+          </div>
+
+          {checkInMode === "qr" && <>
           <div className="librarian-qr-section">
             <div className="lc-desk-section-title">
               <span className="material-symbols-outlined" aria-hidden="true">qr_code_scanner</span>
@@ -200,17 +212,10 @@ export default function LibrarianCheckinPage() {
               {scanNotice}
             </p>
           )}
+          </>}
 
-          <div className="lc-desk-divider"><span>HOẶC NHẬP THỦ CÔNG</span></div>
+          {checkInMode === "manual" && <>
           <form className="feature-form lc-manual-form" onSubmit={submit}>
-            <div className="lc-desk-titlebar lc-desk-manual-heading">
-              <span className="lc-desk-step">02</span>
-              <div>
-                <p className="eyebrow">NHẬP THỦ CÔNG</p>
-                <h2>Đối chiếu thông tin vé</h2>
-                <p>Nhập ID lượt đặt và mã check-in dự phòng.</p>
-              </div>
-            </div>
             <label className="form-field">
               <span>ID lượt đặt</span>
               <input
@@ -264,6 +269,8 @@ export default function LibrarianCheckinPage() {
               {busy ? "Đang xác minh…" : "Xác minh check-in"}
             </button>
           </form>
+          </>}
+          {checkInMode === "manual" && <CountingSessionPanel />}
         </section>
         <aside className="librarian-checkin-guide lc-desk-guide">
           <span className="material-symbols-outlined" aria-hidden="true">
@@ -289,7 +296,6 @@ export default function LibrarianCheckinPage() {
           </p>
         </aside>
       </div>
-      <CountingSessionPanel />
       {resultNotice && (
         <div
           className="lc-checkin-notice-backdrop"

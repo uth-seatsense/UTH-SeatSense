@@ -369,12 +369,11 @@ export default function MyBookingsPage() {
                       </p>
                       <div className="mb-session">
                         <div>
-                          <small>Thời gian phiên học</small>
+                          <small>Ca đặt</small>
                           <strong>
-                            {qr ? time(qr.validFrom) : time(selected.starts_at)} –{" "}
+                            {time(selected.starts_at)} –{" "}
                             {time(selected.ends_at)}
                           </strong>
-                          <span>{date(selected.starts_at)}</span>
                         </div>
                         <div>
                           <small>Nhóm của bạn</small>

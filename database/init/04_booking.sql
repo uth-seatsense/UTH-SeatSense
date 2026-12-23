@@ -8,9 +8,9 @@ CREATE EXTENSION IF NOT EXISTS btree_gist;
 ALTER TABLE bookings
     DROP CONSTRAINT IF EXISTS no_overlapping_bookings;
 
--- The range is expanded by the configured 15-minute setup gap. Since the
--- exclusion predicate includes only booked/checked_in, cancelled/no_show rows
--- release their interval and a no-show's remaining period can be rebooked.
+-- Active bookings may be adjacent at fixed shift boundaries (no 15-minute gap).
+-- Since the exclusion predicate includes only booked/checked_in, cancelled/no_show
+-- rows release their interval and a no-show's remaining period can be rebooked.
 ALTER TABLE bookings
     ADD CONSTRAINT no_overlapping_bookings
     EXCLUDE USING gist (

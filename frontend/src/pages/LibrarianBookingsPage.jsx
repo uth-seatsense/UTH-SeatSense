@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import RoomAvailability from "../components/RoomAvailability.tsx";
 import { cancelAdminBooking, completeAdminBooking, getAdminBookings, getRooms } from "../services/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { isStaffRole } from "../auth/roles.ts";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 20;
 const LIBRARY_TIME_ZONE = "Asia/Ho_Chi_Minh";
 const STATUS_LABELS = {
   booked: "Đã đặt",
@@ -15,36 +15,38 @@ const STATUS_LABELS = {
   no_show: "Vắng mặt",
 };
 
-function getLibraryDate() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: LIBRARY_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const part = (type) => parts.find((item) => item.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
-
-function formatDateTime(value) {
+function formatSlotTime(value) {
   return new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "medium",
-    timeStyle: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: LIBRARY_TIME_ZONE,
   }).format(new Date(value));
 }
 
 export default function LibrarianBookingsPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const requestedRoomCode = searchParams.get("roomCode")?.trim().toUpperCase() ?? "";
   const [campusCode, setCampusCode] = useState("");
   const [bookingId, setBookingId] = useState("");
-  const [roomId, setRoomId] = useState("");
+  const [roomId, setRoomId] = useState(() => searchParams.get("roomId") ?? "");
   const [date, setDate] = useState("");
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState({ items: [], total: 0 });
   const [scheduleRooms, setScheduleRooms] = useState([]);
   const [scheduleRoomId, setScheduleRoomId] = useState("");
-  const [scheduleDate, setScheduleDate] = useState(getLibraryDate);
+  const [scheduleDate, setScheduleDate] = useState(() => {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: LIBRARY_TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+    const part = (type) => parts.find((item) => item.type === type)?.value ?? "";
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  });
   const [scheduleRoomsLoading, setScheduleRoomsLoading] = useState(true);
   const [scheduleRoomsError, setScheduleRoomsError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -116,6 +118,12 @@ export default function LibrarianBookingsPage() {
         if (!Array.isArray(rooms)) {
           throw new Error("Danh sách phòng trả về không hợp lệ.");
         }
+        if (!searchParams.get("roomId") && requestedRoomCode) {
+          const requestedRoom = rooms.find((room) =>
+            String(room.code ?? room.room_code ?? "").trim().toUpperCase() === requestedRoomCode,
+          );
+          if (requestedRoom?.id != null) setRoomId(String(requestedRoom.id));
+        }
         const activeRooms = rooms
           .filter((room) => room.is_active && room.room_type === "topic_room")
           .sort((left, right) =>
@@ -133,16 +141,14 @@ export default function LibrarianBookingsPage() {
       })
       .catch((loadError) => {
         if (!controller.signal.aborted) {
-          setScheduleRoomsError(
-            loadError.message || "Không tải được danh sách phòng.",
-          );
+          setScheduleRoomsError(loadError.message || "Không tải được danh sách phòng.");
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setScheduleRoomsLoading(false);
       });
     return () => controller.abort();
-  }, [user?.role]);
+  }, [user?.role, requestedRoomCode, searchParams]);
 
   if (!isStaffRole(user?.role)) {
     return (
@@ -205,16 +211,12 @@ export default function LibrarianBookingsPage() {
   return (
     <main className="feature-page librarian-bookings-page">
       <header className="feature-heading">
-        <p className="eyebrow">Dành cho thủ thư</p>
         <h1>Quản lý phòng được đặt</h1>
-        <p>Xem lượt đặt ở các cơ sở, theo dõi người đặt và xử lý yêu cầu hủy ngoại lệ.</p>
       </header>
 
       <section className="feature-panel librarian-booking-schedule">
         <div className="librarian-section-heading">
-          <div>
-            <h2>Khung giờ booking</h2>
-          </div>
+          <div><h2>Khung giờ booking</h2></div>
         </div>
         <div className="librarian-booking-schedule-controls">
           <label className="form-field">
@@ -246,9 +248,7 @@ export default function LibrarianBookingsPage() {
         {scheduleRoomsLoading ? (
           <p role="status">Đang tải danh sách phòng…</p>
         ) : scheduleRoomsError ? (
-          <p className="feedback feedback--error" role="alert">
-            {scheduleRoomsError}
-          </p>
+          <p className="feedback feedback--error" role="alert">{scheduleRoomsError}</p>
         ) : scheduleRoomId ? (
           <RoomAvailability
             key={`${scheduleRoomId}-${scheduleDate}`}
@@ -263,7 +263,7 @@ export default function LibrarianBookingsPage() {
       </section>
 
       <section className="feature-panel">
-        <div className="librarian-section-heading"><div><h2>Danh sách lượt đặt</h2><p>Dữ liệu từ hệ thống đặt phòng</p></div><button type="button" className="button button--quiet" disabled={loading} onClick={() => loadBookings()}>Làm mới</button></div>
+        <div className="librarian-section-heading"><div><h2>Danh sách lượt đặt</h2></div><button type="button" className="button button--quiet" disabled={loading} onClick={() => loadBookings()}>Làm mới</button></div>
         <div className="librarian-booking-filters" aria-label="Lọc lượt đặt">
           <label className="form-field">
             <span>Cơ sở</span>
@@ -297,10 +297,6 @@ export default function LibrarianBookingsPage() {
 
         {error && <p className="feedback feedback--error" role="alert">{error}</p>}
         {notice && <p className="feedback feedback--success" role="status">{notice}</p>}
-        <div className="librarian-booking-summary" aria-live="polite">
-          {loading ? "Đang tải danh sách…" : error ? "Không thể cập nhật danh sách." : `${result.total} lượt đặt phù hợp`}
-        </div>
-
         <div className="librarian-booking-table-wrap">
           <table className="librarian-booking-table">
             <thead><tr><th>Mã lượt đặt</th><th>Phòng</th><th>Người đặt</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -312,7 +308,7 @@ export default function LibrarianBookingsPage() {
                   <td>#{booking.id}<small>{booking.campus_code}{booking.participant_count ? ` · ${booking.participant_count} người` : ""}</small></td>
                   <td><strong>{booking.room_name}</strong><small>{booking.room_code}</small></td>
                   <td><strong>{booking.user_display_name}</strong><small>{booking.user_email}</small></td>
-                  <td>{formatDateTime(booking.starts_at)}<small>đến {formatDateTime(booking.ends_at)}</small></td>
+                  <td><strong className="librarian-booking-slot">{formatSlotTime(booking.starts_at)} → {formatSlotTime(booking.ends_at)}</strong></td>
                   <td>
                     <span className={`librarian-booking-status status-${booking.status}`}>{STATUS_LABELS[booking.status] ?? booking.status}</span>
                     {booking.cancellation_reason && <small className="librarian-cancellation-reason"><strong>Lý do hủy:</strong> {booking.cancellation_reason}</small>}

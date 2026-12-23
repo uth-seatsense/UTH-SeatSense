@@ -9,7 +9,7 @@ from app.db.base import Base
 class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (
-        UniqueConstraint("booking_id", "notification_type", name="uq_notification_booking_type"),
+        UniqueConstraint("user_id", "booking_id", "notification_type", name="uq_notification_user_booking_type"),
         Index("idx_notifications_user_created", "user_id", "created_at"),
     )
 
@@ -21,3 +21,4 @@ class Notification(Base):
     message: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    staff_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
