@@ -569,7 +569,7 @@ class ApiClient(
         val encodedEnd = URLEncoder.encode(endTime, Charsets.UTF_8.name())
         val body = request(
             "GET",
-            "rooms/$roomId/occupancy-history?start_time=$encodedStart&end_time=$encodedEnd&interval=$interval&limit=$limit&offset=$offset",
+            "rooms/$roomId/occupancy/history?start_time=$encodedStart&end_time=$encodedEnd&interval=$interval&limit=$limit&offset=$offset",
         )
         val items = body.optJSONArray("records") ?: JSONArray()
         val records = (0 until items.length()).map { index ->
