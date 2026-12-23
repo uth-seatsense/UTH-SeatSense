@@ -168,7 +168,12 @@ class ApiTests(unittest.TestCase):
             response=self.client.get(f'/api/jobs/{identity}/files/{kind}')
             self.assertEqual(response.status_code,200)
         records=self.client.get(f'/api/jobs/{identity}/files/jsonl').text.splitlines()
-        self.assertEqual(len(records),50)
+        summary = state['summary']
+        self.assertEqual(len(records), summary['frames_analyzed'])
+        self.assertEqual(len(records) + summary['frames_skipped'], 50)
+        indices = [json.loads(row)['frame_index'] for row in records]
+        self.assertEqual(indices, sorted(set(indices)))
+        self.assertEqual(indices[-1], 49)
         self.assertNotIn('detections',json.loads(records[0]))
         self.assertFalse(any(Path(self.temp.name).glob('*/input.*')))
 

@@ -6,12 +6,13 @@ import httpx
 
 
 class PersonDetector:
-    def __init__(self, model_path, device="cpu", confidence=0.32, image_size=640):
+    def __init__(self, model_path, device="cpu", confidence=0.32, image_size=640, iou=0.7):
         if not 0.1 <= confidence <= 1:
             raise ValueError("confidence must be between 0.1 and 1")
         if image_size < 32:
             raise ValueError("image_size must be at least 32")
         self.confidence = confidence
+        self.iou = iou
         self.image_size = image_size
         self.remote_url = os.getenv("YOLO_API_URL", "").strip()
         if self.remote_url:
@@ -66,8 +67,8 @@ class PersonDetector:
                 raise RuntimeError("YOLO HTTPS inference failed; check connectivity and configuration") from None
             return Boxes(boxes, orig_shape=frame.shape[:2]).numpy()
         return self.model.predict(
-            frame, classes=self.person_classes, conf=0.1, iou=0.7,
-            imgsz=self.image_size, device=self.device, verbose=False, max_det=300,
+            frame, classes=self.person_classes, conf=0.1, iou=self.iou,
+            imgsz=self.image_size, device=self.device, half=str(self.device).startswith("cuda"), verbose=False, max_det=300,
         )[0].boxes.cpu().numpy()
 
     def close(self):

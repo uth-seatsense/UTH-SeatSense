@@ -155,7 +155,7 @@
 <span class="text-outline-variant">|</span>
 <div class="flex items-center space-x-1.5 bg-surface-container-lowest px-2 py-0.5 rounded border border-outline-variant">
 <span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-<span class="font-label-code text-label-code text-secondary font-medium">Model Running: YOLOv8n + ByteTrack</span>
+<span class="font-label-code text-label-code text-secondary font-medium">Model Running: YOLO26n-P2 FullBody + ByteTrack</span>
 </div>
 </div>
 <!-- Trailing Actions & Icons -->
@@ -285,7 +285,7 @@
 </div>
 <div class="flex items-center space-x-2">
 <span class="font-label-code text-label-code bg-surface-container text-on-surface-variant px-2 py-0.5 rounded border border-outline-variant font-medium">
-                416×416 Tensor
+                <span id="lab-size">YOLO</span>
               </span>
 <button class="p-1 text-on-surface-variant hover:text-primary rounded hover:bg-surface-container transition-colors" title="Snapshot Feed">
 <span class="material-symbols-outlined" data-icon="videocam">videocam</span>
@@ -407,7 +407,7 @@
 <div class="col-span-3">
 <label class="block font-body-sm text-body-sm text-on-surface-variant font-medium mb-1">AI Detected</label>
 <div class="bg-surface-container-low border border-outline-variant rounded px-2.5 py-1.5 font-label-mono text-label-mono text-primary font-semibold">
-                74
+                —
               </div>
 </div>
 <div class="col-span-4">
@@ -420,12 +420,12 @@
 <div class="grid grid-cols-3 gap-2 pt-2">
 <div class="bg-surface-container-low border border-outline-variant rounded p-2 text-center">
 <span class="block font-body-sm text-body-sm text-on-surface-variant">Absolute Error</span>
-<span class="block font-metric-stat text-[22px] leading-tight text-on-surface font-semibold mt-0.5">2</span>
+<span class="block font-metric-stat text-[22px] leading-tight text-on-surface font-semibold mt-0.5">—</span>
 <span class="font-label-code text-label-code text-outline">people delta</span>
 </div>
 <div class="bg-surface-container-low border border-outline-variant rounded p-2 text-center relative overflow-hidden">
 <span class="block font-body-sm text-body-sm text-on-surface-variant">Counting Error</span>
-<span class="block font-metric-stat text-[22px] leading-tight text-secondary font-semibold mt-0.5">2.63%</span>
+<span class="block font-metric-stat text-[22px] leading-tight text-secondary font-semibold mt-0.5">—</span>
 <span class="bg-secondary-fixed text-on-secondary-fixed font-label-code text-[10px] px-1 py-0.2 rounded font-medium">Low Error</span>
 </div>
 <div class="bg-surface-container-low border border-outline-variant rounded p-2 text-center">
@@ -567,5 +567,5 @@
 <span>v2.4.0-rc3</span>
 </div>
 </footer>
-<script src="/static/lab.js?v=camera-frame-gate-20261209" defer></script>
+<script src="/static/lab.js?v=realtime6-anchor" defer></script>
 </body></html>

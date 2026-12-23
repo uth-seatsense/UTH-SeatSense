@@ -10,25 +10,39 @@ from uuid import uuid4
 import cv2
 
 from app.counting.occupancy import count_people
-from app.detection.tracker import PersonTracker
+from app.detection.tracker import DuplicateFilter, PersonTracker
 from app.counting.line_counter import LineCounter
 from app.schemas.count_result import CountResult, CrossingEvent
 
 
+def d05_people(boxes):
+    """Ignore short boxes starting on the printed figures in the D05 wall banner."""
+    left, top, right, bottom = boxes.xyxyn.T
+    center = (left + right) / 2
+    poster = ((center >= 350 / 1280) & (center <= 565 / 1280)
+              & (top < 30 / 720) & (bottom < 125 / 720))
+    return boxes[~poster]
+
+
 def process_video(source, output_root, detector, fallback_fps=None, annotate=False,
                   camera_id="camera-01", room_id=None, line_config=None, initial_occupancy=None,
-                  on_frame=None, should_stop=None):
+                  on_frame=None, should_stop=None, d05=False, fusion=False, preview=None):
     if initial_occupancy is not None and (initial_occupancy < 0 or line_config is None):
         raise ValueError("Nonnegative initial occupancy requires a counting line")
     CountResult(session_id="validation", camera_id=camera_id, room_id=room_id,
                 frame_index=0, timestamp_ms=0, recorded_at=datetime.now(timezone.utc),
                 people_count=0, tracked_count=0, line_enabled=False)
-    counter = LineCounter(line_config) if line_config else None
+    # Stair occlusion makes the lower edge noisy. Require travel beyond seated jitter.
+    calibration = dict(anchor_fraction=0.87, min_travel=0.012) if d05 else {}
+    if line_config and line_config.path:
+        calibration = dict(anchor_fraction=.85, min_travel=.035)
+    counter = LineCounter(line_config, **calibration) if line_config else None
     source = Path(source)
     if not source.is_file():
         raise FileNotFoundError(f"Video not found: {source}")
     capture = cv2.VideoCapture(str(source))
     writer = None
+    playback = None
     try:
         if not capture.isOpened():
             raise ValueError(f"Cannot open video: {source}")
@@ -37,30 +51,54 @@ def process_video(source, output_root, detector, fallback_fps=None, annotate=Fal
             fps = fallback_fps
         if fps is None or not math.isfinite(fps) or fps <= 0:
             raise ValueError("Video FPS unavailable; provide --fallback-fps")
+        if preview:
+            from app.services.realtime import Playback
+            playback = Playback(capture, fps, preview)
         tracker = PersonTracker(fps)
+        duplicates = DuplicateFilter() if d05 else None
+        estimator = None
+        if fusion:
+            from app.detection.d05_fusion import D05Fusion
+            estimator = D05Fusion(detector, d05=d05)
         session_id = str(uuid4())
         output = Path(output_root) / session_id
         output.mkdir(parents=True, exist_ok=False)
         fields = list(CountResult.model_fields)
         peak = 0
-        index = 0
+        index = analyzed = 0
         with (output / "results.jsonl").open("w", encoding="utf-8") as jsonl, (output / "counts.csv").open("w", newline="", encoding="utf-8") as csv_file, (output / "backend_counts.jsonl").open("w", encoding="utf-8") as backend_file, (output / "events.jsonl").open("w", encoding="utf-8") as event_file:
             csv_writer = csv.DictWriter(csv_file, fieldnames=fields)
             csv_writer.writeheader()
             while True:
                 if should_stop and should_stop():
                     break
-                ok, frame = capture.read()
+                if playback:
+                    next_index, frame = playback.read()
+                    ok = frame is not None
+                    if ok:
+                        index = next_index
+                else:
+                    ok, frame = capture.read()
                 if not ok:
                     break
                 started = time.perf_counter()
                 boxes = detector.detect(frame)
+                if d05:
+                    boxes = d05_people(boxes)
                 identities = tracker.update(boxes, frame)
                 detections = []
                 for position, (xyxy, score) in enumerate(zip(boxes.xyxy, boxes.conf)):
                     if float(score) < detector.confidence:
                         continue
                     detections.append({"track_id": identities.get(position), "confidence": round(float(score), 4), "bbox_xyxy": [round(float(v), 2) for v in xyxy]})
+                if duplicates is not None:
+                    detections = duplicates.update(detections)
+                line_bodies = detections
+                if estimator:
+                    detections, detail = estimator.update(frame, analyzed, line_bodies)
+                    if analyzed % 3 == 0:
+                        sampled = index
+                    detail["sample_frame"] = sampled
                 record = {
                     "session_id": session_id, "frame_index": index,
                     "timestamp_ms": round(index * 1000 / fps, 3),
@@ -71,7 +109,9 @@ def process_video(source, output_root, detector, fallback_fps=None, annotate=Fal
                     "frame_width": frame.shape[1], "frame_height": frame.shape[0],
                     "detections": detections,
                 }
-                events = counter.update(detections, frame.shape[1], frame.shape[0], record["timestamp_ms"]) if counter else []
+                if estimator:
+                    record["fusion"] = detail
+                events = counter.update(line_bodies, frame.shape[1], frame.shape[0], record["timestamp_ms"]) if counter else []
                 raw = None if initial_occupancy is None else initial_occupancy + counter.in_count - counter.out_count
                 payload = CountResult(
                     **{key: record[key] for key in ("session_id", "frame_index", "timestamp_ms", "recorded_at", "people_count", "tracked_count")},
@@ -101,11 +141,15 @@ def process_video(source, output_root, detector, fallback_fps=None, annotate=Fal
                         if not writer.isOpened():
                             raise RuntimeError("Cannot create annotated MP4")
                     writer.write(annotate_frame(frame, record, line_config))
+                analyzed += 1
                 index += 1
         cancelled = bool(should_stop and should_stop())
         if not index and not cancelled:
             raise ValueError("Video contains no decodable frames")
         summary = {"session_id": session_id, "frames_processed": index, "source_fps": fps, "peak_count": peak, "output_dir": str(output), "status": "cancelled" if cancelled else "completed"}
+        summary.update(frames_analyzed=analyzed, frames_skipped=index-analyzed)
+        if estimator:
+            summary["fusion"] = "FullBody + Head every 3 analyzed frames"
         from dataclasses import asdict
         summary.update(schema_version="1.0", camera_id=camera_id, room_id=room_id,
                        line_config=asdict(line_config) if line_config else None,
@@ -117,6 +161,8 @@ def process_video(source, output_root, detector, fallback_fps=None, annotate=Fal
         (output / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         return summary
     finally:
+        if playback:
+            playback.close()
         capture.release()
         if writer is not None:
             writer.release()
