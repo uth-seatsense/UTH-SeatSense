@@ -303,6 +303,23 @@ describe("ChatWidget", () => {
     ).toBe(false);
   });
 
+  it("shows Vietnamese 504 timeout feedback and preserves the question for retry", async () => {
+    vi.mocked(sendChatMessage).mockRejectedValueOnce({
+      status: 504,
+      code: "chat_timeout",
+    });
+    mount();
+    open();
+    ask("Chỗ tự học CS1 còn bao nhiêu chỗ?");
+    await screen.findByRole("alert");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "quá thời gian cho phép",
+    );
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+      "Chỗ tự học CS1 còn bao nhiêu chỗ?",
+    );
+  });
+
   it("handles network failures and retries without including the failed turn twice", async () => {
     vi.mocked(sendChatMessage).mockRejectedValueOnce(
       new TypeError("Failed to fetch"),

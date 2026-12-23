@@ -341,7 +341,7 @@ class BookingService:
         if room_id is not None:
             filters.append(Booking.room_id == room_id)
         if booking_date is not None:
-            day_start = datetime.combine(booking_date, time.min, tzinfo=timezone.utc)
+            day_start = datetime.combine(booking_date, time.min, tzinfo=LIBRARY_TZ).astimezone(timezone.utc)
             day_end = day_start + timedelta(days=1)
             filters.extend(
                 (Booking.start_time >= day_start, Booking.start_time < day_end)

@@ -138,9 +138,9 @@ Các mục tiêu số sẽ được rà soát lại sau khảo sát thực đị
 | --- | --- | --- | --- |
 | Leader | Vũ Nguyễn Nhã Uyên |  | Kế hoạch, họp, làm việc với thư viện, kế hoạch kinh doanh, báo cáo |
 | AI / CV Engineer | Lê Văn Trí |  | YOLO + tracking, đếm người, đo FPS, đánh giá độ chính xác |
-| Backend Developer | Nguyễn Bình Khiêm và Nguyễn Lương Thắng |  | API, CSDL, đăng nhập OTP, logic đặt phòng chuyên đề, tự nhả phòng |
+| Backend Developer | Nguyễn Đình Khiêm và Nguyễn Lương Thắng |  | API, CSDL, đăng nhập OTP, logic đặt phòng chuyên đề, tự nhả phòng |
 | Frontend / UI-UX DeveDevelop | Đỗ Lê Thùy Trâm và Lê Thị Ngọc Thi |  | Web chỗ trống, đặt phòng, dashboard, wireframe |
-| Docker / tích hợp | Nguyễn Bình Khiêm |  | Docker Compose, .env.example, kiểm tra luồng dữ liệu giữa các dịch vụ |
+| Docker / tích hợp | Nguyễn Đình Khiêm |  | Docker Compose, .env.example, kiểm tra luồng dữ liệu giữa các dịch vụ |
 
 ## 10. Yêu cầu và thứ tự ưu tiên (MoSCoW)
 
