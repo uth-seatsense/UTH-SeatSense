@@ -23,7 +23,7 @@ test('original template initializes, disables RTSP, and can select webcam',()=>{
   dom.window.close();
 });
 test('missing camera support is reported and start is re-enabled',async()=>{
-  const {w,dom,button}=setup();button('Start Test').click();
+  const {w,dom,button}=setup();button('USB Webcam').click();button('Start Test').click();
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(w.document.getElementById('lab-status').textContent,/Webcam cần localhost/);
   assert.equal(button('Start Test').disabled,false);
