@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {afterEach, expect, it, vi} from 'vitest'
 const html=readFileSync('public/cv-webcam.html','utf8')
-const js=readFileSync('public/cv-lab.js','utf8')
+const js=readFileSync('public/cv-lab.js','utf8')+'\n;'+readFileSync('public/room-ui.js','utf8')
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();document.body.replaceChildren()})
 function setup(room='B301A-L1'){
   document.body.innerHTML=new DOMParser().parseFromString(html,'text/html').body.innerHTML
@@ -11,6 +11,8 @@ function setup(room='B301A-L1'){
 }
 it.each(['B301A-L1','B301A-L2','CS3-TK1'])('locks both sources to %s',room=>{
   const app=setup(room)
+  expect(document.querySelector('.room-intro [aria-current]').textContent).toBe(room)
+  expect(document.querySelectorAll('.room-intro nav a')).toHaveLength(3)
   for(const source of ['webcam','video']){
     app.selectSource(source)
     expect(app.options().room_id).toBe(room)

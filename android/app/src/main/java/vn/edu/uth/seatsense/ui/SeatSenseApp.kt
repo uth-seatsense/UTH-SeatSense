@@ -124,6 +124,7 @@ import java.net.SocketTimeoutException
 import java.security.GeneralSecurityException
 import java.text.Normalizer
 import java.time.DateTimeException
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
@@ -488,7 +489,7 @@ private fun SeatSenseContent(
         val statusDeferred = async { api.roomOccupancyStatuses(campus) }
         val extrasDeferred = async { refreshPersonalExtras() }
         rooms = roomsDeferred.await()
-        bookings = bookingsDeferred.await()
+        bookings = bookingsDeferred.await().nearestFirst(Instant.now())
         campusSummaries[campus] = summaryDeferred.await()
         campusStatuses[campus] = statusDeferred.await()
         extrasDeferred.await()
@@ -613,9 +614,7 @@ private fun SeatSenseContent(
         val duration = (action.durationMinutes ?: 120).coerceIn(30, 120)
         val endLabel = ChatSheetHelper.shiftEndTime(selectedStart, duration)
         val currentAccount = user
-        val defaultCode = currentAccount?.studentCode?.takeIf { it.isNotBlank() }
-            ?: currentAccount?.email?.substringBefore("@")?.filter(Char::isDigit)
-            ?: ""
+        val defaultCode = StudentId.prefill(currentAccount?.studentCode, currentAccount?.email)
         chatQuickBookError = null
         chatQuickBookDraft = ChatQuickBookDraft(
             roomId = roomId,
@@ -634,6 +633,10 @@ private fun SeatSenseContent(
     fun submitChatQuickBook() {
         val draft = chatQuickBookDraft ?: return
         if (chatQuickBookBusy) return
+        if (!StudentId.valid(draft.studentCode)) {
+            chatQuickBookError = StudentId.error
+            return
+        }
         val parsedDate = runCatching { LocalDate.parse(draft.date) }.getOrNull()
         val parsedStart = runCatching { LocalTime.parse(draft.startTime) }.getOrNull()
         if (parsedDate == null || parsedStart == null) {
@@ -768,7 +771,7 @@ private fun SeatSenseContent(
                         val roomsDeferred = async { api.rooms() }
                         val bookingsDeferred = async { api.bookings() }
                         rooms = roomsDeferred.await()
-                        bookings = bookingsDeferred.await()
+                        bookings = bookingsDeferred.await().nearestFirst(Instant.now())
                     }
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -789,7 +792,7 @@ private fun SeatSenseContent(
                                 refreshPersonalExtras()
                             }
                         }
-                        bookings = bookingsDeferred.await()
+                        bookings = bookingsDeferred.await().nearestFirst(Instant.now())
                         extrasDeferred.await()
                     }
                 } catch (cancel: CancellationException) {
@@ -1018,8 +1021,7 @@ private fun SeatSenseContent(
                     initialSelectedDate = preselectedBookingDate,
                     initialStartTime = preselectedBookingStartTime,
                     initialDurationMinutes = preselectedBookingDurationMinutes,
-                    defaultStudentCode = currentUser.studentCode?.takeIf { it.isNotBlank() }
-                        ?: currentUser.email.substringBefore("@").filter(Char::isDigit),
+                    defaultStudentCode = StudentId.prefill(currentUser.studentCode, currentUser.email),
                     busy = busy,
                     error = error,
                     notice = notice,
@@ -2274,9 +2276,9 @@ private fun ChatQuickBookCard(
             OutlinedTextField(
                 value = draft.studentCode,
                 onValueChange = { next ->
-                    onUpdate(draft.copy(studentCode = next.filter(Char::isDigit).take(20)))
+                    onUpdate(draft.copy(studentCode = StudentId.input(next)))
                 },
-                label = { Text("MSSV đại diện (tuỳ chọn)", fontSize = 11.5.sp) },
+                label = { Text("MSSV đại diện (12 chữ số)", fontSize = 11.5.sp) },
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -2304,7 +2306,7 @@ private fun ChatQuickBookCard(
                 }
                 Button(
                     onClick = onConfirm,
-                    enabled = !busy,
+                    enabled = !busy && StudentId.valid(draft.studentCode),
                     colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1.4f),

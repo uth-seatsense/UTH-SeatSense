@@ -89,6 +89,10 @@ export default function AppSidebar() {
               </NavLink>
             </>
           )}
+          <NavLink to="/download" end>
+            <span className="material-symbols-outlined" aria-hidden="true">smartphone</span>
+            Tải ứng dụng
+          </NavLink>
         </nav>
         <div className="uth-sidebar-bottom">
           <NavLink

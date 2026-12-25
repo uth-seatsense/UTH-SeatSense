@@ -903,7 +903,9 @@ private fun RealtimeSensorBar(
         "disconnected", "offline" -> "CAMERA MẤT KẾT NỐI"
         else -> "CHỜ TÍN HIỆU CẢM BIẾN"
     }
-    val timeText = SeatSenseFormatters.formatLocalTimeWithSeconds(updatedAt)
+    val now by rememberLibraryTime()
+    val timeText = SeatSenseFormatters.formatLocalTimeWithSeconds(now.toString(), libraryZoneId)
+    val lastReading = SeatSenseFormatters.formatLocalTimeWithSeconds(updatedAt, libraryZoneId)
 
     Surface(
         color = SeatSenseColors.BgSoft,
@@ -952,12 +954,14 @@ private fun RealtimeSensorBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = timeText,
-                    color = SeatSenseColors.TextMuted,
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("Giờ VN $timeText", color = SeatSenseColors.TextNavy, fontSize = 12.sp)
+                    Text(
+                        text = if (updatedAt == null) lastReading else "Dữ liệu $lastReading",
+                        color = SeatSenseColors.TextMuted,
+                        fontSize = 10.sp,
+                    )
+                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier

@@ -694,7 +694,7 @@ internal fun ProfileScreen(
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = "Lịch sử hoạt động gần đây",
+                            text = "Lịch đặt phòng",
                             color = SeatSenseColors.TextNavy,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
@@ -910,10 +910,11 @@ internal fun ProfileScreen(
                     OutlinedTextField(
                         value = draftStudentCode,
                         onValueChange = { input ->
-                            draftStudentCode = input.filter(Char::isDigit).take(30)
+                            draftStudentCode = StudentId.input(input)
                             localError = null
                         },
-                        label = { Text("Mã số sinh viên (tuỳ chọn, chỉ số)") },
+                        label = { Text("MSSV (tuỳ chọn, 12 chữ số)") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -932,6 +933,10 @@ internal fun ProfileScreen(
                         val trimmedName = draftName.trim()
                         if (trimmedName.isEmpty()) {
                             localError = "Vui lòng nhập họ và tên."
+                            return@Button
+                        }
+                        if (draftStudentCode.isNotEmpty() && !StudentId.valid(draftStudentCode)) {
+                            localError = StudentId.error
                             return@Button
                         }
                         showEditProfileDialog = false

@@ -9,6 +9,7 @@ vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: vi.fn() }));
 describe("shared sidebar", () => {
   it.each([
     ["/dashboard", "Tổng quan"],
+    ["/download", "Tải ứng dụng"],
     ["/booking", "Đặt phòng học"],
     ["/my-bookings", "Lịch đặt"],
     ["/profile", "Cài đặt tài khoản"],

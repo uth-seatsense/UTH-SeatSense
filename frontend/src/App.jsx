@@ -5,6 +5,7 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
+import DownloadPage from "./pages/DownloadPage.jsx";
 import LoginPage from "./pages/LoginPage.tsx";
 import RoomDetailPage from "./pages/RoomDetailPage.tsx";
 import MyBookingsPage from "./pages/MyBookingsPage.tsx";
@@ -42,7 +43,7 @@ function Application() {
   const { pathname } = useLocation();
   const { user } = useAuth();
   const path = pathname.replace(/\/+$/, "") || "/";
-  const hasSidebar = path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings" || path === "/profile" || path.startsWith("/librarian/") || path === "/admin/rooms";
+  const hasSidebar = path === "/download" || path === "/" || path === "/dashboard" || path === "/booking" || path === "/my-bookings" || path === "/profile" || path.startsWith("/librarian/") || path === "/admin/rooms";
   const isStaff = isStaffRole(user?.role);
 
   return (
@@ -70,6 +71,7 @@ function Application() {
       </nav>
       )}
       <Routes>
+        <Route path="/download" element={<DownloadPage />} />
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/rooms" element={<Navigate to="/booking" replace />} />

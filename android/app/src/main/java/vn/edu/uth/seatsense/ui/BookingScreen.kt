@@ -163,7 +163,8 @@ internal fun BookingScreen(
         topicRooms.firstOrNull { it.id == selectedRoomId }
     }
 
-    val today = remember { LocalDate.now() }
+    val now = rememberLibraryTime().value.atZone(libraryZoneId).toOffsetDateTime()
+    val today = now.toLocalDate()
     val advanceDates = remember(today) { (0L..6L).map { today.plusDays(it) } }
     var selectedDateIndex by remember(advanceDates, initialSelectedDate) {
         val parsedIndex = initialSelectedDate
@@ -209,7 +210,6 @@ internal fun BookingScreen(
         }
     }
 
-    val now = OffsetDateTime.now()
     val presetSlots = remember(
         selectedDate,
         selectedRoomId,
@@ -220,7 +220,7 @@ internal fun BookingScreen(
     ) {
         SeatSenseFormatters.generatePresetSlots(
             date = selectedDate,
-            now = OffsetDateTime.now(),
+            now = now,
             existingBookings = existingBookings,
             roomId = selectedRoomId,
             availabilityWindows = serverAvailableWindows,
@@ -260,7 +260,7 @@ internal fun BookingScreen(
         mutableIntStateOf(minParticipants.coerceAtMost(maxParticipants))
     }
     var studentCode by remember(defaultStudentCode) {
-        mutableStateOf(defaultStudentCode.filter(Char::isDigit))
+        mutableStateOf(StudentId.prefill(defaultStudentCode))
     }
     var selectedPurpose by remember { mutableStateOf("group") }
     var shortSlotConfirmWindow by remember { mutableStateOf<Pair<OffsetDateTime, OffsetDateTime>?>(null) }
@@ -563,15 +563,17 @@ internal fun BookingScreen(
 
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "MSSV người đặt (tuỳ chọn, chỉ nhập chữ số)",
+                            text = "MSSV người đặt (12 chữ số)",
                             color = SeatSenseColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
                         OutlinedTextField(
                             value = studentCode,
-                            onValueChange = { raw -> studentCode = raw.filter(Char::isDigit).take(20) },
-                            placeholder = { Text("VD: 2151050123", fontSize = 12.sp) },
+                            onValueChange = { raw -> studentCode = StudentId.input(raw) },
+                            isError = studentCode.isNotEmpty() && !StudentId.valid(studentCode),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            placeholder = { Text("VD: 068305000001", fontSize = 12.sp) },
                             enabled = !busy,
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
@@ -677,7 +679,7 @@ internal fun BookingScreen(
                             )
                         }
                     },
-                    enabled = !busy && selectedRoom != null && computedWindow != null,
+                    enabled = !busy && selectedRoom != null && computedWindow != null && StudentId.valid(studentCode),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SeatSenseColors.BrandTeal),
                     modifier = Modifier
@@ -718,7 +720,9 @@ internal fun BookingScreen(
                 Button(
                     onClick = {
                         shortSlotConfirmWindow = null
-                        if (room != null) {
+                        if (!pendingWindow.second.isAfter(OffsetDateTime.now().plusMinutes(5))) {
+                            onError("Ca đã đóng nhận đặt. Vui lòng chọn ca khác.")
+                        } else if (room != null && StudentId.valid(studentCode)) {
                             onCreateBooking(
                                 room.id,
                                 pendingWindow.first,

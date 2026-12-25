@@ -41,7 +41,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,7 +66,6 @@ import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -270,25 +268,12 @@ internal fun MyBookingsScreen(
     var cancelTarget by remember { mutableStateOf<Booking?>(null) }
     var earlyReturnTarget by remember { mutableStateOf<Booking?>(null) }
 
-    var nowInstant by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000)
-            nowInstant = Instant.now()
-        }
-    }
+    val nowInstant by rememberLibraryTime()
 
-    val filteredBookings = remember(bookings, selectedFilter) {
+    val filteredBookings = remember(bookings, selectedFilter, nowInstant.epochSecond / 60) {
         val key = selectedFilter.statusKey
-        if (key == null) bookings else bookings.filter { it.status == key }
+        bookings.filter { key == null || it.status == key }.nearestFirst(nowInstant)
     }
-    val activeBookedList = remember(filteredBookings) {
-        filteredBookings.filter { it.status == "booked" }
-    }
-    val nonBookedList = remember(filteredBookings) {
-        filteredBookings.filter { it.status != "booked" }
-    }
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -365,52 +350,50 @@ internal fun MyBookingsScreen(
                 )
             }
         } else {
-            items(activeBookedList, key = { "epass-${it.id}" }) { booking ->
+            items(filteredBookings, key = { it.id }) { booking ->
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    BoardingPassTicketCard(
-                        booking = booking,
-                        user = user,
-                        token = checkInTokens[booking.id],
-                        creatingFallbackCode = booking.id in fallbackCodeBusyIds,
-                        fallbackCodeError = fallbackCodeErrors[booking.id],
-                        nowInstant = nowInstant,
-                        busy = busy,
-                        onGenerateQr = { onGenerateQr(booking.id) },
-                        onCreateFallbackCode = { onCreateFallbackCode(booking.id) },
-                        onCopyFallbackCode = { code ->
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            if (clipboard != null) {
-                                clipboard.setPrimaryClip(ClipData.newPlainText("UTH SeatSense Fallback Code", code))
-                                onFeedbackNotice("Đã sao chép mã dự phòng.")
-                            } else {
-                                onFeedbackError("Không thể sao chép tự động. Hãy đọc mã này cho thủ thư.")
-                            }
-                        },
-                        onSaveQr = { bitmap ->
-                            scope.launch {
-                                val savedPath = saveQrBitmapToDevice(context, bitmap, booking.id)
-                                if (savedPath != null) {
-                                    onFeedbackNotice("Đã lưu ảnh QR vào $savedPath")
+                    if (booking.status == "booked") {
+                        BoardingPassTicketCard(
+                            booking = booking,
+                            user = user,
+                            token = checkInTokens[booking.id],
+                            creatingFallbackCode = booking.id in fallbackCodeBusyIds,
+                            fallbackCodeError = fallbackCodeErrors[booking.id],
+                            nowInstant = nowInstant,
+                            busy = busy,
+                            onGenerateQr = { onGenerateQr(booking.id) },
+                            onCreateFallbackCode = { onCreateFallbackCode(booking.id) },
+                            onCopyFallbackCode = { code ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                if (clipboard != null) {
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("UTH SeatSense Fallback Code", code))
+                                    onFeedbackNotice("Đã sao chép mã dự phòng.")
                                 } else {
-                                    onFeedbackError("Không thể lưu ảnh QR vào bộ nhớ thiết bị.")
+                                    onFeedbackError("Không thể sao chép tự động. Hãy đọc mã này cho thủ thư.")
                                 }
-                            }
-                        },
-                        onScanQr = onScanQr,
-                        onRequestCancel = { cancelTarget = booking },
-                    )
-                }
-            }
-
-            items(nonBookedList, key = { "card-${it.id}" }) { booking ->
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    BookingHistoryCard(
-                        booking = booking,
-                        canCancel = SeatSenseFormatters.canCancelBooking(booking, nowInstant),
-                        busy = busy,
-                        onRequestCancel = { cancelTarget = booking },
-                        onRequestEarlyReturn = { earlyReturnTarget = booking },
-                    )
+                            },
+                            onSaveQr = { bitmap ->
+                                scope.launch {
+                                    val savedPath = saveQrBitmapToDevice(context, bitmap, booking.id)
+                                    if (savedPath != null) {
+                                        onFeedbackNotice("Đã lưu ảnh QR vào $savedPath")
+                                    } else {
+                                        onFeedbackError("Không thể lưu ảnh QR vào bộ nhớ thiết bị.")
+                                    }
+                                }
+                            },
+                            onScanQr = onScanQr,
+                            onRequestCancel = { cancelTarget = booking },
+                        )
+                    } else {
+                        BookingHistoryCard(
+                            booking = booking,
+                            canCancel = SeatSenseFormatters.canCancelBooking(booking, nowInstant),
+                            busy = busy,
+                            onRequestCancel = { cancelTarget = booking },
+                            onRequestEarlyReturn = { earlyReturnTarget = booking },
+                        )
+                    }
                 }
             }
         }

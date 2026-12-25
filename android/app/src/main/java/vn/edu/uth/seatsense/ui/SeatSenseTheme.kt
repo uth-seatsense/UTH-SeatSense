@@ -194,22 +194,22 @@ internal object SeatSenseFormatters {
             .getOrNull()
     }
 
-    fun formatLocalTimeWithSeconds(iso: String?, zoneId: ZoneId = ZoneId.systemDefault()): String {
+    fun formatLocalTimeWithSeconds(iso: String?, zoneId: ZoneId = libraryZoneId): String {
         val instant = parseInstantOrNull(iso) ?: return "Chưa có dữ liệu"
         return instant.atZone(zoneId).format(hmsFormatter)
     }
 
-    fun formatLocalTimeHm(iso: String?, zoneId: ZoneId = ZoneId.systemDefault()): String {
+    fun formatLocalTimeHm(iso: String?, zoneId: ZoneId = libraryZoneId): String {
         val instant = parseInstantOrNull(iso) ?: return "--:--"
         return instant.atZone(zoneId).format(hmFormatter)
     }
 
-    fun formatLocalShortDate(iso: String?, zoneId: ZoneId = ZoneId.systemDefault()): String {
+    fun formatLocalShortDate(iso: String?, zoneId: ZoneId = libraryZoneId): String {
         val instant = parseInstantOrNull(iso) ?: return "--/--"
         return instant.atZone(zoneId).format(dmFormatter)
     }
 
-    fun formatLocalDateTime(iso: String?, zoneId: ZoneId = ZoneId.systemDefault()): String {
+    fun formatLocalDateTime(iso: String?, zoneId: ZoneId = libraryZoneId): String {
         val instant = parseInstantOrNull(iso) ?: return "Chưa có dữ liệu"
         return instant.atZone(zoneId).format(dmyHmFormatter)
     }
@@ -217,7 +217,7 @@ internal object SeatSenseFormatters {
     fun formatTimeRange(
         startsAtIso: String,
         endsAtIso: String,
-        zoneId: ZoneId = ZoneId.systemDefault(),
+        zoneId: ZoneId = libraryZoneId,
     ): String {
         return "${formatLocalTimeHm(startsAtIso, zoneId)} – ${formatLocalTimeHm(endsAtIso, zoneId)}"
     }
@@ -396,7 +396,7 @@ internal object SeatSenseFormatters {
      */
     fun utcQueryDatesForLocalDate(
         localDate: LocalDate,
-        zoneId: ZoneId = ZoneId.systemDefault(),
+        zoneId: ZoneId = libraryZoneId,
         utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
         maxAdvanceDays: Long = 7L,
     ): List<LocalDate> {
@@ -491,7 +491,7 @@ internal object SeatSenseFormatters {
 
     fun checkInWindowRangeForBooking(
         booking: Booking,
-        zoneId: ZoneId = ZoneId.systemDefault(),
+        zoneId: ZoneId = libraryZoneId,
     ): Pair<String, String> {
         val openAt = effectiveCheckInOpenInstant(booking) ?: return "--:--" to "--:--"
         val deadline = effectiveCheckInDeadlineInstant(booking) ?: return "--:--" to "--:--"
@@ -501,7 +501,7 @@ internal object SeatSenseFormatters {
     fun checkInCountdownText(
         booking: Booking,
         nowInstant: Instant,
-        zoneId: ZoneId = ZoneId.systemDefault(),
+        zoneId: ZoneId = libraryZoneId,
     ): Pair<String, Boolean> {
         val openAt = effectiveCheckInOpenInstant(booking) ?: return "Chưa rõ thời gian" to false
         val deadline = effectiveCheckInDeadlineInstant(booking) ?: openAt
@@ -511,7 +511,7 @@ internal object SeatSenseFormatters {
     fun checkInWindowRange(
         startsAtIso: String,
         graceMinutes: Long = 15L,
-        zoneId: ZoneId = ZoneId.systemDefault(),
+        zoneId: ZoneId = libraryZoneId,
     ): Pair<String, String> {
         val start = parseInstantOrNull(startsAtIso) ?: return "--:--" to "--:--"
         val end = start.plusSeconds(graceMinutes * 60L)
@@ -521,7 +521,7 @@ internal object SeatSenseFormatters {
     fun cancelDeadlineHm(
         startsAtIso: String,
         cutoffMinutes: Long = 30L,
-        zoneId: ZoneId = ZoneId.systemDefault(),
+        zoneId: ZoneId = libraryZoneId,
     ): String {
         val start = parseInstantOrNull(startsAtIso) ?: return "--:--"
         return start.minusSeconds(cutoffMinutes * 60L).atZone(zoneId).format(hmFormatter)
@@ -531,7 +531,7 @@ internal object SeatSenseFormatters {
         startsAtIso: String,
         nowInstant: Instant,
         graceMinutes: Long = 15L,
-        zoneId: ZoneId = ZoneId.systemDefault(),
+        zoneId: ZoneId = libraryZoneId,
     ): Pair<String, Boolean> {
         val start = parseInstantOrNull(startsAtIso) ?: return "Chưa rõ thời gian" to false
         val expiry = start.plusSeconds(graceMinutes * 60L)
