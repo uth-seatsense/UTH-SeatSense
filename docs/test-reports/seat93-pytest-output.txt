@@ -1,0 +1,31 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python
+cachedir: .pytest_cache
+rootdir: /app
+plugins: anyio-4.16.0
+collecting ... collected 2 items
+
+tests/integration/test_cv_to_db_flow.py::test_cv_event_idempotency_and_api_key PASSED [ 50%]
+tests/integration/test_cv_to_db_flow.py::test_live_event_is_fresh_and_over_capacity FAILED [100%]
+
+=================================== FAILURES ===================================
+__________________ test_live_event_is_fresh_and_over_capacity __________________
+
+client = <httpx.Client object at 0x72b7a2340920>
+live_room = {'id': 17, 'code': 'SEAT93-92a8cc8337'}
+cv_key = 'seatsense-local-cv-key'
+
+    def test_live_event_is_fresh_and_over_capacity(client, live_room, cv_key):
+        headers = {"X-API-Key": cv_key}
+        session_id = uuid4()
+        for _ in range(13):
+            assert client.post("/cv/events", json=event(live_room["id"], session_id), headers=headers).status_code == 201
+        data = client.get(f"/occupancy/rooms/{live_room['id']}/latest").json()
+        assert data["data_status"] == "fresh"
+>       assert data["estimated_occupancy"] == 13
+E       assert 0 == 13
+
+tests/integration/test_cv_to_db_flow.py:32: AssertionError
+=========================== short test summary info ============================
+FAILED tests/integration/test_cv_to_db_flow.py::test_live_event_is_fresh_and_over_capacity
+========================= 1 failed, 1 passed in 0.60s ==========================
