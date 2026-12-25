@@ -3,7 +3,14 @@
 **Ngày chạy:** 2026-12-25  
 **Phạm vi:** Docker cục bộ + PostgreSQL thật; không push, không cập nhật Jira.
 
-## SEAT-113 — kiểm tra lại TC-20 ngày 25/12/2026
+## [SEAT-116](https://nhauyen70205.atlassian.net/browse/SEAT-116) — đối chiếu TC-20 sau khi merge
+
+Commit `4fe5325` mang mã cũ SEAT-113, đã vào `dev` qua
+[PR #197](https://github.com/uth-seatsense/UTH-SeatSense/pull/197) (`3cbaaf1`).
+Tại `e589e25`, `backend/`, `tests/integration/` và log bên dưới không khác
+`4fe5325`. Đây là kết quả đối chiếu Git, không phải lần chạy test mới.
+
+### SEAT-113 — kiểm tra lại TC-20 ngày 25/12/2026
 
 **PASS – 3/3** trên Docker/PostgreSQL. [Log kiểm tra lại](seat113-pytest-output.txt).
 Phòng `topic_room` không có booking trả 0 đúng quy tắc. Khi chỉ đổi sang
