@@ -22,15 +22,16 @@ def cv_key():
 
 
 @pytest.fixture
-def live_room():
-    """A disposable CS1 topic room on the real PostgreSQL instance."""
+def live_room(request):
+    """Use CV-based counting unless a test explicitly requests a topic room."""
+    room_type = getattr(request, "param", "free_area")
     tag = f"SEAT93-{uuid4().hex[:10]}"
     dsn = os.environ["SEAT93_DATABASE_URL"]
     with psycopg.connect(dsn) as conn:
         with conn.cursor() as cur:
             cur.execute("""INSERT INTO rooms (code,name,room_type,capacity,status,is_active,campus_id)
-                VALUES (%s,%s,'topic_room',12,'active',true,
-                  (SELECT campus_id FROM campuses WHERE code='CS1')) RETURNING id""", (tag, tag))
+                VALUES (%s,%s,%s,12,'active',true,
+                  (SELECT campus_id FROM campuses WHERE code='CS1')) RETURNING id""", (tag, tag, room_type))
             room_id = cur.fetchone()[0]
             # Count events require a baseline.  This is the equivalent of a
             # librarian calibration, seeded directly to keep the HTTP test

@@ -3,7 +3,17 @@
 **Ngày chạy:** 2026-12-25  
 **Phạm vi:** Docker cục bộ + PostgreSQL thật; không push, không cập nhật Jira.
 
-## Môi trường
+## SEAT-113 — kiểm tra lại TC-20 ngày 25/12/2026
+
+**PASS – 3/3** trên Docker/PostgreSQL. [Log kiểm tra lại](seat113-pytest-output.txt).
+Phòng `topic_room` không có booking trả 0 đúng quy tắc. Khi chỉ đổi sang
+`free_area`, backend local dùng nguồn video nên trả `insufficient`.
+Chạy backend riêng với `APP_ENV=test` (nguồn webcam) và `free_area`:
+13 lượt vào cho 12 chỗ trả `fresh`, 13 người, 0 chỗ trống, `over_capacity=true`.
+Gửi lại sự kiện cuối không tăng số đếm. Không sửa logic backend.
+TC-03, TC-07 và phần persistence TC-12 chưa chạy lại.
+
+## Môi trường ban đầu
 
 - PostgreSQL 16.6 Docker (`uth-seatsense-db-1`): healthy.
 - Backend FastAPI chạy container cục bộ `seat93-backend`, kết nối Docker network `uth-seatsense_seatsense_network`.
@@ -21,7 +31,7 @@
 | TC-07 | 5 booking đồng thời | 5 JWT sinh viên khác nhau, POST cùng room/time | 1×201, 4×409 | Compose không có Mailpit/fixture tạo 5 OTP sinh viên; không giả mạo pass | BLOCKED |
 | TC-12 | Docker health + persistence | `docker compose ps`, `/health/db`, restart DB, kiểm tra dữ liệu | Service healthy, dữ liệu tồn tại | DB health PASS; kiểm thử persistence đầy đủ chưa chạy vì build CV kéo Torch/CUDA bị dừng để không tải nhiều GB không cần thiết | PARTIAL |
 
-## Defect cần xử lý trước khi nghiệm thu
+## Hiện tượng ban đầu (đã giải thích ở SEAT-113)
 
 Sau 13 request `POST /cv/events` hợp lệ (mỗi request trả 201), endpoint
 `GET /api/v1/occupancy/rooms/{id}/latest` trả `data_status="fresh"` nhưng
@@ -39,12 +49,21 @@ chặn kết luận TC-03/TC-22.
 - `seat-93/01-api-health.png`: ảnh endpoint `/health/db` xác nhận Backend ↔ PostgreSQL hoạt động.
 - `seat-93/02-seat93-requirements.png`: ảnh Jira SEAT-93 được dùng để đối chiếu phạm vi test (chỉ lưu local, không sửa Jira).
 
-## Lệnh tái hiện
+## Lệnh kiểm tra lại
+
+Chép test mới và chạy API riêng trong terminal thứ nhất (không đổi API chính):
+
+```powershell
+docker cp tests/integration/. seat93-backend:/tmp/seat113
+docker exec -e APP_ENV=test seat93-backend python -m uvicorn main:app --port 8113 --lifespan off
+```
+
+Trong terminal thứ hai, thay các giá trị mẫu bằng thông tin môi trường test:
 
 ```powershell
 docker exec -e SEAT93_DATABASE_URL=postgresql://seatsense:<password>@db:5432/seatsense `
-  -e SEAT93_CV_API_KEY=<key> -e SEAT93_BASE_URL=http://localhost:8000/api/v1 `
-  seat93-backend python -m pytest /app/tests/integration/test_cv_to_db_flow.py -v
+  -e SEAT93_CV_API_KEY=<key> -e SEAT93_BASE_URL=http://localhost:8113/api/v1 `
+  seat93-backend python -m pytest /tmp/seat113/test_cv_to_db_flow.py -v
 ```
 
 Không đưa secret thực tế vào report hay commit.
