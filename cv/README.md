@@ -3,15 +3,15 @@
 ## Mục đích và trách nhiệm
 
 Module CV phụ trách xử lý hình ảnh để đếm số người vào và ra khỏi phòng đọc.
-Module dùng YOLOv8n và ByteTrack để phát hiện, theo dõi chuyển động qua cửa.
+Module local dùng [YOLO26n-P2 FullBody của wesjos](https://huggingface.co/wesjos/YOLO26n-Crowdhuman-FullBody-Detection) và ByteTrack để phát hiện, theo dõi chuyển động qua cửa.
 Số liệu phục vụ cập nhật tình trạng chỗ trống qua Backend và đối chiếu đếm tay.
 Theo Charter 1.2, cảm biến/IoT đã ngoài phạm vi. CV hiện xuất kết quả cục bộ;
 Backend nhận sự kiện CV tại API `/api/v1/cv/events`.
 
 ## Chạy nhanh trên Windows
 
-Nhấp đúp [start-cv.bat](../start-cv.bat) để mở giao diện CV. Nếu thiếu
-`cv/models/best.pt`, file sẽ tự tải mô hình từ Google Drive và kiểm tra SHA-256
+Nhấp đúp [start-cv.bat](../start-cv.bat) để mở giao diện CV. Launcher tải hai model từ Google Drive
+(`cv/models/yolo26n-p2-fullbody.pt` và [`cv/models/head-local.pt`](https://drive.google.com/file/d/1bDTGQj0Wwd0fGynMLDF_aWlZ1VSUWIhR/view)) và kiểm tra SHA-256
 trước khi lưu. Nếu chưa có Python phù hợp, file sẽ tự tải và cài Python 3.13
 bản x64 từ [NuGet](https://www.nuget.org/packages/python) vào thư mục riêng
 trong `%LOCALAPPDATA%\UTH-SeatSense\CVLauncher`. Bước này không cần quyền
@@ -26,7 +26,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Tải [trọng số mô hình](https://drive.google.com/drive/folders/1q9-reDJxYw5hAdOfVUG4kNONaYuXL7j0?usp=sharing) và lưu thành `models/best.pt` trong thư mục `cv`.
+Tải [trọng số mô hình](https://huggingface.co/wesjos/YOLO26n-Crowdhuman-FullBody-Detection/resolve/03b5e8f854b70f47cb920fc871ead33b6ff5d5df/best.pt) và lưu thành `models/yolo26n-p2-fullbody.pt` trong thư mục `cv`.
 
 **Video mẫu.** Đặt video được phép sử dụng vào `cv/videos/sample.mp4`, rồi chạy từ `cv`:
 
@@ -172,7 +172,7 @@ curl.exe -X POST http://127.0.0.1:8000/api/v1/cv/events `
 
 Xem [hướng dẫn chạy Backend trong Docker](../backend/README.md). Nếu payload Backend thay đổi, cập nhật thêm [hợp đồng dữ liệu CV](../docs/architecture/cv-data-contract.md).
 
-**Lỗi thường gặp.** Kiểm tra `models/best.pt` và thư mục chạy nếu thiếu mô hình. Nếu camera không mở được, kiểm tra quyền trong trình duyệt và đóng ứng dụng đang dùng camera. Nếu cổng `8001` đang bận, đổi thành `8002` trong lệnh và mở <http://127.0.0.1:8002>. Nếu xử lý video chậm, thử `--image-size 416`.
+**Lỗi thường gặp.** Kiểm tra `models/yolo26n-p2-fullbody.pt` và thư mục chạy nếu thiếu mô hình. Nếu camera không mở được, kiểm tra quyền trong trình duyệt và đóng ứng dụng đang dùng camera. Nếu cổng `8001` đang bận, đổi thành `8002` trong lệnh và mở <http://127.0.0.1:8002>. Nếu xử lý video chậm, thử `--image-size 416`.
 
 **Quyền riêng tư.** Chỉ dùng video được phép. Giữ video thử, tệp gỡ lỗi và thông tin truy cập camera trên máy. Xóa dữ liệu thử khi dùng xong.
 
@@ -189,7 +189,7 @@ Quyết định dùng đường ảo được ghi trong mục **SEAT-33** của
 ```mermaid
 flowchart LR
     A[Video hoặc webcam] --> B[Chuẩn bị ảnh cho YOLO]
-    B --> C[YOLOv8n phát hiện người]
+    B --> C[YOLO26n-P2 FullBody phát hiện người]
     C --> D[ByteTrack gán track ID]
     D --> E[Kiểm tra cắt đường ảo]
     E --> F[Sự kiện IN/OUT và counters trong phiên]
@@ -201,7 +201,7 @@ flowchart LR
    gửi từng JPEG tới dịch vụ CV local. RTSP chưa được hỗ trợ. Camera trực tiếp
    dùng CV trên host ngoài Docker theo yêu cầu SEAT-31; video mẫu có thể chạy trong
    container theo cấu hình triển khai, không suy ra container có webcam.
-2. YOLOv8n chỉ phát hiện lớp `person`, chuẩn bị đầu vào theo `image_size`.
+2. YOLO26n-P2 FullBody chỉ phát hiện lớp `person`, chuẩn bị đầu vào theo `image_size`.
    Mục tiêu của Jira/Charter là khoảng **416 px, 3–5 frame/giây** để giảm tải;
    CLI hiện mặc định **640** và có thể truyền `--image-size 416`. API/UI hiện
    khởi tạo detector ở mặc định 640, chưa có tùy chọn đổi kích thước ảnh.
@@ -310,7 +310,7 @@ trên UI. Nguồn: [CLI](run_video.py), [detector](app/detection/detector.py),
 | FPS nguồn / `--fallback-fps` | Metadata video; không có fallback mặc định                         | Tính `timestamp_ms` cho video FPS cố định, không phải tham số lấy mẫu. Mục tiêu 3–5 FPS chưa có bộ lấy mẫu tương ứng trong CLI. |
 | `--initial-occupancy`         | `null`                                                                | Số nguyên không âm, chỉ dùng cùng line khi biết số người ban đầu.                                                                        |
 | `--camera-id`, `--room-id`  | `camera-01`, `null`                                                 | Nhãn nguồn/phòng trong kết quả; không phải cách chọn thiết bị camera.                                                                      |
-| `--model`, `--device`       | `CV_MODEL_PATH` hoặc `models/best.pt`; `CV_DEVICE` hoặc `cpu` | Model phải có lớp person; không tự tải khi thiếu file.                                                                                         |
+| `--model`, `--device`       | `CV_MODEL_PATH` hoặc `models/yolo26n-p2-fullbody.pt`; `CV_DEVICE` hoặc `cpu` | Model phải có lớp person; không tự tải khi thiếu file.                                                                                         |
 
 Ví dụ đường dọc, IN từ trái sang phải, đầu phiên xác nhận trống, ảnh 416:
 
@@ -356,7 +356,7 @@ cv/
 
 ### Giai đoạn 1 của SEAT-17
 
-Đã có pipeline offline YOLOv8n + ByteTrack, đếm người đang thấy theo từng
+Đã có pipeline offline YOLO26n-P2 FullBody + ByteTrack, đếm người đang thấy theo từng
 frame, xuất JSONL/CSV và video có bbox/ID tùy chọn. Giai đoạn 2 bổ sung
 IN/OUT qua đường kẻ và hợp đồng dữ liệu CV; chưa có giao diện, truyền HTTP
 đến Backend hoặc PostgreSQL. Giai đoạn 3 bổ sung giao diện kiểm thử cục bộ.
@@ -370,11 +370,11 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Tải file `best.pt` từ [thư mục model trên Google Drive](https://drive.google.com/drive/folders/1q9-reDJxYw5hAdOfVUG4kNONaYuXL7j0?usp=sharing).
-Đặt file vào `cv/models/best.pt` tính từ thư mục gốc repo. Model được lưu
+Tải [trọng số FullBody](https://huggingface.co/wesjos/YOLO26n-Crowdhuman-FullBody-Detection/resolve/03b5e8f854b70f47cb920fc871ead33b6ff5d5df/best.pt).
+Đặt file vào `cv/models/yolo26n-p2-fullbody.pt` tính từ thư mục gốc repo. Model được lưu
 trên Drive, không commit lên Git.
 
-Khi chạy từ thư mục `cv/`, đường dẫn model là `models/best.pt`.
+Khi chạy từ thư mục `cv/`, đường dẫn model là `models/yolo26n-p2-fullbody.pt`.
 Đặt video được phép sử dụng vào
 `videos/sample.mp4`. Model phải có lớp `person`; hỗ trợ cả checkpoint
 person-only và checkpoint COCO. Không tự tải model khi thiếu file.
@@ -383,7 +383,7 @@ person-only và checkpoint COCO. Không tự tải model khi thiếu file.
 .\.venv\Scripts\python.exe run_video.py --video videos/sample.mp4 --annotate
 ```
 
-Tham số: `--model` (mặc định `CV_MODEL_PATH` hoặc `models/best.pt`),
+Tham số: `--model` (mặc định `CV_MODEL_PATH` hoặc `models/yolo26n-p2-fullbody.pt`),
 `--device` (mặc định `CV_DEVICE` hoặc `cpu`), `--confidence` (0.1–1, mặc định
 0.32), `--image-size` (mặc định 640), `--output` (mặc định `outputs`),
 `--fallback-fps` (dùng khi metadata FPS thiếu), `--annotate` (ghi MP4).
@@ -420,7 +420,7 @@ chỉ chứa một phần video; không sử dụng như kết quả hoàn tất
 Để chạy cả kiểm thử inference thật, đặt hai biến trước khi chạy lệnh trên:
 
 ```powershell
-$env:CV_TEST_MODEL = (Resolve-Path models/best.pt).Path
+$env:CV_TEST_MODEL = (Resolve-Path models/yolo26n-p2-fullbody.pt).Path
 $env:CV_TEST_VIDEO = (Resolve-Path videos/sample.mp4).Path
 ```
 
@@ -461,7 +461,7 @@ CSV để trống ô có giá trị null. `results.jsonl` là bản debug có th
 Đây là thay đổi cột CSV so với giai đoạn 1.
 
 Xem [hợp đồng dữ liệu](../docs/architecture/cv-data-contract.md), JSON Schema
-và ví dụ đi kèm. Tải model theo link Google Drive ở phần chuẩn bị phía trên.
+và ví dụ đi kèm. Tải model theo link Hugging Face ở phần chuẩn bị phía trên.
 
 Chạy toàn bộ kiểm thử với hai biến model/video đã cấu hình:
 
@@ -502,7 +502,7 @@ RTSP chưa hỗ trợ và được vô hiệu hóa. FPS là nghịch đảo th�
   API cũng có thể sử dụng qua `/docs`; CLI giai đoạn 1–2 không đổi.
 
 Có thể cấu hình `CV_MODEL_PATH`, `CV_DEVICE`, `CV_OUTPUT_DIR` qua biến môi
-trường trước khi khởi động. Mặc định dùng `models/best.pt`, CPU và outputs
+trường trước khi khởi động. Mặc định dùng `models/yolo26n-p2-fullbody.pt`, CPU và outputs
 trong module CV. Không ghi đường dẫn máy cá nhân vào tài liệu chia sẻ.
 
 Video được tải tới dịch vụ CV và xóa bản đầu vào sau xử lý/dừng/lỗi.
@@ -543,3 +543,50 @@ docker compose up --build -d cv
   và xóa sau khi sử dụng xong.
 - Không đưa ảnh người dùng, mật khẩu hay thông tin đăng nhập camera vào mã
   nguồn, log hoặc tài liệu chia sẻ.
+
+### D05 FullBody + Head (local video experiment)
+
+CV Lab automatically combines both local models for video and webcam when available.
+The Windows launcher selects CUDA if installed PyTorch supports it, unless CV_DEVICE is set.
+Real-time previews may skip inference on intermediate frames. Exports contain one
+record per analyzed frame. See frames_analyzed and frames_skipped in summary.json.
+For D01 select the floor preset to use the custom line and the 85% tracking point.
+
+Fusion needs the local
+single-class head checkpoint at `models/head-local.pt` (or `CV_HEAD_MODEL_PATH`)
+and a local FullBody model. Leave `YOLO_API_URL` unset. Calibration assumes the
+uncropped D05 view, including its wall poster, back rows and lower left edge.
+
+ByteTrack and the crossing line only receive full-frame body detections.
+Every third frame, Head processes the full scene and two overlapping crops.
+FullBody checks a separate lower-left crop for a clipped torso. Supplemental
+detections require support in the latest and at least one of two prior samples.
+The latest sample is reused between refreshes. One-to-one head/body matching
+prevents adding a head already matched to a body. Pink boxes show extra heads,
+orange boxes show extra edge bodies, and cyan dots show matched heads.
+
+Visible People shows the median over up to five frames. The frame comparison,
+CSV, backend count and debug people_count use the unsmoothed fused count.
+The debug fusion object includes sample_frame, heads, body_count and stable_count.
+Counts may lag or miss short appearances. Use the frame count for manual checks.
+
+### Optional HeadHunter-T CPU comparison
+
+This offline experiment reuses saved D05 fusion records. It never writes live
+counts. From cv, use the existing virtual environment. In outputs/ab place
+[HeadHunter](https://github.com/Sentient07/HeadHunter) as HeadHunter and
+[HeadHunter-T](https://github.com/Sentient07/HeadHunter--T) as HHT at the Git
+revisions listed in tools/prepare_hht.py. Save the [authors' checkpoint](https://github.com/Sentient07/HeadHunter--T/issues/1#issuecomment-871730876)
+as outputs/ab/hh.download. The hash in the runner identifies the tested file.
+
+1. Install SciPy with python -m pip install --no-deps --target outputs/ab/deps scipy==1.18.1
+2. Run python tools/prepare_hht.py to prepare CPU modules without changing upstream sources.
+3. Set CASES in tools/hht_d05.py to each 1280x720 clip, starting frame and matching
+   local CV Lab job prefix. Run python tools/hht_d05.py to process five consecutive
+   frames per case and python tools/compare_hht.py to audit the merge.
+
+The adapter uses the first four Combined anchor sizes for four FPN outputs,
+the 0.6 tracker detection threshold, cached features for regression and a fixed
+camera. Results are for this CPU port only. In outputs/ab/*-merged.jpg, green
+denotes the existing pipeline, orange denotes rejected HHT tracks and magenta
+denotes additional candidates. Inspect *-merged.json for per-frame decisions.

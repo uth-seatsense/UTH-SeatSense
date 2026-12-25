@@ -1260,7 +1260,7 @@ class ApiClientTest {
                 """.trimIndent().toByteArray(Charsets.UTF_8),
             )
         }
-        server.route("/api/v1/rooms/1/occupancy-history") { req ->
+        server.route("/api/v1/rooms/1/occupancy/history") { req ->
             assertTrue(req.query.contains("interval=15"))
             TestHttpResponse(
                 200,

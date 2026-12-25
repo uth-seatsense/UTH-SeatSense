@@ -1,4 +1,5 @@
 import json
+from app.counting.d01 import FLOOR
 import os
 from hmac import compare_digest
 from pathlib import Path
@@ -32,12 +33,20 @@ class Options(BaseModel):
     initial_occupancy: int | None = Field(default=None, ge=0)
 
 
+class VideoOptions(Options):
+    d01_floor: bool = False
+    d05: bool = False
+    fusion: bool = False
+
+
 @router.get("/api/config")
 def configuration(request: Request):
     jobs = request.app.state.jobs
     backend_url = os.environ.get("BACKEND_URL", "").strip()
     api_key = os.environ.get("CV_API_KEY", "").strip()
     config = {
+        "d01_floor": FLOOR,
+        "fusion_available": jobs.fusion_available,
         "model_available": jobs.model.is_file(),
         "device": jobs.device,
         "max_upload_mb": 200,
@@ -67,9 +76,13 @@ async def start_job(request: Request, file: UploadFile = File(...), options: str
     source = None
     try:
         try:
-            settings = Options.model_validate_json(options)
-            values = settings.model_dump(exclude={"line", "in_direction"})
-            values["line_config"] = LineConfig(tuple(settings.line[:2]), tuple(settings.line[2:]), settings.in_direction) if settings.line else None
+            settings = VideoOptions.model_validate_json(options)
+            settings.fusion = manager.fusion_available
+            values = settings.model_dump(exclude={"line", "in_direction","d01_floor"})
+            values["line_config"] = LineConfig(tuple(settings.line[:2]), tuple(settings.line[2:]), settings.in_direction,
+                                               deadband=0.0015 if settings.d05 else 0.025) if settings.line else None
+            if settings.d01_floor and settings.line:
+                values["line_config"] = LineConfig(FLOOR[0], FLOOR[-1],settings.in_direction,deadband=0.008,cooldown_ms=1200,path=FLOOR)
             if settings.initial_occupancy is not None and not settings.line:
                 raise ValueError("So nguoi ban dau can bat duong dem")
         except ValueError:
@@ -104,6 +117,21 @@ async def start_job(request: Request, file: UploadFile = File(...), options: str
             with manager.lock:
                 job.update(status="failed", error="Tai video that bai")
             manager.slot.release()
+
+
+@router.get("/api/jobs/{identity}/playback")
+def playback(identity: str, request: Request, after: int = -1, analyzed: int = -1):
+    import base64
+    manager = request.app.state.jobs
+    with manager.lock:
+        job = manager.jobs.get(identity)
+        if not job:
+            raise HTTPException(404, "Unknown job")
+        state = {k:job[k] for k in ("status","summary","error","events","frames_processed")}
+        state["records"] = [r for r in job["records"] if r["frame_index"] > analyzed]
+        images = [item for item in job["images"] if item[0] > after]
+    state["images"] = [[i,t,base64.b64encode(b).decode("ascii")] for i,t,b in images]
+    return state
 
 
 @router.get("/api/jobs/{identity}")
