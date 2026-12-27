@@ -1,0 +1,12 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/seat113
+plugins: anyio-4.16.0
+collecting ... collected 3 items
+
+../tmp/seat113/test_cv_to_db_flow.py::test_cv_event_idempotency_and_api_key PASSED [ 33%]
+../tmp/seat113/test_cv_to_db_flow.py::test_live_event_is_fresh_and_over_capacity PASSED [ 66%]
+../tmp/seat113/test_cv_to_db_flow.py::test_topic_room_without_booking_ignores_cv_count[topic_room] PASSED [100%]
+
+============================== 3 passed in 1.24s ===============================
