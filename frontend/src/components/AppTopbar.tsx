@@ -21,7 +21,7 @@ export default function AppTopbar() {
   useEffect(() => {
     if (!user) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     async function load() {
       try {
         const result = await getNotifications({
@@ -38,14 +38,24 @@ export default function AppTopbar() {
             error instanceof Error ? error.message : "Không thể tải thông báo.",
           );
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(load, 30000);
+        if (!controller.signal.aborted) timer = setTimeout(load, 5000);
       }
     }
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== "hidden") {
+        if (timer !== undefined) clearTimeout(timer);
+        void load();
+      }
+    };
     setNotices(null);
     load();
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       controller.abort();
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [user]);
 
