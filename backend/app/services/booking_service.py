@@ -64,6 +64,10 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+def _booking_local_date(booking: Booking) -> str:
+    return _utc(booking.start_time).astimezone(LIBRARY_TZ).strftime("%d/%m/%Y")
+
+
 def staff_cancellation_reasons(
     db: Session, booking_ids: list[int]
 ) -> dict[int, str]:
@@ -123,9 +127,12 @@ def mark_booking_no_show(
     booking.updated_at = now
     db.add(AuditLog(actor_id=None, action="no_show", entity_type="booking", entity_id=booking.booking_id,
         changes={"status": {"old": "booked", "new": "no_show"}}, created_at=now))
+    booking_date = _booking_local_date(booking)
     add_booking_notification(db, booking, notification_type="no_show",
-        title="Lượt đặt đã hết hạn",
-        message="Bạn chưa check-in đúng hạn; phòng đã được trả để người khác đặt.",
+        title="Lượt đặt chuyển thành vắng mặt",
+        message=(f"Bạn đã quá hạn check-in. Lượt đặt ngày {booking_date} chuyển thành vắng mặt "
+                 f"và phòng đã được giải phóng. Lượt đặt này vẫn tính vào quota trong ngày, "
+                 f"nên bạn không thể đặt lượt khác cho ngày {booking_date}."),
         created_at=now, notify_staff=True,
         staff_title=f"No-show · Booking #{booking.booking_id}",
         staff_message="Quá hạn check-in; phòng đã được giải phóng.")
@@ -420,8 +427,11 @@ class BookingService:
                 detail=normalized_reason,
             )
         )
+        booking_date = _booking_local_date(booking)
         add_booking_notification(db, booking, notification_type="staff_cancel",
-            title="Lượt đặt đã bị hủy", message=f"Thủ thư đã hủy lượt đặt. Lý do: {normalized_reason}",
+            title="Thủ thư đã hủy lịch đặt của bạn",
+            message=(f"Thủ thư đã hủy lịch đặt ngày {booking_date}. Lý do: {normalized_reason}. "
+                     f"Lượt đặt ngày {booking_date} đã được hoàn trả; bạn có thể đặt lượt khác trong ngày này."),
             created_at=current_time, notify_staff=True,
             staff_title=f"Đã hủy · Booking #{booking.booking_id}",
             staff_message=f"Lý do: {normalized_reason}")
@@ -604,8 +614,20 @@ class BookingService:
         booking.updated_at = current_time
         db.add(AuditLog(actor_id=user_id, action="cancel_booking", entity_type="booking", entity_id=booking_id,
             changes={"status": {"old": "checked_in" if early_checked_in else "booked", "new": "cancelled"}}, created_at=current_time))
-        db.add(Notification(user_id=user_id, booking_id=booking_id, notification_type="booking_cancelled",
-            title="Lượt đặt đã được hủy", message="Phòng đã được giải phóng cho người khác đặt.", created_at=current_time))
+        booking_date = _booking_local_date(booking)
+        add_booking_notification(
+            db,
+            booking,
+            notification_type="booking_cancelled",
+            title="Bạn đã hủy lượt đặt phòng thành công",
+            message=(f"Lượt đặt ngày {booking_date} đã được hủy và phòng đã được giải phóng. "
+                     f"Quota đặt phòng ngày {booking_date} đã được hoàn trả; bạn có thể đặt lượt khác trong ngày này."),
+            created_at=current_time,
+            notify_staff=True,
+            staff_title=f"Sinh viên đã hủy · Booking #{booking.booking_id}",
+            staff_message=(f"Sinh viên đã chủ động hủy lượt đặt ngày {booking_date}; "
+                           f"quota trong ngày đã được hoàn trả."),
+        )
         db.commit()
 
     def complete_by_student(self, db: Session, *, user_id: int, booking_id: int,
