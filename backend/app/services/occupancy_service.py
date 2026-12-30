@@ -272,10 +272,10 @@ class OccupancyService:
                 latest_device_status.label("device_status"),
             )
             .outerjoin(Campus, Campus.campus_id == Room.campus_id)
+            # Operator sessions provide a valid baseline in both CV source modes.
             .outerjoin(
                 CountingSession,
                 and_(
-                    source == "webcam",
                     CountingSession.room_id == Room.id,
                     CountingSession.ended_at.is_(None),
                 ),
@@ -487,13 +487,17 @@ class OccupancyService:
                     observed_at = cv_observed_at
                     updated_at = max(observed_at, _as_utc(row.last_cv_seen_at)) if row.last_cv_seen_at else observed_at
                 else:
-                    total = (row.initial_count or 0) + (row.net_count or 0)
+                    initial_count = row.initial_count if row.initial_count is not None else 0
+                    net_count = row.net_count if row.net_count is not None else 0
+                    total = initial_count + net_count
                     current_count = max(0, total)
                     underflow = total < 0
-                    if row.started_at is not None:
+                    if row.started_at is not None and row.initial_count is not None:
+                        session_started_at = _as_utc(row.started_at)
                         observed_at = max(
-                            _as_utc(row.last_event_at or row.started_at),
-                            _as_utc(row.calibrated_at or row.started_at),
+                            session_started_at,
+                            _as_utc(row.last_event_at) if row.last_event_at is not None else session_started_at,
+                            _as_utc(row.calibrated_at) if row.calibrated_at is not None else session_started_at,
                         )
                         updated_at = observed_at
                 available_seats = max(0, row.capacity - current_count)
