@@ -18,11 +18,11 @@ from app.models.user import User
 router = APIRouter()
 LIBRARY_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 STUDENT_NOTICE_TYPES = (
-    "booking_created", "no_show", "checkin_reminder", "early_release",
+    "booking_created", "booking_cancelled", "checked_in", "no_show", "checkin_reminder", "early_release",
     "staff_early_release", "auto_complete", "staff_cancel",
 )
 STAFF_NOTICE_TYPES = (
-    "no_show", "checkin_reminder", "early_release", "staff_early_release",
+    "booking_cancelled", "checked_in", "no_show", "checkin_reminder", "early_release", "staff_early_release",
     "auto_complete", "staff_cancel",
 )
 

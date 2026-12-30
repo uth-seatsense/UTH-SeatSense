@@ -241,7 +241,7 @@ export default function MyBookingsPage() {
         if (mock) mockBookings.current = updated;
         return updated;
       });
-      setNotice("Đã hủy lượt đặt. Phòng đã được giải phóng.");
+      setNotice("Đã hủy lượt đặt thành công; quota đặt phòng trong ngày đã được hoàn trả.");
       setConfirming(false);
     } catch (err) {
       setError(

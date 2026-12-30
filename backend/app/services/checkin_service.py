@@ -13,8 +13,8 @@ from app.models.booking import Booking
 from app.models.check_in import CheckIn
 from app.models.checkin_token import CheckInToken
 from app.models.room import Room
-from app.models.notification import Notification
 from app.services.booking_service import BookingError, _checkin_deadline, _utc, mark_booking_no_show
+from app.services.notification_service import add_booking_notification
 
 FALLBACK_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 FALLBACK_CODE_LENGTH = 5
@@ -412,7 +412,16 @@ class CheckInService:
         else:
             db.add(AuditLog(actor_id=user_id, action="checkin", entity_type="booking", entity_id=booking_id,
                             changes={"status": {"old": previous_status, "new": "checked_in"}}, created_at=current_time))
-        db.add(Notification(user_id=booking.user_id, booking_id=booking_id, notification_type="checked_in",
-            title="Check-in thành công", message="Lượt sử dụng phòng của bạn đã bắt đầu.", created_at=current_time))
+        add_booking_notification(
+            db,
+            booking,
+            notification_type="checked_in",
+            title="Check-in thành công",
+            message="Bạn đã check-in thành công; lượt sử dụng phòng đã bắt đầu.",
+            created_at=current_time,
+            notify_staff=True,
+            staff_title=f"Sinh viên đã có mặt · Booking #{booking.booking_id}",
+            staff_message="Sinh viên đã check-in thành công và bắt đầu sử dụng phòng.",
+        )
         db.commit()
         return current_time
