@@ -112,7 +112,7 @@ def faq(config: Settings) -> str:
     return (
         "Quy định đặt phòng: sáu ca mỗi ngày lúc 07:30, 09:30, 11:30, 13:30, 15:30 và 17:30; "
         "mỗi ca 2 giờ, đóng cửa 19:30; đặt trước tối đa 7 ngày và mỗi sinh viên một lượt/ngày. "
-        "Lượt đặt trước giờ ca check-in từ 15 phút trước đến đúng giờ ca. Lượt nhận thêm khi phòng sáng "
+        "Lượt đặt trước check-in từ giờ bắt đầu ca đến 15 phút sau. Lượt nhận thêm khi phòng sáng "
         "check-in trong 15 phút từ lúc đặt, tối đa đến hết ca. Quá hạn tự chuyển no-show và phòng sáng ngay. "
         "Trong năm phút cuối ca không nhận đặt; trả phòng sớm bằng xác nhận của sinh viên. "
         "Nếu không quét được QR, mở lịch đặt để xem mã dự phòng và nhờ thủ thư hỗ trợ; "

@@ -107,6 +107,7 @@ describe("staff pages", () => {
       actor_name: "Librarian Test", entity_type: "booking", entity_id: 1,
       changes: {
         status: { old: "booked", new: "checked_in" },
+        notification_type: "booking_created",
       },
       created_at: "2026-12-02T04:00:00Z",
     }, {
@@ -120,23 +121,50 @@ describe("staff pages", () => {
     }], total: 22 });
     render(<AuditLogsPanel />);
     await screen.findByText("Check-in thủ công");
-    await screen.findByText("Nhân viên hủy lượt đặt");
+    await screen.findByText("Thủ thư hủy lượt đặt");
     expect(screen.getAllByText("Librarian Test")).toHaveLength(2);
-    fireEvent.click(screen.getAllByText("Xem thay đổi")[0]);
+    fireEvent.click(screen.getAllByText(/2 thay đổi/)[0]);
     expect(screen.getByText("Trạng thái: Đã đặt → Đã check-in")).toBeTruthy();
-    fireEvent.click(screen.getAllByText("Xem thay đổi")[1]);
+    expect(screen.getByText("Loại thông báo: Đã đặt phòng")).toBeTruthy();
+    fireEvent.click(screen.getAllByText(/2 thay đổi/)[1]);
     expect(screen.getByText("Trạng thái: Đã đặt → Đã hủy")).toBeTruthy();
     expect(screen.getByText("Lý do: Không tốt")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sau" }));
     await waitFor(() => expect(getAuditLogs).toHaveBeenLastCalledWith(
       expect.objectContaining({ offset: 10 }),
     ));
-    await screen.findByText("Trang 2 / 3");
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Lọc theo ID phòng" }), {
+    await screen.findByText(/Trang 2\/3/);
+    fireEvent.change(screen.getByRole("combobox", { name: "Lọc nhật ký theo phòng" }), {
       target: { value: "1" },
     });
     await waitFor(() => expect(getAuditLogs).toHaveBeenLastCalledWith(
       expect.objectContaining({ roomId: "1", offset: 0 }),
+    ));
+  });
+
+  it("filters audit logs by campus, room and booking id, and toggles booking order", async () => {
+    vi.mocked(getRooms).mockResolvedValue([
+      room,
+      { ...room, id: 2, code: "PCD3", name: "Phòng chuyên đề 3", campus_code: "CS3" },
+    ]);
+    render(<AuditLogsPanel />);
+    const campusSelect = await screen.findByRole("combobox", { name: "Lọc nhật ký theo cơ sở và phòng" });
+    fireEvent.change(campusSelect, { target: { value: "CS1" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Lọc nhật ký theo phòng" }), { target: { value: "1" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Lọc theo hoạt động" }), { target: { value: "create_booking" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Lọc theo đối tượng" }), { target: { value: "booking" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Lọc theo mã lượt đặt" }), { target: { value: "#33" } });
+    await waitFor(() => expect(getAuditLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ campusCode: "CS1", roomId: "1", action: "create_booking", entityType: "booking", bookingId: 33, bookingOrder: "" }),
+    ));
+    expect(screen.getByText("Có thể nhập kèm dấu #")).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Trường sắp xếp nhật ký" }), { target: { value: "booking_id" } });
+    await waitFor(() => expect(getAuditLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ campusCode: "CS1", roomId: "1", action: "create_booking", entityType: "booking", bookingId: 33, bookingOrder: "desc" }),
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Sắp xếp mã lượt đặt tăng dần" }));
+    await waitFor(() => expect(getAuditLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ campusCode: "CS1", roomId: "1", action: "create_booking", entityType: "booking", bookingId: 33, bookingOrder: "asc" }),
     ));
   });
 });

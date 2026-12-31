@@ -32,11 +32,11 @@ describe("staff API connections", () => {
     vi.stubGlobal("fetch", fetchMock);
     await getAdminBookings({ campusCode: "CS1", roomId: 3, date: "2026-12-03", status: "booked", offset: 20 });
     await cancelAdminBooking(42, "Room maintenance");
-    await getAuditLogs({ roomId: 3, offset: 20 });
+    await getAuditLogs({ campusCode: "CS1", roomId: 3, action: "create_booking", entityType: "booking", bookingId: 33, bookingOrder: "asc", offset: 20 });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "/api/v1/admin/bookings?limit=20&offset=20&campus_code=CS1&room_id=3&date=2026-12-03&status=booked",
       "/api/v1/admin/bookings/42/cancel",
-      "/api/v1/admin/audit-logs?limit=20&offset=20&room_id=3",
+      "/api/v1/admin/audit-logs?limit=20&offset=20&campus_code=CS1&room_id=3&action=create_booking&entity_type=booking&booking_id=33&booking_order=asc",
     ]);
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ reason: "Room maintenance" });
   });

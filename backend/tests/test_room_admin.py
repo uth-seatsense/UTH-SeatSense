@@ -434,7 +434,12 @@ def test_audit_pagination_filter_and_stable_order(api):
             participant_count=7, start_time=now,
             end_time=now + timedelta(hours=1), created_at=now, updated_at=now,
         ))
-        for entity_type, entity_id in [("room", 1), ("room", 2), ("booking", 1), ("room", 1)]:
+        db.add(Booking(
+            booking_id=2, room_id=2, user_id=3, status="cancelled",
+            participant_count=7, start_time=now,
+            end_time=now + timedelta(hours=1), created_at=now, updated_at=now,
+        ))
+        for entity_type, entity_id in [("room", 1), ("room", 2), ("booking", 1), ("room", 1), ("booking", 2)]:
             db.add(AuditLog(
                 actor_id=1, entity_type=entity_type, entity_id=entity_id,
                 action="update_room" if entity_type == "room" else "create_booking",
@@ -442,20 +447,36 @@ def test_audit_pagination_filter_and_stable_order(api):
             ))
     result = client.get(AUDIT, headers=headers(), params={"limit": 2, "offset": 1})
     assert result.status_code == 200, result.text
-    assert result.json()["total"] == 4
-    assert [log["log_id"] for log in result.json()["items"]] == [3, 2]
+    assert result.json()["total"] == 5
+    assert [log["log_id"] for log in result.json()["items"]] == [3, 4]
     filtered = client.get(
-        AUDIT, headers=headers(), params={"room_id": 1, "limit": 1, "offset": 1}
+        AUDIT, headers=headers(), params={"room_id": 1, "limit": 1, "offset": 0}
     ).json()
     assert filtered["total"] == 3 and filtered["items"][0]["log_id"] == 3
     assert filtered["items"][0]["entity_type"] == "booking"
-    assert filtered["limit"] == 1 and filtered["offset"] == 1
+    assert filtered["limit"] == 1 and filtered["offset"] == 0
+    by_booking = client.get(
+        AUDIT, headers=headers(), params={"booking_id": 1}
+    ).json()
+    assert by_booking["total"] == 1 and by_booking["items"][0]["log_id"] == 3
+    by_entity = client.get(
+        AUDIT, headers=headers(), params={"entity_type": "booking"}
+    ).json()
+    assert by_entity["total"] == 2
+    by_campus = client.get(
+        AUDIT, headers=headers(), params={"campus_code": "CS1"}
+    ).json()
+    assert by_campus["total"] == 3
+    asc = client.get(AUDIT, headers=headers(), params={"booking_order": "asc"}).json()
+    assert [log["log_id"] for log in asc["items"][:2]] == [3, 5]
     assert client.get(AUDIT, headers=headers(), params={"room_id": 999}).json()["total"] == 0
     assert client.get(AUDIT, headers=headers(), params={"offset": 100}).json()["items"] == []
 
 
 @pytest.mark.parametrize("params", [
     {"limit": 0}, {"limit": 101}, {"offset": -1}, {"room_id": 0}, {"room_id": "bad"},
+    {"campus_code": "CS2"}, {"entity_type": "session"}, {"booking_id": 0},
+    {"booking_order": "sideways"},
 ])
 def test_invalid_audit_query(api, params):
     response = api[0].get(AUDIT, headers=headers(), params=params)

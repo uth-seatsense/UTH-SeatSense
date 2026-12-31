@@ -34,7 +34,7 @@ const DEMO_ROOMS = {
 };
 const NOTICES = [
   { title: "Khung giờ đặt phòng", body: "Sáu ca từ 07:30 đến 19:30, mỗi ca 2 giờ.", tone: "info" },
-  { title: "Quy định check-in", body: "Ca đặt trước: check-in trong 15 phút trước giờ ca đến giờ bắt đầu. Ca nhận thêm: check-in trong 15 phút từ lúc đặt.", tone: "warning" },
+  { title: "Quy định check-in", body: "Ca đặt trước: check-in từ giờ bắt đầu ca đến 15 phút sau. Ca nhận thêm: check-in trong 15 phút kể từ lúc đặt.", tone: "warning" },
   { title: "Giữ gìn không gian chung", body: "Vui lòng giữ yên tĩnh tại khu vực tự học và trả lại chỗ ngồi gọn gàng.", tone: "success" },
 ];
 

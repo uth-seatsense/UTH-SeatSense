@@ -25,17 +25,26 @@ MAX_ADVANCE_DAYS = 7
 
 
 def _checkin_deadline(booking: Booking, settings: Settings) -> datetime:
-    """Return an exclusive cutoff just after the inclusive grace deadline."""
-    if booking.checkin_deadline is not None:
-        deadline = _utc(booking.checkin_deadline)
-        return deadline + timedelta(microseconds=1)
+    """Return the first instant at which this booking's check-in window is closed."""
     start = _utc(booking.start_time)
     created = _utc(booking.created_at)
-    if booking.booking_kind == "follow_up":
-        cutoff = min(created + timedelta(minutes=CHECKIN_GRACE_MINUTES), _utc(booking.end_time))
-    else:
-        cutoff = start
-    return cutoff + timedelta(microseconds=1)
+    if booking.booking_kind != "follow_up":
+        # Pre-bookings always start their grace period at the session start.
+        # Recompute this to correct legacy rows saved with the former deadline.
+        return min(start + timedelta(minutes=CHECKIN_GRACE_MINUTES), _utc(booking.end_time))
+
+    persisted_deadline = getattr(booking, "checkin_deadline", None)
+    if persisted_deadline is not None:
+        return _utc(persisted_deadline)
+    checkin_started = _utc(booking.checkin_open_at or created)
+    return min(checkin_started + timedelta(minutes=CHECKIN_GRACE_MINUTES), _utc(booking.end_time))
+
+
+def _checkin_open_at(booking: Booking) -> datetime:
+    """Pre-bookings open at session start; in-session bookings open immediately."""
+    if booking.booking_kind != "follow_up":
+        return _utc(booking.start_time)
+    return _utc(booking.checkin_open_at or booking.created_at)
 
 
 def _overlapping_bookings(
@@ -252,10 +261,10 @@ class BookingService:
             purpose=request.purpose,
             status="booked",
             booking_kind="follow_up" if follow_up else "first",
-            checkin_open_at=current_time if follow_up else max(current_time, shift_start - timedelta(minutes=15)),
+            checkin_open_at=current_time if follow_up else shift_start,
             checkin_deadline=min(current_time + timedelta(minutes=CHECKIN_GRACE_MINUTES), shift_end)
             if follow_up
-            else shift_start,
+            else min(shift_start + timedelta(minutes=CHECKIN_GRACE_MINUTES), shift_end),
         )
         db.add(booking)
         try:

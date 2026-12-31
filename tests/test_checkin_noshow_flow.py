@@ -57,7 +57,7 @@ def test_rejected_qr_never_creates_checkin(api, case):
     expected, code = {
         "wrong": (401, "invalid_qr_token"),
         "expired": (401, "checkin_token_expired"),
-        "early": (409, "checkin_window_not_open"),
+        "early": (409, "checkin_before_booking_date"),
         "late": (409, "checkin_window_closed"),
         "revoked": (401, "invalid_qr_token"),
         "other-user": (403, "forbidden"),

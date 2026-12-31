@@ -24,6 +24,7 @@ from app.services.booking_service import (
     BookingError,
     BookingService,
     _checkin_deadline,
+    _checkin_open_at,
     staff_cancellation_reasons,
 )
 from app.services.checkin_service import CheckInService
@@ -68,7 +69,7 @@ def _booking_read(
         starts_at=booking.start_time,
         ends_at=booking.end_time,
         booking_kind=booking.booking_kind,
-        checkin_open_at=booking.checkin_open_at,
+        checkin_open_at=_checkin_open_at(booking),
         checkin_at=booking.checkin_at,
         checkin_deadline=_checkin_deadline(booking, settings),
         no_show_at=booking.no_show_at,

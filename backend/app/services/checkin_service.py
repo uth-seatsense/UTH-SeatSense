@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import os
 import secrets
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,8 +14,14 @@ from app.models.booking import Booking
 from app.models.check_in import CheckIn
 from app.models.checkin_token import CheckInToken
 from app.models.room import Room
-from app.models.notification import Notification
-from app.services.booking_service import BookingError, _checkin_deadline, _utc, mark_booking_no_show
+from app.services.booking_service import (
+    BookingError,
+    _checkin_deadline,
+    _checkin_open_at,
+    _utc,
+    mark_booking_no_show,
+)
+from app.services.notification_service import add_booking_notification
 
 FALLBACK_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 FALLBACK_CODE_LENGTH = 5
@@ -102,8 +109,7 @@ class CheckInService:
 
         key = self._signing_key()
 
-        shift_start = _utc(booking.start_time)
-        valid_from = _utc(booking.checkin_open_at) if booking.checkin_open_at else max(_utc(booking.created_at), shift_start - timedelta(minutes=15))
+        valid_from = _checkin_open_at(booking)
         expires_at = _checkin_deadline(booking, self.settings)
         if current_time >= expires_at:
             mark_booking_no_show(db, booking, current_time, self.settings)
@@ -189,8 +195,8 @@ class CheckInService:
         if booking.status != "booked":
             raise BookingError("booking_not_active", "This booking is not active", 409)
 
-        shift_start = _utc(booking.start_time)
-        valid_from = _utc(booking.checkin_open_at) if booking.checkin_open_at else max(_utc(booking.created_at), shift_start - timedelta(minutes=15))
+        starts_at = _utc(booking.start_time)
+        valid_from = _checkin_open_at(booking)
         checkin_expires_at = _checkin_deadline(booking, self.settings)
         if current_time < valid_from:
             raise BookingError(
@@ -254,29 +260,74 @@ class CheckInService:
             raise BookingError("booking_not_found", "Booking does not exist", 404)
         if verified_by_user_id is None and booking.user_id != user_id:
             raise BookingError("forbidden", "This booking belongs to another user", 403)
+        if booking.status == "cancelled":
+            raise BookingError(
+                "booking_cancelled",
+                "Lượt đặt đã bị hủy; mã QR và mã dự phòng không còn hiệu lực.",
+                409,
+            )
+        if booking.status == "checked_in":
+            raise BookingError(
+                "checkin_already_used",
+                "Lượt đặt đã check-in. Mỗi lượt chỉ được check-in một lần; mã không thể dùng lại.",
+                409,
+            )
+        if booking.status == "no_show":
+            raise BookingError(
+                "booking_no_show",
+                "Lượt đặt đã quá hạn check-in, được ghi nhận vắng mặt và phòng đã được giải phóng.",
+                409,
+            )
+        if booking.status == "completed":
+            raise BookingError(
+                "booking_completed", "Lượt đặt đã kết thúc và không thể check-in.", 409
+            )
         if booking.status != "booked":
             raise BookingError("booking_not_active", "This booking is not active", 409)
 
         starts_at = _utc(booking.start_time)
-        valid_from = _utc(booking.checkin_open_at) if booking.checkin_open_at else max(_utc(booking.created_at), starts_at - timedelta(minutes=15))
+        valid_from = _checkin_open_at(booking)
         expires_at = _checkin_deadline(booking, self.settings)
         if current_time < valid_from:
-            raise BookingError("checkin_window_not_open", "Check-in is not open yet", 409)
+            library_tz = ZoneInfo("Asia/Ho_Chi_Minh")
+            before_booking_date = (
+                current_time.astimezone(library_tz).date()
+                < starts_at.astimezone(library_tz).date()
+            )
+            raise BookingError(
+                "checkin_before_booking_date" if before_booking_date else "checkin_window_not_open",
+                "Chưa đến ngày đặt phòng để check-in."
+                if before_booking_date
+                else "Chưa đến thời điểm mở check-in của lượt đặt.",
+                409,
+            )
         if current_time >= expires_at:
             mark_booking_no_show(db, booking, current_time, self.settings)
             db.commit()
-            raise BookingError("checkin_window_closed", "The check-in window is closed", 409)
+            raise BookingError(
+                "checkin_window_closed",
+                "Đã hết giờ check-in; lượt đặt chuyển thành vắng mặt và phòng đã được nhả.",
+                409,
+            )
 
         key = self._signing_key()
         normalized_code = "".join(qr_token.split()).upper()
         is_fallback_attempt = (
             verified_by_user_id is not None
             and method == "manual"
-            and len(normalized_code) == FALLBACK_CODE_LENGTH
-            and normalized_code.isascii()
-            and normalized_code.isalnum()
+            and not normalized_code.startswith("V1.")
         )
         if is_fallback_attempt:
+            if (
+                len(normalized_code) != FALLBACK_CODE_LENGTH
+                or not normalized_code.isascii()
+                or not normalized_code.isalnum()
+            ):
+                raise BookingError(
+                    "invalid_manual_code",
+                    "Mã check-in thủ công phải gồm đúng 5 ký tự chữ hoặc số.",
+                    401,
+                )
             token = db.scalar(
                 select(CheckInToken)
                 .where(

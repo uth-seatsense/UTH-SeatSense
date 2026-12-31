@@ -47,14 +47,20 @@ export default function AppTopbar() {
         void load();
       }
     };
+    const refreshAfterBookingChange = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      void load();
+    };
     setNotices(null);
     load();
     window.addEventListener("focus", refreshWhenVisible);
+    window.addEventListener("seatsense:notifications-refresh", refreshAfterBookingChange);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       controller.abort();
       if (timer !== undefined) clearTimeout(timer);
       window.removeEventListener("focus", refreshWhenVisible);
+      window.removeEventListener("seatsense:notifications-refresh", refreshAfterBookingChange);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [user]);

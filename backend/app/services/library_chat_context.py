@@ -78,7 +78,7 @@ def library_sources(config: Settings) -> dict[str, Source]:
         "check_in": Source(
             "Vé QR và cấu hình check-in hiện hành",
             "Mở vé QR của lượt đặt còn hiệu lực trong Lịch đặt của tôi. "
-            "Ca đặt trước cho check-in từ 15 phút trước đến đúng giờ ca; lượt nhận thêm có hạn 15 phút từ lúc đặt, cắt tại hết ca. "
+            "Ca đặt trước check-in từ giờ bắt đầu ca đến 15 phút sau; lượt nhận thêm có hạn 15 phút từ lúc đặt, cắt tại hết ca. "
             "xem hạn cụ thể trên vé. Nếu không quét được, nhờ quầy thủ thư hỗ trợ. "
             "Chatbot không hiển thị vé hoặc mã check-in.",
         ),

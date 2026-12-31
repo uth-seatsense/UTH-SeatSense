@@ -26,7 +26,9 @@ from app.services.noshow_service import (
     sweep_no_shows,
 )
 
-START = datetime(2030, 1, 1, 10, tzinfo=timezone.utc)
+START = (datetime.now(timezone.utc) + timedelta(days=2)).replace(
+    hour=10, minute=30, second=0, microsecond=0
+)
 
 
 @pytest.fixture
@@ -78,7 +80,8 @@ def test_deadline_with_frozen_clock(sessions, monkeypatch, seconds, expected):
         booking = db.get(Booking, 1)
         assert booking.status == ("no_show" if expected else "booked")
         if expected:
-            assert booking.no_show_at == now.replace(tzinfo=None)
+            deadline = (START + timedelta(minutes=15)).replace(tzinfo=None)
+            assert booking.no_show_at == deadline
             assert booking.updated_at == now.replace(tzinfo=None)
             assert booking.end_time == (START + timedelta(hours=2)).replace(tzinfo=None)
 
@@ -117,10 +120,9 @@ def test_repeat_does_not_change_timestamp_or_duplicate_log(sessions, caplog):
         assert db.get(Booking, 1).no_show_at == now.replace(tzinfo=None)
 
 
-def test_custom_timeout(sessions):
-    config = NoShowConfig(timeout_minutes=20)
-    assert sweep_no_shows(config, now=START + timedelta(minutes=15)) == []
-    assert sweep_no_shows(config, now=START + timedelta(minutes=20)) == [1]
+def test_timeout_is_fixed_at_15_minutes():
+    with pytest.raises(ValueError, match="timeout_minutes must be 15"):
+        NoShowConfig(timeout_minutes=20)
 
 
 def test_no_show_releases_remaining_availability(sessions):
@@ -133,12 +135,14 @@ def test_no_show_releases_remaining_availability(sessions):
     with sessions() as db:
         after = service.availability(db, room_id=1, day=START.date())
         assert any(slot.starts_at <= now < slot.ends_at for slot in after)
+        db.add(User(user_id=2, display_name="Replacement", email="replacement@uth.edu.vn"))
+        db.commit()
         booking = service.create(
             db,
-            user_id=1,
+            user_id=2,
             request=BookingCreate(
                 room_id=1,
-                starts_at=now + timedelta(minutes=5),
+                starts_at=START,
                 ends_at=START + timedelta(hours=2),
                 participant_count=7,
             ),
@@ -181,7 +185,8 @@ def test_config_defaults_and_custom_environment(monkeypatch):
     assert NoShowConfig.from_environment(Settings()) == NoShowConfig()
     monkeypatch.setenv("NOSHOW_TIMEOUT_MINUTES", "20")
     monkeypatch.setenv("NOSHOW_SCAN_INTERVAL_SECONDS", "60")
-    assert NoShowConfig.from_environment(Settings(checkin_grace_minutes=20)) == NoShowConfig(20, 60)
+    with pytest.raises(ValueError, match="NOSHOW_TIMEOUT_MINUTES must be 15"):
+        NoShowConfig.from_environment(Settings())
 
 
 @pytest.mark.parametrize(

@@ -318,7 +318,7 @@ Mỗi yêu cầu được đánh mã để truy vết sang thiết kế và ki�
 | BR-02 | Số chỗ trống không được âm; số người vượt sức chứa cần được đánh dấu. |
 | BR-03 | Ca đặt cố định tại 07:30, 09:30, 11:30, 13:30, 15:30, 17:30; mỗi ca 2 giờ, đóng cửa 19:30; đặt trước tối đa 7 ngày. |
 | BR-04 | Các lượt đang chiếm dụng cùng phòng không được chồng lấn; lượt `booked` chỉ chiếm dụng đến hạn check-in, lượt `checked_in` chiếm dụng đến khi trả hoặc hết ca. |
-| BR-05 | Lượt `first` (đặt trước giờ ca) check-in từ 15 phút trước đến đúng giờ bắt đầu, bao gồm mốc giờ bắt đầu. Lượt `follow_up` (đặt khi ca đã bắt đầu và phòng sáng) dùng phòng ngay, check-in trong 15 phút từ lúc đặt, giới hạn tại cuối ca. |
+| BR-05 | Lượt `first` (đặt trước giờ ca) mở check-in tại giờ bắt đầu ca và hết hạn sau 15 phút, không vượt quá giờ kết thúc ca. Lượt `follow_up` (đặt khi ca đã bắt đầu và phòng sáng) dùng phòng ngay, mở check-in lúc đặt và hết hạn sau 15 phút, không vượt quá giờ kết thúc ca. |
 | BR-06 | Lượt đã check-in không được xử lý lại thành no-show. |
 | BR-07 | Hết hạn check-in mà chưa check-in thì chuyển `no_show` ngay theo giờ hiện tại; không chờ worker. Phòng sáng và có thể đặt lại, lặp lại đến hết ca. |
 | BR-08 | Còn dưới 30 phút đến hết ca vẫn cho đặt kèm cảnh báo giờ trả; còn dưới 5 phút thì từ chối. |
@@ -368,7 +368,7 @@ Camera đếm người trong vùng quan sát không trực tiếp xác định g
 | TC-05 | Đặt phòng hợp lệ | Lưu lượt đặt trong thời lượng, khoảng đặt trước, số thành viên và giới hạn tạm; ngoài giới hạn bị từ chối. |
 | TC-06 | Đặt trùng giờ | Từ chối lượt chồng lấn cùng phòng. |
 | TC-07 | Đặt đồng thời | Không tạo hai lượt đặt hợp lệ chồng lấn. |
-| TC-08 | QR hợp lệ/không hợp lệ | Quét QR trên Android trong cửa sổ check-in theo loại lượt: `first` từ giờ ca −15 phút đến đúng giờ ca; `follow_up` từ lúc đặt đến tối đa 15 phút hoặc hết ca. Mã sai, hết hạn hoặc dùng lại bị từ chối. |
+| TC-08 | QR hợp lệ/không hợp lệ | Quét QR trên Android trong cửa sổ check-in theo loại lượt: `first` từ giờ bắt đầu ca đến tối đa 15 phút sau; `follow_up` từ lúc đặt đến tối đa 15 phút sau. Cả hai dừng tại cuối ca. Mã sai, hết hạn hoặc dùng lại bị từ chối. |
 | TC-09 | No-show | Tại deadline, lượt chưa check-in thành no-show và phòng sáng ngay mà không chờ worker; lượt đã check-in không thành no-show. |
 | TC-10 | Dashboard/phân quyền | Thống kê đúng; người không đủ quyền bị chặn; thay đổi phòng có nhật ký tác giả/thời điểm/nội dung. |
 | TC-11 | Responsive | Luồng chính dùng được trên desktop/tablet/mobile. |
