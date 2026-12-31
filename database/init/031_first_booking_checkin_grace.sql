@@ -1,13 +1,11 @@
--- Give first-turn bookings the same 15-minute post-start check-in grace as
--- follow-up bookings. Only still-booked records can have their deadline
--- extended; completed, cancelled, and no-show history remains unchanged.
+-- Align active pre-bookings to a window from session start through 15 minutes
+-- after it. In-session follow-up bookings keep their own creation-time window.
 BEGIN;
 
 UPDATE bookings
-SET checkin_deadline = LEAST(start_time + INTERVAL '15 minutes', end_time)
+SET checkin_open_at = start_time,
+    checkin_deadline = LEAST(start_time + INTERVAL '15 minutes', end_time)
 WHERE status = 'booked'
-  AND booking_kind = 'first'
-  AND checkin_deadline IS NOT NULL
-  AND checkin_deadline <= start_time;
+  AND booking_kind = 'first';
 
 COMMIT;

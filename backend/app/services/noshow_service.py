@@ -4,13 +4,14 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.db.session import get_session_factory
 from app.models.booking import Booking
 from app.models.audit_log import AuditLog
+from app.models.check_in import CheckIn
 from app.services.booking_service import CHECKIN_GRACE_MINUTES, _checkin_deadline, _utc, mark_booking_no_show
 from app.services.notification_service import add_booking_notification
 
@@ -21,6 +22,12 @@ logger = logging.getLogger(__name__)
 class NoShowConfig:
     timeout_minutes: int = 15
     scan_seconds: int = 30
+
+    def __post_init__(self) -> None:
+        if self.timeout_minutes != CHECKIN_GRACE_MINUTES:
+            raise ValueError("timeout_minutes must be 15")
+        if not 30 <= self.scan_seconds <= 60:
+            raise ValueError("scan_seconds must be between 30 and 60")
 
     @classmethod
     def from_environment(cls, settings: Settings) -> "NoShowConfig":
@@ -39,10 +46,18 @@ def mark_no_shows(
     db: Session, *, timeout_minutes: int, now: datetime | None = None
 ) -> list[int]:
     """Update atomically; the caller owns commit/rollback and success logging."""
-    if not 1 <= timeout_minutes <= 60:
-        raise ValueError("timeout_minutes must be between 1 and 60")
+    if timeout_minutes != CHECKIN_GRACE_MINUTES:
+        raise ValueError("timeout_minutes must be 15")
     current_time = _utc(now or datetime.now(timezone.utc))
-    due = db.scalars(select(Booking).where(Booking.status == "booked").with_for_update()).all()
+    successful_checkin_exists = exists().where(
+        CheckIn.booking_id == Booking.booking_id,
+        CheckIn.status == "success",
+    )
+    due = db.scalars(select(Booking).where(
+        Booking.status == "booked",
+        Booking.checkin_at.is_(None),
+        ~successful_checkin_exists,
+    ).with_for_update()).all()
     ids = []
     for booking in due:
         deadline = _checkin_deadline(booking, Settings(checkin_grace_minutes=CHECKIN_GRACE_MINUTES))
@@ -75,9 +90,15 @@ def sweep_no_shows(config: NoShowConfig, *, now: datetime | None = None) -> list
                     created_at=current_time, notify_staff=True,
                     staff_title=f"Ca kết thúc · Booking #{booking.booking_id}",
                     staff_message="Ca tự kết thúc theo giờ đóng cửa.")
-            reminders = db.scalars(select(Booking).where(Booking.status == "booked", Booking.reminder_sent.is_(False),
-                Booking.checkin_deadline.is_not(None), Booking.checkin_deadline <= current_time + timedelta(minutes=5),
-                Booking.checkin_deadline > current_time).with_for_update()).all()
+            reminder_candidates = db.scalars(select(Booking).where(
+                Booking.status == "booked", Booking.reminder_sent.is_(False)
+            ).with_for_update()).all()
+            reminders = [
+                booking for booking in reminder_candidates
+                if current_time < _checkin_deadline(
+                    booking, Settings(checkin_grace_minutes=CHECKIN_GRACE_MINUTES)
+                ) <= current_time + timedelta(minutes=5)
+            ]
             for booking in reminders:
                 booking.reminder_sent = True
                 add_booking_notification(db, booking, notification_type="checkin_reminder",

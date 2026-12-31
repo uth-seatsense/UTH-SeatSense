@@ -50,6 +50,18 @@ export const canCancelBooking = (booking: Booking, now = Date.now()) =>
   (booking.status === "booked" ||
     (booking.status === "checked_in" && now < new Date(booking.starts_at).getTime())) &&
   now < new Date(booking.checkin_deadline ?? booking.starts_at).getTime();
+export const cancellationUnavailableMessage = (booking: Booking, now = Date.now()) => {
+  if (booking.status === "booked" && now >= new Date(booking.checkin_deadline ?? booking.starts_at).getTime()) {
+    return "Đã qua hạn check-in nên lượt đặt không thể tự hủy. Nếu bạn chưa check-in, lượt sẽ được ghi nhận vắng mặt và phòng được giải phóng.";
+  }
+  if (booking.status === "checked_in") {
+    return "Lượt này đã check-in. Chọn “Trả phòng sớm” để kết thúc lượt sử dụng.";
+  }
+  if (booking.status === "no_show") return "Lượt này đã quá hạn check-in và được ghi nhận vắng mặt.";
+  if (booking.status === "cancelled") return "Lượt đặt này đã được hủy.";
+  if (booking.status === "completed") return "Lượt đặt này đã kết thúc.";
+  return "Lượt đặt này hiện không thể hủy trực tuyến. Vui lòng liên hệ thủ thư để được hỗ trợ.";
+};
 function Icon({ children }: { children: string }) {
   return (
     <span className="material-symbols-outlined" aria-hidden="true">
@@ -171,10 +183,13 @@ export default function MyBookingsPage() {
       ? Promise.resolve({
           booking_id: selected.id,
           qr_token: `DEMO-ONLY-${selected.id}`,
-          valid_from: selected.checkin_open_at ?? (selected.booking_kind === "follow_up"
-            ? selected.starts_at
-            : new Date(new Date(selected.starts_at).getTime() - 15 * 60_000).toISOString()),
-          expires_at: selected.checkin_deadline ?? selected.starts_at,
+          valid_from: selected.checkin_open_at ?? selected.starts_at,
+          expires_at: selected.checkin_deadline ?? new Date(
+            Math.min(
+              new Date(selected.starts_at).getTime() + 15 * 60_000,
+              new Date(selected.ends_at).getTime(),
+            ),
+          ).toISOString(),
         })
       : createCheckInToken(selected.id);
     request
@@ -225,9 +240,9 @@ export default function MyBookingsPage() {
     }
   }
   async function handleCancel() {
-    if (!selected || !canCancelBooking(selected)) {
-      setError("Đã qua hạn hủy trực tuyến. Vui lòng liên hệ thủ thư.");
-      setConfirming(false);
+    if (!selected) return;
+    if (!canCancelBooking(selected)) {
+      setError(cancellationUnavailableMessage(selected));
       return;
     }
     setBusy(true);
@@ -243,6 +258,7 @@ export default function MyBookingsPage() {
       });
       setNotice("Đã hủy lượt đặt thành công; quota đặt phòng trong ngày đã được hoàn trả.");
       setConfirming(false);
+      window.dispatchEvent(new Event("seatsense:notifications-refresh"));
     } catch (err) {
       setError(
         err instanceof Error
@@ -537,9 +553,7 @@ export default function MyBookingsPage() {
                           </>
                         ) : (
                           <p>
-                            {selected.status === "booked"
-                              ? "Đã hết hạn check-in hoặc lượt đang được sử dụng; lượt đang dùng không thể hủy."
-                              : "Lượt đặt này không thể hủy trực tuyến."}
+                            {cancellationUnavailableMessage(selected, now)}
                           </p>
                         )}
                       </div>
@@ -667,7 +681,7 @@ export default function MyBookingsPage() {
                       <Icon>timer</Icon>
                       <h3>Check-in đúng giờ</h3>
                       <p>
-                        Quét mã từ giờ bắt đầu đến <strong>thời hạn hiển thị trên vé</strong>.
+                        Ca đặt trước mở check-in ở giờ bắt đầu; ca nhận thêm mở ngay khi đặt. Cả hai có hạn 15 phút theo <strong>thời hạn hiển thị trên vé</strong>.
                         Quá thời gian này, lượt đặt có thể chuyển sang no-show
                         và phòng được giải phóng.
                       </p>

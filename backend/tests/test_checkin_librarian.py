@@ -279,7 +279,7 @@ def test_librarian_rejects_an_expired_fallback_code(api):
 
 
 @pytest.mark.parametrize(("case", "expected_code"), [
-    ("wrong", "invalid_qr_token"),
+    ("wrong", "invalid_manual_code"),
     ("expired", "checkin_token_expired"),
     ("used", "checkin_already_used"),
     ("closed", "checkin_window_closed"),
@@ -298,12 +298,17 @@ def test_librarian_manual_checkin_rejects_invalid_code_or_window(api, case, expe
     assert response.status_code in (401, 409)
     assert response.json()["error"]["code"] == expected_code
     with Session(client.app.state.test_engine) as db:
-        assert db.scalars(
+        audit_entries = db.scalars(
             select(AuditLog).where(
                 AuditLog.entity_type == "booking",
                 AuditLog.entity_id == booking_id,
             )
-        ).all() == []
+        ).all()
+        if case == "closed":
+            assert len(audit_entries) == 1
+            assert audit_entries[0].action == "no_show"
+        else:
+            assert audit_entries == []
 
 
 def test_student_cannot_use_librarian_checkin(api):

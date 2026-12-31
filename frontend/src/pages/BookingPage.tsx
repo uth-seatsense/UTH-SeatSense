@@ -859,8 +859,8 @@ export default function BookingPage() {
                         </strong>
                         <ul>
                           <li>
-                            Ca đặt trước: quét từ 15 phút trước đến đúng giờ
-                            bắt đầu. Ca nhận thêm: quét trong 15 phút từ lúc đặt.
+                            Ca đặt trước: quét từ giờ bắt đầu ca đến 15 phút sau.
+                            Ca nhận thêm: quét trong 15 phút từ lúc đặt.
                           </li>
                           <li>
                             Đảm bảo số lượng từ {MIN_PARTICIPANTS} đến {maxParticipants} sinh

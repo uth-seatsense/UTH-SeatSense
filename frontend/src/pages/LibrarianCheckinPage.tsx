@@ -22,6 +22,7 @@ export default function LibrarianCheckinPage() {
   const [autoSubmitOnScan, setAutoSubmitOnScan] = useState(true);
   const [busy, setBusy] = useState(false);
   const [resultNotice, setResultNotice] = useState<"success" | "failure" | "used" | null>(null);
+  const [resultMessage, setResultMessage] = useState("");
   const [scanNotice, setScanNotice] = useState("");
 
   if (!isStaffRole(user?.role)) {
@@ -43,6 +44,7 @@ export default function LibrarianCheckinPage() {
     if (busy) return;
     setBusy(true);
     setResultNotice(null);
+    setResultMessage("");
     setScanNotice("");
     try {
       const targetBookingId = Number(targetBookingIdText);
@@ -87,26 +89,28 @@ export default function LibrarianCheckinPage() {
       const payload: {
         bookingId: number;
         manualCode: string;
-        actualParticipantCount?: number;
-        method?: "manual" | "qr";
+        actualParticipantCount: number | undefined;
+        method: "manual" | "qr" | undefined;
       } = {
         bookingId: targetBookingId,
         manualCode: code,
+        actualParticipantCount: parsedActualCount,
+        method: method === "qr" ? "qr" : undefined,
       };
-      if (parsedActualCount !== undefined) {
-        payload.actualParticipantCount = parsedActualCount;
-      }
-      if (method === "qr") {
-        payload.method = "qr";
-      }
 
       await librarianCheckIn(payload);
       setResultNotice("success");
+      setResultMessage("Lượt đặt đã được xác nhận có mặt.");
       setManualCode("");
       setActualParticipantCount("");
     } catch (requestError) {
       const code = (requestError as { code?: string })?.code;
       setResultNotice(code === "checkin_already_used" ? "used" : "failure");
+      setResultMessage(
+        requestError instanceof Error
+          ? requestError.message
+          : "Không thể xác nhận check-in. Vui lòng kiểm tra lượt đặt và mã rồi thử lại.",
+      );
     } finally {
       setBusy(false);
     }
@@ -139,6 +143,7 @@ export default function LibrarianCheckinPage() {
         if (bookingId.trim() !== "") {
           void verifyCheckIn(bookingId, trimmed, "qr");
         } else {
+          setResultMessage("Không đọc được QR hợp lệ. Hãy quét lại mã hoặc nhập mã check-in 5 ký tự.");
           setResultNotice("failure");
         }
       } else {
@@ -292,7 +297,7 @@ export default function LibrarianCheckinPage() {
             </li>
           </ol>
           <p>
-            Mã chỉ dùng một lần, trong 15 phút từ giờ bắt đầu lượt đặt. ID lượt đặt không phải mã phòng.
+            Ca đặt trước: check-in trong 15 phút kể từ giờ bắt đầu ca. Ca nhận thêm: check-in trong 15 phút kể từ lúc đặt. Mã chỉ dùng một lần; ID lượt đặt không phải mã phòng.
           </p>
         </aside>
       </div>
@@ -325,6 +330,7 @@ export default function LibrarianCheckinPage() {
             <h2 id="librarian-checkin-notice-title">
               {resultNotice === "success" ? "Check-in thành công" : resultNotice === "used" ? "Mã này đã được sử dụng" : "Check-in thất bại"}
             </h2>
+            <p>{resultMessage}</p>
             <button className="lc-checkin-notice-confirm" type="button" onClick={() => setResultNotice(null)}>
               Đóng
             </button>

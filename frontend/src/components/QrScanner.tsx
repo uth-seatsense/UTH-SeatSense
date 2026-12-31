@@ -34,6 +34,7 @@ export default function QrScanner({
     let cancelled = false;
     let stream: MediaStream | undefined;
     let timer: number | undefined;
+    let noCodeTimer: number | undefined;
     const video = videoRef.current;
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -74,6 +75,11 @@ export default function QrScanner({
         video.srcObject = stream;
         await video.play();
         await refreshCameras();
+        noCodeTimer = window.setTimeout(() => {
+          if (cancelled) return;
+          setScanError("Không đọc được mã QR sau 15 giây. Hãy căn lại mã trong khung hình hoặc nhập mã check-in thủ công.");
+          setScanning(false);
+        }, 15000);
 
         const BarcodeDetectorCtor = (
           globalThis as unknown as {
@@ -112,6 +118,7 @@ export default function QrScanner({
             }
 
             if (detectedValue) {
+              if (noCodeTimer !== undefined) window.clearTimeout(noCodeTimer);
               setScanError("");
               setScanning(false);
               onScanRef.current(detectedValue);
@@ -139,6 +146,7 @@ export default function QrScanner({
     return () => {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
+      if (noCodeTimer !== undefined) window.clearTimeout(noCodeTimer);
       stream?.getTracks().forEach((track) => track.stop());
       if (video) video.srcObject = null;
     };

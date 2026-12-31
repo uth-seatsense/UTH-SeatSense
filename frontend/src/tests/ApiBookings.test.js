@@ -208,6 +208,60 @@ describe("shared Backend API", () => {
     await expect(cancelBooking(3)).resolves.toBeNull();
     expect(new ApiError(401, "unauthorized", "expired")).toBeInstanceOf(Error);
   });
+
+  it("shows a Vietnamese reason when check-in is attempted before the booking date", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        response(409, {
+          detail: {
+            code: "checkin_before_booking_date",
+            message: "Not available yet",
+          },
+        }),
+      ),
+    );
+
+    await expect(checkIn({ bookingId: 7, qrToken: "token" })).rejects.toMatchObject({
+      code: "checkin_before_booking_date",
+      message: "Chưa đến ngày đặt phòng để check-in.",
+    });
+  });
+
+  it("shows that a second check-in is rejected because the booking was already checked in", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        response(409, {
+          detail: {
+            code: "checkin_already_used",
+            message: "Already checked in",
+          },
+        }),
+      ),
+    );
+
+    await expect(checkIn({ bookingId: 7, qrToken: "token" })).rejects.toMatchObject({
+      code: "checkin_already_used",
+      message: "Lượt đặt đã check-in. Mỗi lượt chỉ được check-in một lần; mã không thể dùng lại.",
+    });
+  });
+
+  it.each([
+    ["booking_cancelled", "Lượt đặt đã bị hủy; mã QR và mã dự phòng không còn hiệu lực."],
+    ["booking_no_show", "Lượt đặt đã quá hạn check-in, được ghi nhận vắng mặt và phòng đã được giải phóng."],
+    ["checkin_window_closed", "Đã hết giờ check-in; lượt đặt chuyển thành vắng mặt và phòng đã được nhả."],
+  ])("shows the specific reason for %s", async (code, message) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(response(409, { detail: { code, message: "Rejected" } })),
+    );
+
+    await expect(checkIn({ bookingId: 7, qrToken: "token" })).rejects.toMatchObject({
+      code,
+      message,
+    });
+  });
 });
 
 describe("check-in QR payload", () => {

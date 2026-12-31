@@ -59,6 +59,8 @@ def test_booking_rules_availability_and_campus_separation():
         payload = {"room_id": 1, "starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=60)).isoformat(), "participant_count": 7}
         created = client.post("/api/v1/bookings", json=payload, headers=headers)
         assert created.status_code == 201
+        assert created.json()["checkin_open_at"] == start.isoformat().replace("+00:00", "Z")
+        assert created.json()["checkin_deadline"] == (start + timedelta(minutes=15)).isoformat().replace("+00:00", "Z")
         assert client.get(f"/api/v1/bookings/availability?room_id=1&date={day}", headers=headers).status_code == 200
         invalid_requests = (
             ({**payload, "room_id": 3}, "room_not_bookable", "free study areas"),

@@ -78,15 +78,20 @@ const API_ERROR_MESSAGES = {
   booking_advance_limit: "Chỉ được đặt phòng trong vòng 7 ngày tới.",
   booking_cancel_window_closed: "Đã qua thời hạn hủy lượt đặt trực tuyến.",
   booking_not_active: "Lượt đặt này không còn hoạt động.",
-  checkin_window_not_open: "Chưa đến thời gian check-in.",
-  checkin_window_closed: "Đã hết thời gian check-in.",
-  invalid_qr_token: "Mã QR không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
-  invalid_manual_code: "Mã dự phòng không đúng hoặc đã hết hạn.",
+  booking_cancelled: "Lượt đặt đã bị hủy; mã QR và mã dự phòng không còn hiệu lực.",
+  booking_no_show: "Lượt đặt đã quá hạn check-in, được ghi nhận vắng mặt và phòng đã được giải phóng.",
+  booking_completed: "Lượt đặt đã kết thúc và không thể check-in.",
+  checkin_already_used: "Lượt đặt đã check-in. Mỗi lượt chỉ được check-in một lần; mã không thể dùng lại.",
+  checkin_window_not_open: "Chưa đến thời điểm mở check-in của lượt đặt.",
+  checkin_before_booking_date: "Chưa đến ngày đặt phòng để check-in.",
+  checkin_window_closed: "Đã hết giờ check-in; lượt đặt chuyển thành vắng mặt và phòng đã được nhả.",
+  invalid_qr_token: "Mã QR không hợp lệ hoặc không khớp với lượt đặt. Hãy quét lại QR của đúng lượt đặt.",
+  invalid_manual_code: "Mã check-in dự phòng phải gồm đúng 5 ký tự và còn hiệu lực.",
   manual_code_expired: "Mã dự phòng 5 ký tự đã hết hạn. Hãy tạo mã mới.",
   manual_code_locked: "Đã nhập sai quá số lần cho phép. Vui lòng đợi 5 phút.",
   checkin_token_not_available: "Vui lòng tải lại mã QR rồi thử tạo mã dự phòng.",
   checkin_token_expired: "Mã check-in đã hết hạn.",
-  checkin_already_used: "Mã check-in đã được sử dụng.",
+  checkin_signing_unavailable: "Hệ thống chưa sẵn sàng xác minh QR. Vui lòng báo thủ thư.",
 };
 
 export class ApiError extends Error {
@@ -346,9 +351,17 @@ export function updateRoom(roomId, payload) {
   return requestApi(`rooms/${roomId}`, { method: "PATCH", body: payload });
 }
 
-export function getAuditLogs({ roomId, userId, limit = 20, offset = 0, signal } = {}) {
+export function getAuditLogs({ campusCode, roomId, action, entityType, bookingId, sortBy, sortOrder, userId, limit = 20, offset = 0, signal } = {}) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (campusCode) params.set("campus_code", campusCode);
   if (roomId) params.set("room_id", String(roomId));
+  if (action) params.set("action", action);
+  if (entityType) params.set("entity_type", entityType);
+  if (bookingId) params.set("booking_id", String(bookingId));
+  if (sortBy && sortOrder) {
+    params.set("sort_by", sortBy);
+    params.set("sort_order", sortOrder);
+  }
   if (userId) params.set("user_id", String(userId));
   return requestApi(`admin/audit-logs?${params}`, { signal });
 }

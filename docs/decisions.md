@@ -163,6 +163,8 @@ nhánh `dev`.
 
 ## Vòng đời đặt phòng theo ca cố định (11/12/2026)
 
+- **Cập nhật 31/12/2026:** Quy tắc check-in mới thay thế cửa sổ `first` −15 phút đã ghi bên dưới. Lượt `first` mở đúng giờ bắt đầu ca và hạn sau 15 phút; lượt `follow_up` mở khi đặt và hạn sau 15 phút. Cả hai bị chặn tại cuối ca.
+
 - Các ca địa phương `Asia/Ho_Chi_Minh` bắt đầu lúc 07:30, 09:30, 11:30,
   13:30, 15:30 và 17:30; mỗi ca kết thúc sau hai giờ, đóng cửa lúc 19:30.
   Chỉ đặt trước tối đa bảy ngày.

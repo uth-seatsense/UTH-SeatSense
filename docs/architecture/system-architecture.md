@@ -202,7 +202,7 @@ classDiagram
 
 **Booking (Đặt chỗ):**
 - `overlaps(other)`: Kiểm tra trùng lịch với lượt đặt chỗ khác (TC-07)
-- `can_check_in(current_time)`: Kiểm tra cửa sổ theo loại lượt: `first` từ 15 phút trước đến đúng giờ ca; `follow_up` từ lúc đặt đến 15 phút sau (chặn tại giờ kết thúc ca)
+- `can_check_in(current_time)`: Kiểm tra cửa sổ theo loại lượt: `first` từ giờ bắt đầu ca đến 15 phút sau; `follow_up` từ lúc đặt đến 15 phút sau (đều chặn tại giờ kết thúc ca)
 - `mark_no_show()`: Đánh dấu trạng thái `no_show` nếu hết thời gian chờ check-in theo cấu hình
 - `is_active()`: Kiểm tra trạng thái còn hiệu lực theo state machine booking
 - `is_in_checkin_window(current_time)`: Kiểm tra cửa sổ check-in theo BR-05/TC-08
@@ -687,7 +687,7 @@ stateDiagram-v2
     
     note right of booked
         Cửa sổ check-in phụ thuộc loại lượt:
-        first: [start_time - 15 phút, start_time]
+        first: [start_time, min(start_time + 15 phút, end_time)]
         follow_up: [created_at, min(created_at + 15 phút, end_time)]
     end note
     

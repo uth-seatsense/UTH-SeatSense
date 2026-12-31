@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getAuditLogs } from "../services/api.js";
+import { getAuditLogs, getRooms } from "../services/api.js";
 
 const PAGE_SIZE = 10;
 const ACTION_LABELS = {
@@ -10,7 +10,7 @@ const ACTION_LABELS = {
   notification_preferences_update: "Cập nhật tùy chọn thông báo",
   manual_count_adjustment: "Hiệu chỉnh số đếm thủ công",
   read_notification: "Đọc thông báo",
-  staff_cancel_booking: "Hủy lượt đặt",
+  staff_cancel_booking: "Thủ thư hủy lượt đặt",
   manual_checkin: "Check-in thủ công",
   librarian_qr_checkin: "Check-in bằng QR",
   checkin: "Check-in thành công",
@@ -25,6 +25,7 @@ const ACTION_LABELS = {
   update_room: "Cập nhật phòng",
 };
 const ENTITY_LABELS = { booking: "Lượt đặt", room: "Phòng", user: "Tài khoản", auth_session: "Phiên đăng nhập", notification: "Thông báo" };
+const SORT_LABELS = { booking: "lượt đặt", notification: "thông báo", room: "phòng", user: "tài khoản", auth_session: "phiên đăng nhập" };
 const HIDDEN_CHANGE_FIELDS = new Set(["building", "location", "ip_address", "user_agent", "role"]);
 const FIELD_LABELS = {
   amenities: "Tiện nghi",
@@ -70,6 +71,17 @@ const ROOM_TYPE_LABELS = {
 const BOOKING_KIND_LABELS = {
   first: "Lượt đầu ca",
   follow_up: "Lượt nối tiếp",
+};
+const NOTIFICATION_TYPE_LABELS = {
+  booking_created: "Đã đặt phòng",
+  booking_cancelled: "Sinh viên đã hủy lượt đặt",
+  checked_in: "Đã check-in",
+  no_show: "Vắng mặt do quá hạn check-in",
+  checkin_reminder: "Nhắc check-in",
+  early_release: "Sinh viên trả phòng sớm",
+  staff_early_release: "Thủ thư xác nhận trả phòng",
+  auto_complete: "Tự động kết thúc lượt đặt",
+  staff_cancel: "Thủ thư hủy lượt đặt",
 };
 
 const ACTION_ICONS = {
@@ -128,6 +140,7 @@ function formatAuditValue(value, field) {
   }
   if (field === "status" && (value === null || value === undefined || value === "")) return "Chưa có";
   if (value === null || value === undefined || value === "") return "—";
+  if (field === "notification_type") return NOTIFICATION_TYPE_LABELS[value] || String(value).replace(/_/g, " ");
   if (field === "status") return STATUS_LABELS[value] || String(value);
   if (field === "room_type") return ROOM_TYPE_LABELS[value] || String(value);
   if (typeof value === "boolean") return value ? "Có" : "Không";
@@ -189,7 +202,13 @@ function formatAuditChanges(changes) {
 }
 
 export default function AuditLogsPanel() {
+  const [rooms, setRooms] = useState([]);
+  const [roomsError, setRoomsError] = useState("");
+  const [campusCode, setCampusCode] = useState("");
   const [roomId, setRoomId] = useState("");
+  const [bookingIdInput, setBookingIdInput] = useState("");
+  const [sortField, setSortField] = useState("");
+  const [sortOrder, setSortOrder] = useState("desc");
   const [userId, setUserId] = useState("");
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState({ items: [], total: 0 });
@@ -197,16 +216,36 @@ export default function AuditLogsPanel() {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
 
+  const normalizedBookingId = bookingIdInput.trim().replace(/^#/, "");
+  const bookingId = /^\d+$/.test(normalizedBookingId) && Number(normalizedBookingId) > 0
+    ? Number(normalizedBookingId)
+    : "";
+  const bookingIdInvalid = bookingIdInput.trim() !== "" && bookingId === "";
+  const hasActiveFilters = Boolean(campusCode || roomId || bookingIdInput.trim() || userId || sortField);
+  const availableRooms = rooms.filter((room) => !campusCode || room.campus_code === campusCode);
+
   useEffect(() => {
     const controller = new AbortController();
-    getAuditLogs({ roomId, userId, offset, limit: PAGE_SIZE, signal: controller.signal })
+    getRooms({ signal: controller.signal })
+      .then((items) => {
+        if (!controller.signal.aborted) setRooms(Array.isArray(items) ? items : items?.items ?? []);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setRoomsError(err.message || "Không tải được danh sách phòng.");
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAuditLogs({ campusCode, roomId, bookingId, sortBy: sortField, sortOrder: sortField ? sortOrder : "", userId, offset, limit: PAGE_SIZE, signal: controller.signal })
       .then((data) => { if (!controller.signal.aborted) setResult(data); })
       .catch((err) => {
         if (!controller.signal.aborted) setError(err.message || "Không tải được nhật ký.");
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [roomId, userId, offset, retry]);
+  }, [campusCode, roomId, bookingId, sortField, sortOrder, userId, offset, retry]);
 
   return (
     <section className="reports-audit-logs" aria-labelledby="audit-logs-title">
@@ -221,31 +260,75 @@ export default function AuditLogsPanel() {
       <section className="feature-panel">
         <div className="audit-log-toolbar">
           <div className="audit-log-filter">
-            <label htmlFor="audit-room-filter"><span className="material-symbols-outlined" aria-hidden="true">filter_alt</span>Lọc nhật ký theo phòng</label>
-            <input id="audit-room-filter" type="number" min={1} step={1} value={roomId} onChange={(event) => {
-              const value = event.target.value;
-              if (value !== "" && (!Number.isInteger(Number(value)) || Number(value) < 1)) return;
-              if (value === roomId) return;
-              setLoading(true); setError("");
-              setRoomId(value); setOffset(0);
-            }} placeholder="Nhập ID phòng · để trống xem tất cả" aria-describedby="audit-room-filter-help" />
-            <small id="audit-room-filter-help" className="audit-log-filter-help">Bao gồm thao tác trên phòng và các lượt đặt trong phòng.</small>
+            <label htmlFor="audit-campus-filter"><span className="material-symbols-outlined" aria-hidden="true">filter_alt</span>Lọc nhật ký theo cơ sở và phòng</label>
+            <div className="audit-log-select-row">
+              <select id="audit-campus-filter" value={campusCode} onChange={(event) => {
+                setCampusCode(event.target.value); setRoomId(""); setOffset(0); setLoading(true); setError("");
+              }}>
+                <option value="">Tất cả cơ sở</option>
+                <option value="CS1">CS1</option>
+                <option value="CS3">CS3</option>
+              </select>
+              <select aria-label="Lọc nhật ký theo phòng" value={roomId} onChange={(event) => {
+                setRoomId(event.target.value); setOffset(0); setLoading(true); setError("");
+              }}>
+                <option value="">Tất cả phòng</option>
+                {availableRooms.map((room) => <option key={room.id} value={room.id}>{room.name} ({room.code})</option>)}
+              </select>
+            </div>
+            {roomsError
+              ? <small id="audit-room-filter-help" className="audit-log-filter-help">{roomsError}</small>
+              : <small id="audit-room-filter-help" className="audit-log-filter-help">Chọn cơ sở, phòng hoặc cả hai để thu hẹp nhật ký</small>}
+          </div>
+          <div className="audit-log-filter">
+            <label htmlFor="audit-booking-filter">Lọc theo mã lượt đặt</label>
+            <input id="audit-booking-filter" type="text" inputMode="numeric" value={bookingIdInput} onChange={(event) => {
+              setBookingIdInput(event.target.value); setOffset(0); setLoading(true); setError("");
+            }} placeholder="Ví dụ: #33" aria-describedby="audit-booking-filter-help" />
+            <small id="audit-booking-filter-help" className={`audit-log-filter-help${bookingIdInvalid ? " is-error" : ""}`}>
+              {bookingIdInvalid ? "Nhập mã dạng #33 hoặc 33." : "Có thể nhập kèm dấu #"}
+            </small>
           </div>
           <div className="audit-log-filter audit-log-user-filter">
-            <label htmlFor="audit-user-filter">Lọc nhật ký theo người dùng</label>
+            <label htmlFor="audit-user-filter">Lọc theo ID người dùng</label>
             <input id="audit-user-filter" type="number" min={1} step={1} value={userId} onChange={(event) => {
               const value = event.target.value;
               if (value !== "" && (!Number.isInteger(Number(value)) || Number(value) < 1)) return;
               if (value === userId) return;
               setLoading(true); setError(""); setUserId(value); setOffset(0);
-            }} placeholder="ID người dùng · để trống xem tất cả" aria-describedby="audit-user-filter-help" />
-            <small id="audit-user-filter-help" className="audit-log-filter-help">ID người dùng hiển thị bên cạnh tên trong nhật ký.</small>
+            }} placeholder="ID người dùng" aria-describedby="audit-user-filter-help" />
+            <small id="audit-user-filter-help" className="audit-log-filter-help">Thường có dạng ID #number</small>
           </div>
-          <button className="button button--quiet audit-log-refresh" disabled={loading} type="button" onClick={() => {
+          <div className="audit-log-type-sort">
+            <div className="audit-log-filter audit-log-sort-filter">
+              <label htmlFor="audit-sort-field">Sắp xếp</label>
+              <select id="audit-sort-field" className="audit-log-sort-field" value={sortField} onChange={(event) => {
+                setSortField(event.target.value); setSortOrder("desc"); setOffset(0); setLoading(true); setError("");
+              }}>
+                <option value="">Mặc định</option>
+                <option value="booking">Lượt đặt</option>
+                <option value="notification">Thông báo</option>
+                <option value="room">Phòng</option>
+                <option value="user">Tài khoản</option>
+                <option value="auth_session">Phiên đăng nhập</option>
+              </select>
+            </div>
+            <button className="button button--quiet audit-log-order" type="button" disabled={!sortField} aria-pressed={Boolean(sortField)} aria-label={sortField ? `Sắp xếp theo ${SORT_LABELS[sortField]} ${sortOrder === "desc" ? "giảm dần" : "tăng dần"}` : "Chọn luồng sắp xếp trước"} title={sortField ? `Đổi sang thứ tự ${sortOrder === "desc" ? "tăng dần" : "giảm dần"}` : "Chọn luồng sắp xếp trước"} onClick={() => {
+              setSortOrder((value) => value === "desc" ? "asc" : "desc"); setOffset(0); setLoading(true); setError("");
+            }}>
+              <span className="material-symbols-outlined" aria-hidden="true">swap_vert</span>
+            </button>
+          </div>
+          <button className="button button--quiet audit-log-clear" type="button" aria-label="Xóa toàn bộ bộ lọc" title="Xóa toàn bộ bộ lọc" disabled={!hasActiveFilters} onClick={() => {
+            setCampusCode(""); setRoomId(""); setBookingIdInput(""); setUserId("");
+            setSortField(""); setSortOrder("desc"); setOffset(0); setLoading(true); setError("");
+          }}>
+            <span className="material-symbols-outlined" aria-hidden="true">filter_alt_off</span>
+          </button>
+          <button className={`button button--quiet audit-log-refresh${loading ? " is-loading" : ""}`} aria-label="Làm mới nhật ký" title="Làm mới nhật ký" aria-busy={loading} disabled={loading} type="button" onClick={() => {
             setLoading(true); setError(""); setRetry((value) => value + 1);
           }}>
             <span className="material-symbols-outlined" aria-hidden="true">refresh</span>
-            {loading ? "Đang làm mới…" : "Làm mới"}
           </button>
         </div>
         {error && <p role="alert" className="feedback feedback--error">{error}</p>}

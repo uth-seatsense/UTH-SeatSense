@@ -7,12 +7,45 @@ import AppTopbar from "../components/AppTopbar";
 import { useAuth } from "../auth/AuthContext.jsx";
 import DashboardPage from "../pages/DashboardPage.jsx";
 import BookingPage from "../pages/BookingPage";
-import MyBookingsPage from "../pages/MyBookingsPage";
+import MyBookingsPage, { cancellationUnavailableMessage } from "../pages/MyBookingsPage.tsx";
 import ProfilePage from "../pages/ProfilePage.jsx";
 import LoginPage from "../pages/LoginPage";
 import LibrarianLayout from "../components/LibrarianLayout.jsx";
 
 vi.mock("../auth/AuthContext.jsx", () => ({ useAuth: vi.fn() }));
+
+describe("booking cancellation feedback", () => {
+  it("explains why an expired booking cannot be cancelled online", () => {
+    const deadline = new Date("2030-01-01T10:00:00Z").getTime();
+    const booking = {
+      id: 9,
+      status: "booked",
+      starts_at: "2030-01-01T10:00:00Z",
+      ends_at: "2030-01-01T11:00:00Z",
+      checkin_deadline: new Date(deadline).toISOString(),
+      participant_count: 2,
+      room: { name: "Phòng thử", code: "T201" },
+    };
+
+    expect(cancellationUnavailableMessage(booking, deadline + 1)).toContain(
+      "lượt sẽ được ghi nhận vắng mặt và phòng được giải phóng",
+    );
+  });
+
+  it("directs a checked-in student to return the room early", () => {
+    const booking = {
+      id: 10,
+      status: "checked_in",
+      starts_at: "2030-01-01T10:00:00Z",
+      ends_at: "2030-01-01T11:00:00Z",
+      checkin_deadline: "2030-01-01T10:00:00Z",
+      participant_count: 2,
+      room: { name: "Phòng thử", code: "T201" },
+    };
+
+    expect(cancellationUnavailableMessage(booking)).toContain("Trả phòng sớm");
+  });
+});
 
 function renderToolbar(props = {}) {
   vi.mocked(useAuth, { partial: true }).mockReturnValue({

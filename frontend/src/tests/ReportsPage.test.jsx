@@ -2,15 +2,16 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "../pages/ReportsPage.jsx";
 import { loadBookingReport, reportDateKey } from "../services/reports.js";
-import { getAuditLogs } from "../services/api.js";
+import { getAuditLogs, getRooms } from "../services/api.js";
 
 vi.mock("../services/reports.js", async (importOriginal) => ({
   ...await importOriginal(), loadBookingReport: vi.fn(),
 }));
-vi.mock("../services/api.js", () => ({ getAuditLogs: vi.fn() }));
+vi.mock("../services/api.js", () => ({ getAuditLogs: vi.fn(), getRooms: vi.fn() }));
 
 beforeEach(() => {
   vi.mocked(getAuditLogs).mockReset().mockResolvedValue({ items: [], total: 0 });
+  vi.mocked(getRooms).mockReset().mockResolvedValue([]);
   vi.mocked(loadBookingReport).mockReset();
   const today = reportDateKey();
   vi.mocked(loadBookingReport).mockResolvedValue([{
